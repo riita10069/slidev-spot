@@ -1,7 +1,9 @@
 {
   "name": "slidev-spot",
   "pool": "slidev",
-  "setup": ["make deps"],
+  "setup": [
+    "make deps"
+  ],
   "env": {
     "PORT": "3000",
     "DECKS_PORT": "3001",
@@ -53,16 +55,31 @@
       "timeoutSeconds": 60
     },
     {
-      "name": "minio",
-      "command": "rm -rf /tmp/spot-minio && mkdir -p /tmp/spot-minio/slidev-spot && MINIO_ROOT_USER=\"$TEST_S3_ACCESS_KEY_ID\" MINIO_ROOT_PASSWORD=\"$TEST_S3_SECRET_ACCESS_KEY\" minio server /tmp/spot-minio --address 127.0.0.1:9000 --console-address 127.0.0.1:9001",
-      "ready": "curl -sf -m 2 http://127.0.0.1:9000/minio/health/ready",
+      "name": "s3",
+      "command": "rm -rf /tmp/spot-s3 && mkdir -p /tmp/spot-s3/\"$TEST_S3_BUCKET\" && rclone serve s3 /tmp/spot-s3 --addr 127.0.0.1:9000 --auth-key \"$TEST_S3_ACCESS_KEY_ID,$TEST_S3_SECRET_ACCESS_KEY\"",
+      "ready": "curl -s -m 2 -o /dev/null http://127.0.0.1:9000/",
       "timeoutSeconds": 60
     }
   ],
   "checks": [
-    { "name": "unit", "level": "unit", "command": "make test", "timeoutSeconds": 600 },
-    { "name": "storybook", "level": "unit", "command": "make storybook", "timeoutSeconds": 600 },
-    { "name": "backends", "level": "integration", "command": "make test-integration", "timeoutSeconds": 900 }
+    {
+      "name": "unit",
+      "level": "unit",
+      "command": "make test",
+      "timeoutSeconds": 600
+    },
+    {
+      "name": "storybook",
+      "level": "unit",
+      "command": "make storybook",
+      "timeoutSeconds": 600
+    },
+    {
+      "name": "backends",
+      "level": "integration",
+      "command": "make test-integration",
+      "timeoutSeconds": 900
+    }
   ],
   "launch": {
     "command": "rm -rf \"$DATA_DIR\" \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
@@ -70,23 +87,109 @@
     "timeoutSeconds": 300
   },
   "probes": [
-    { "name": "api", "kind": "http", "baseUrl": "http://127.0.0.1:3000" },
-    { "name": "decks", "kind": "http", "baseUrl": "http://127.0.0.1:3001" },
-    { "name": "mcp", "kind": "exec", "command": "node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}", "timeoutSeconds": 120 },
-    { "name": "cli", "kind": "exec", "command": "SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\")\" npm --prefix cli exec --no -- slidev-spot {*}", "timeoutSeconds": 300 },
-    { "name": "measure", "kind": "exec", "command": "sh \"$FORMICA_PLAYBOOK/e2e/measure.sh\" \"$BASE\"", "timeoutSeconds": 120 },
-    { "name": "web", "kind": "browser", "baseUrl": "http://127.0.0.1:3000", "timeoutSeconds": 180 }
+    {
+      "name": "api",
+      "kind": "http",
+      "baseUrl": "http://127.0.0.1:3000"
+    },
+    {
+      "name": "decks",
+      "kind": "http",
+      "baseUrl": "http://127.0.0.1:3001"
+    },
+    {
+      "name": "mcp",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
+      "timeoutSeconds": 120
+    },
+    {
+      "name": "cli",
+      "kind": "exec",
+      "command": "SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\")\" npm --prefix cli exec --no -- slidev-spot {*}",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "measure",
+      "kind": "exec",
+      "command": "sh \"$FORMICA_PLAYBOOK/e2e/measure.sh\" \"$BASE\"",
+      "timeoutSeconds": 120
+    },
+    {
+      "name": "web",
+      "kind": "browser",
+      "baseUrl": "http://127.0.0.1:3000",
+      "timeoutSeconds": 180
+    }
   ],
   "playbook": [
-    { "name": "health", "probe": "api", "args": ["/healthz"], "expect": { "status": 200, "contains": "ok" } },
-    { "name": "measure", "probe": "measure", "expect": { "exitCode": 0, "contains": "MEASURE" } },
-    { "name": "home-loads", "probe": "web", "args": ["/"], "screenshot": "home", "expect": { "contains": "slidev-spot", "noConsoleErrors": true } }
+    {
+      "name": "health",
+      "probe": "api",
+      "args": [
+        "/healthz"
+      ],
+      "expect": {
+        "status": 200,
+        "contains": "ok"
+      }
+    },
+    {
+      "name": "measure",
+      "probe": "measure",
+      "expect": {
+        "exitCode": 0,
+        "contains": "MEASURE"
+      }
+    },
+    {
+      "name": "home-loads",
+      "probe": "web",
+      "args": [
+        "/"
+      ],
+      "screenshot": "home",
+      "expect": {
+        "contains": "slidev-spot",
+        "noConsoleErrors": true
+      }
+    }
   ],
   "explore": [
-    { "name": "first-visit", "goal": "Someone new finds the sales deck and pages through it in five actions or fewer, in English and Japanese.", "start": "/", "file": "manual/first-visit.md", "screenshots": 3 },
-    { "name": "share-link", "goal": "A share link takes five actions or fewer, works for someone signed out, and stops at its expiry or revocation.", "start": "/", "file": "manual/share-link.md", "screenshots": 2 },
-    { "name": "permissions", "goal": "No deck leaks to anyone outside its visibility, through the screen, the API, MCP, the CLI or the deck origin.", "start": "/", "file": "manual/permissions.md", "screenshots": 2 },
-    { "name": "ai-agent", "goal": "An AI agent publishes, finds and quotes a page, and changes visibility through the CLI and MCP alone, without asking a person.", "start": "/", "file": "manual/ai-agent.md", "screenshots": 1 },
-    { "name": "design", "goal": "The screens follow the design rules in the tenets: few colors, large components, rich and calm, in light and dark, in English and Japanese.", "start": "/", "file": "manual/design.md", "screenshots": 4 }
+    {
+      "name": "first-visit",
+      "goal": "Someone new finds the sales deck and pages through it in five actions or fewer, in English and Japanese.",
+      "start": "/",
+      "file": "manual/first-visit.md",
+      "screenshots": 3
+    },
+    {
+      "name": "share-link",
+      "goal": "A share link takes five actions or fewer, works for someone signed out, and stops at its expiry or revocation.",
+      "start": "/",
+      "file": "manual/share-link.md",
+      "screenshots": 2
+    },
+    {
+      "name": "permissions",
+      "goal": "No deck leaks to anyone outside its visibility, through the screen, the API, MCP, the CLI or the deck origin.",
+      "start": "/",
+      "file": "manual/permissions.md",
+      "screenshots": 2
+    },
+    {
+      "name": "ai-agent",
+      "goal": "An AI agent publishes, finds and quotes a page, and changes visibility through the CLI and MCP alone, without asking a person.",
+      "start": "/",
+      "file": "manual/ai-agent.md",
+      "screenshots": 1
+    },
+    {
+      "name": "design",
+      "goal": "The screens follow the design rules in the tenets: few colors, large components, rich and calm, in light and dark, in English and Japanese.",
+      "start": "/",
+      "file": "manual/design.md",
+      "screenshots": 4
+    }
   ]
 }
