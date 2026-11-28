@@ -1,0 +1,2 @@
+# formica の固定層の CI が rules.cue から書き出す。
+.formica/rules.json
