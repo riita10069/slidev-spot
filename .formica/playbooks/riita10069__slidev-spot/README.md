@@ -1,0 +1,70 @@
+riita10069/slidev-spot の動作確認の playbook。rig の files がこの下のファイルを sandbox の FORMICA_PLAYBOOK に置き、builder と judge が同じ手順で確かめる。ここは固定層なので builder は書き換えられない。確かめ方を変えたいときは、製品のリポジトリに Issue を立てて人に頼む。
+
+## 製品が守る起動の約束
+
+確かめる手順は、製品が次の約束を守ることを前提にする。どれも一つのコンテナで動かすときと同じ環境変数で、sandbox ではコンテナを使わずに `make run` で同じ形に起動する。
+
+製品のリポジトリの Makefile は、次の target を持つ。
+
+| target | 中身 |
+|---|---|
+| deps | Go と画面と CLI の依存をそろえる |
+| test | Go と画面と CLI の単体テスト |
+| storybook | 画面の部品の Storybook を build する |
+| test-integration | TEST_DATABASE_URL の PostgreSQL と TEST_S3_ENDPOINT の MinIO を使い、SQLite と volume と同じ試験を流す |
+| run | 本体と資料の origin を、上の環境変数で起動する |
+| image-size | Dockerfile から作る image の大きさを MB で書く。docker の無い sandbox では、image に入る中身の大きさで代える |
+
+| 名前 | 中身 |
+|---|---|
+| PORT | 本体が待ち受けるポート。sandbox では 3000 |
+| DECKS_PORT | 資料の SPA を配る、本体とは別の origin のポート。sandbox では 3001 |
+| PUBLIC_URL、DECKS_URL | 本体と資料の origin の外から見た URL。sandbox では http://127.0.0.1:3000 と http://127.0.0.1:3001 |
+| DATA_DIR | SQLite と資料のファイルを置く一つのディレクトリ。コンテナでは volume |
+| ADMIN_USERNAME、ADMIN_PASSWORD | 初めて起動したときに作るローカルの管理者 |
+| OIDC_ISSUER、OIDC_CLIENT_ID、OIDC_CLIENT_SECRET | 渡せば OIDC の SSO を使う。sandbox では twins/oidc.mjs |
+| DATABASE_URL | 渡せば PostgreSQL を使う。無ければ DATA_DIR の SQLite |
+| S3_ENDPOINT、S3_BUCKET、S3_ACCESS_KEY_ID、S3_SECRET_ACCESS_KEY | 渡せば資料を S3 互換に置く。無ければ DATA_DIR |
+
+- `GET /healthz` は、起動して要求を受けられるようになったら 200 と `ok` を返す。
+- MCP は `POST /mcp` で、Streamable HTTP の JSON-RPC を受ける。名乗るのは MCP の仕様の OAuth で、`/.well-known/oauth-authorization-server` と `/.well-known/oauth-protected-resource` を出す。
+- CLI は製品のリポジトリの `cli/` にあり、`npx slidev-spot publish <dir>` で、そのディレクトリの slides.md を slidev build して、SPA と slides.md を組で上げる。`--prebuilt <dist>` を渡せば build しない。
+
+## 段
+
+| 段 | 何で確かめるか | どこに書くか |
+|---|---|---|
+| 単体テスト | 製品のリポジトリの `make test`。Go と画面と CLI の試験。周りの部品を待たずに先に流す | rig の checks の level unit |
+| 部品の目録 | `make storybook` で Storybook が build でき、部品が一つずつ見られる | rig の checks の level unit |
+| 結合テスト | SQLite と PostgreSQL、volume と MinIO の四つの組み合わせで、同じ試験が通る | rig の checks の level integration |
+| 起動 | DATA_DIR を空にして起動し、`/healthz` が 200 を返すまで待つ。かかった秒数を記録する | rig の launch と e2e/measure.sh |
+| API と MCP の E2E | 起動した製品に HTTP と MCP で問い合わせる | rig の probes の api と mcp |
+| CLI の E2E | playbook の資料を CLI で置き、画面と MCP から同じに見えることを確かめる | rig の probes の cli |
+| 画面の E2E | sandbox のブラウザで、人と同じ画面を歩く。スクショを証拠に残し、console の誤りがあれば落ちとする | rig の probes の web |
+| 探索 | AI がブラウザと CLI と MCP で歩き回り、台本の無い崩れと、要らない手間と、権限の漏れを探す | rig の explore と manual/ |
+
+## 価値の測り方
+
+tenets の Evaluation の四つを、探索の charter で毎回測る。
+
+- AI がやり切れるか: manual/ai-agent.md。決めた指示だけで、AI が CLI で置き、MCP で探してページを引用し、見せる範囲を変えられるか。
+- 人の操作の数: manual/first-visit.md と manual/share-link.md。探して開くまでと、共有リンクを作るまでが、それぞれ五回の操作以内か。
+- 権限の漏れ: manual/permissions.md。画面、API、MCP、CLI、資料の origin のどこからも漏れないか。
+- 重さと速さ: e2e/measure.sh。image の大きさ、起動の秒数、資料を開くまでの秒数を記録する。上限は無い。
+- 見た目: manual/design.md。tenets の画面の決まりに合っているか。
+
+## テストのデータ
+
+`data/decks/` に、slidev build した SPA と slides.md の組を三つ持つ。`sh data/unpack-decks.sh <dir>` で展開する。固定層の file は文字として届くので、tar を base64 にしてある。
+
+| 資料 | 確かめること |
+|---|---|
+| sales-pitch | seriph の theme、二段組み、画像、話者のメモ、英語と日本語。営業資料の用途 |
+| design-review | Shiki の行の強調、Mermaid、ローカルの Vue の部品、v-click、暗い画面。技術の資料の用途 |
+| team-theme | 資料の中に持った社内の theme と独自の layout、日本語の題。theme ごと SPA に入れて上げる用途 |
+
+`data/oidc-users.json` は twin の IdP の利用者で、sales と engineering と everyone のグループを持つ。
+
+## 更新の決まり
+
+機能が増えたら、その機能を確かめる段を rig の playbook と explore に足す。足すのは人で、formica の Issue か PR のレビューで頼まれたら、同じ週のうちに足す。確かめ方が書かれていない機能は、まだ出来ていないものとして扱う。

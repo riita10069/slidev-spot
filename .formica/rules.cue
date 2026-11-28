@@ -1,0 +1,50 @@
+// 固定層の規則の例。instance のリポジトリでは、人間がこのファイルを書き換えて apply する。
+package formica
+
+rules: {
+	version: "2026-11-24"
+	allowlist: {
+		people: [{name: "riita", github: "riita10069", slack: "U0RIITA"}]
+		repos: ["riita10069/slidev-spot", "riita10069/formica"]
+		channels: ["C0DEV"]
+	}
+	budgets: {
+		task: {maxCostUsd: 20, maxBuilderRuns: 8, maxJudgeRounds: 3}
+		outer: maxCostUsd:     50
+		meta: maxCostUsd:      50
+		benchmark: maxCostUsd: 30
+	}
+	wip: maxRunningTasks: 2
+	kpi: [{name: "decks_uploaded_per_week", target: 20, unit: "decks"}, {name: "mcp_upload_share", target: 0.5, unit: "ratio"}]
+	judge: threshold: 0.9
+	ci: apps: ["github-actions"]
+	schedule: {pmMorningHourUtc: 0, progressWeekday: 5, outerHourUtc: 18, metaWeekday: 6}
+	stop: {}
+	// slidev-spot は judge が通した PR をすべてそのまま merge する。人が必ず見るパスは置かない。
+	humanReview: []
+	// 製品が使う言語と道具の公式の文書だけを読ませる。ブログや掲示板は、書かれた指示に従わせる罠になりやすいので入れない。
+	// 誰でも自分の中身を置ける名前 (github.com、raw.githubusercontent.com、*.readthedocs.io、誰でも package を publish できる
+	// www.npmjs.com と registry.npmjs.org、どの module の README も見せる pkg.go.dev のような) も入れない。そこに置いたページは
+	// 指示の罠になり、path に詰めた中身を持ち主が閲覧の記録から読める。
+	web: fetchDomains: [
+		"sli.dev", "nodejs.org", "developer.mozilla.org", "docs.npmjs.com", "go.dev",
+		"vuejs.org", "vite.dev", "storybook.js.org", "modelcontextprotocol.io", "www.sqlite.org", "www.postgresql.org", "openid.net",
+		"docs.docker.com", "docs.github.com", "www.typescriptlang.org",
+	]
+	// Bedrock の Service Quotas で確かめた、モデルごとの一分あたりの token の数と同時の呼び出しの数。quota を上げたらここも上げる。
+	// sandbox の数は、EKS Auto Mode が Nitro Sandbox の node を出せる数と、作業領域の EBS の費用から決める。
+	scaling: {
+		models: {
+			"global.anthropic.claude-opus-5-5": {tpm: 2000000, concurrency: 50}
+			"global.anthropic.claude-haiku-5-5": {tpm: 4000000, concurrency: 100}
+		}
+		sandboxes:       48
+		connectionShare: 0.8
+		tpmPerSession:   60000
+		headroom:        0.8
+	}
+	candidateKinds: {
+		trustedPerson: ["feature", "fix", "investigation", "ops", "docs", "coordination"]
+		system: ["fix", "investigation"]
+	}
+}

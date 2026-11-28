@@ -1,0 +1,5 @@
+[
+  { "sub": "u-aiko", "email": "aiko@example.com", "name": "Aiko", "groups": ["sales", "everyone"] },
+  { "sub": "u-ben", "email": "ben@example.com", "name": "Ben", "groups": ["engineering", "everyone"] },
+  { "sub": "u-chika", "email": "chika@example.com", "name": "Chika", "groups": ["everyone"] }
+]

@@ -1,0 +1,92 @@
+{
+  "name": "slidev-spot",
+  "pool": "slidev",
+  "setup": ["make deps"],
+  "env": {
+    "PORT": "3000",
+    "DECKS_PORT": "3001",
+    "PUBLIC_URL": "http://127.0.0.1:3000",
+    "DECKS_URL": "http://127.0.0.1:3001",
+    "BASE": "http://127.0.0.1:3000",
+    "DATA_DIR": "/tmp/slidev-spot-data",
+    "ADMIN_USERNAME": "admin",
+    "ADMIN_PASSWORD": "formica-playbook-admin",
+    "PORT_OIDC": "4180",
+    "OIDC_ISSUER": "http://127.0.0.1:4180",
+    "OIDC_CLIENT_ID": "slidev-spot",
+    "OIDC_CLIENT_SECRET": "formica-playbook-secret",
+    "DECKS": "/tmp/slidev-spot-decks",
+    "TEST_DATABASE_URL": "postgres://spot:spot@127.0.0.1:5432/spot?sslmode=disable",
+    "TEST_S3_ENDPOINT": "http://127.0.0.1:9000",
+    "TEST_S3_BUCKET": "slidev-spot",
+    "TEST_S3_ACCESS_KEY_ID": "formica",
+    "TEST_S3_SECRET_ACCESS_KEY": "formica-playbook-minio"
+  },
+  "files": [
+    "README.md",
+    "twins/oidc.mjs",
+    "data/oidc-users.json",
+    "data/unpack-decks.sh",
+    "data/decks/sales-pitch.tgz.b64",
+    "data/decks/design-review.tgz.b64",
+    "data/decks/team-theme.tgz.b64",
+    "mcp/call.mjs",
+    "e2e/token.mjs",
+    "e2e/measure.sh",
+    "manual/first-visit.md",
+    "manual/share-link.md",
+    "manual/permissions.md",
+    "manual/ai-agent.md",
+    "manual/design.md"
+  ],
+  "services": [
+    {
+      "name": "oidc",
+      "command": "node \"$FORMICA_PLAYBOOK/twins/oidc.mjs\"",
+      "ready": "curl -sf -m 2 \"$OIDC_ISSUER/healthz\"",
+      "timeoutSeconds": 20
+    },
+    {
+      "name": "postgres",
+      "command": "rm -rf /tmp/spot-pg && initdb -D /tmp/spot-pg -U spot --auth=trust >/dev/null && postgres -D /tmp/spot-pg -k /tmp -c listen_addresses=127.0.0.1 -c port=5432",
+      "ready": "pg_isready -h 127.0.0.1 -p 5432 && (psql -h 127.0.0.1 -U spot -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='spot'\" | grep -q 1 || createdb -h 127.0.0.1 -U spot spot)",
+      "timeoutSeconds": 60
+    },
+    {
+      "name": "minio",
+      "command": "rm -rf /tmp/spot-minio && mkdir -p /tmp/spot-minio/slidev-spot && MINIO_ROOT_USER=\"$TEST_S3_ACCESS_KEY_ID\" MINIO_ROOT_PASSWORD=\"$TEST_S3_SECRET_ACCESS_KEY\" minio server /tmp/spot-minio --address 127.0.0.1:9000 --console-address 127.0.0.1:9001",
+      "ready": "curl -sf -m 2 http://127.0.0.1:9000/minio/health/ready",
+      "timeoutSeconds": 60
+    }
+  ],
+  "checks": [
+    { "name": "unit", "level": "unit", "command": "make test", "timeoutSeconds": 600 },
+    { "name": "storybook", "level": "unit", "command": "make storybook", "timeoutSeconds": 600 },
+    { "name": "backends", "level": "integration", "command": "make test-integration", "timeoutSeconds": 900 }
+  ],
+  "launch": {
+    "command": "rm -rf \"$DATA_DIR\" \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
+    "ready": "curl -sf -m 2 \"$BASE/healthz\"",
+    "timeoutSeconds": 300
+  },
+  "probes": [
+    { "name": "api", "kind": "http", "baseUrl": "http://127.0.0.1:3000" },
+    { "name": "decks", "kind": "http", "baseUrl": "http://127.0.0.1:3001" },
+    { "name": "mcp", "kind": "exec", "command": "node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}", "timeoutSeconds": 120 },
+    { "name": "cli", "kind": "exec", "command": "SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\")\" npm --prefix cli exec --no -- slidev-spot {*}", "timeoutSeconds": 300 },
+    { "name": "measure", "kind": "exec", "command": "sh \"$FORMICA_PLAYBOOK/e2e/measure.sh\" \"$BASE\"", "timeoutSeconds": 120 },
+    { "name": "web", "kind": "browser", "baseUrl": "http://127.0.0.1:3000", "timeoutSeconds": 180 }
+  ],
+  "playbook": [
+    { "name": "health", "probe": "api", "args": ["/healthz"], "expect": { "status": 200, "contains": "ok" } },
+    { "name": "measure", "probe": "measure", "expect": { "exitCode": 0, "contains": "MEASURE" } },
+    { "name": "home-loads", "probe": "web", "args": ["/"], "screenshot": "home", "expect": { "contains": "slidev-spot", "noConsoleErrors": true } }
+  ],
+  "explore": [
+    { "name": "first-visit", "goal": "Someone new finds the sales deck and pages through it in five actions or fewer, in English and Japanese.", "start": "/", "file": "manual/first-visit.md", "screenshots": 3 },
+    { "name": "share-link", "goal": "A share link takes five actions or fewer, works for someone signed out, and stops at its expiry or revocation.", "start": "/", "file": "manual/share-link.md", "screenshots": 2 },
+    { "name": "permissions", "goal": "No deck leaks to anyone outside its visibility, through the screen, the API, MCP, the CLI or the deck origin.", "start": "/", "file": "manual/permissions.md", "screenshots": 2 },
+    { "name": "ai-agent", "goal": "An AI agent publishes, finds and quotes a page, and changes visibility through the CLI and MCP alone, without asking a person.", "start": "/", "file": "manual/ai-agent.md", "screenshots": 1 },
+    { "name": "design", "goal": "The screens follow the design rules in the tenets: few colors, large components, rich and calm, in light and dark, in English and Japanese.", "start": "/", "file": "manual/design.md", "screenshots": 4 }
+  ]
+}
