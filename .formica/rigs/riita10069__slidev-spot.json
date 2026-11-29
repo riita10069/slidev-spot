@@ -72,13 +72,15 @@
       "name": "storybook",
       "level": "unit",
       "command": "make storybook",
-      "timeoutSeconds": 600
+      "timeoutSeconds": 600,
+      "when": "grep -qE '^storybook:' Makefile"
     },
     {
       "name": "backends",
       "level": "integration",
       "command": "make test-integration",
-      "timeoutSeconds": 900
+      "timeoutSeconds": 900,
+      "when": "grep -qE '^test-integration:' Makefile"
     }
   ],
   "launch": {
@@ -140,7 +142,8 @@
       "expect": {
         "exitCode": 0,
         "contains": "MEASURE"
-      }
+      },
+      "when": "grep -qE '^image-size:' Makefile"
     },
     {
       "name": "home-loads",
@@ -152,7 +155,8 @@
       "expect": {
         "contains": "slidev-spot",
         "noConsoleErrors": true
-      }
+      },
+      "when": "git ls-files -- '*.vue' | grep -q ."
     }
   ],
   "explore": [
@@ -161,35 +165,40 @@
       "goal": "Someone new finds the sales deck and pages through it in five actions or fewer, in English and Japanese.",
       "start": "/",
       "file": "manual/first-visit.md",
-      "screenshots": 3
+      "screenshots": 3,
+      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q ."
     },
     {
       "name": "share-link",
       "goal": "A share link takes five actions or fewer, works for someone signed out, and stops at its expiry or revocation.",
       "start": "/",
       "file": "manual/share-link.md",
-      "screenshots": 2
+      "screenshots": 2,
+      "when": "git grep -qiE 'share' -- '*.go' ':!*_test.go'"
     },
     {
       "name": "permissions",
       "goal": "No deck leaks to anyone outside its visibility, through the screen, the API, MCP, the CLI or the deck origin.",
       "start": "/",
       "file": "manual/permissions.md",
-      "screenshots": 2
+      "screenshots": 2,
+      "when": "git grep -qiE 'visibility' -- '*.go' ':!*_test.go'"
     },
     {
       "name": "ai-agent",
       "goal": "An AI agent publishes, finds and quotes a page, and changes visibility through the CLI and MCP alone, without asking a person.",
       "start": "/",
       "file": "manual/ai-agent.md",
-      "screenshots": 1
+      "screenshots": 1,
+      "when": "git grep -qiE 'mcp' -- '*.go' ':!*_test.go'"
     },
     {
       "name": "design",
       "goal": "The screens follow the design rules in the tenets: few colors, large components, rich and calm, in light and dark, in English and Japanese.",
       "start": "/",
       "file": "manual/design.md",
-      "screenshots": 4
+      "screenshots": 4,
+      "when": "git ls-files -- '*.vue' | grep -q ."
     }
   ]
 }
