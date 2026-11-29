@@ -1,0 +1,77 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+import { api } from './api/client'
+import App from './App.vue'
+import { createAppRouter } from './router'
+import { currentUser } from './session'
+import { json, mockFetch } from './test/fetch'
+
+const aiko = { id: 2, username: 'aiko', role: 'user' }
+
+async function start(path: string) {
+  const router = createAppRouter(createMemoryHistory())
+  const app = mount(App, { global: { plugins: [router] } })
+  await router.push(path)
+  await flushPromises()
+  return { router, app }
+}
+
+describe('router guard', () => {
+  beforeEach(() => {
+    document.documentElement.lang = 'en'
+    currentUser.value = null
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('loads /api/me and shows the home page when signed in', async () => {
+    mockFetch({ 'GET /api/me': () => json(200, aiko) })
+    const { router, app } = await start('/')
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(currentUser.value).toEqual(aiko)
+    expect(app.text()).toContain('aiko')
+  })
+
+  it('goes to the sign-in page when /api/me says 401', async () => {
+    mockFetch({ 'GET /api/me': () => json(401, { error: 'unauthenticated' }) })
+    const { router, app } = await start('/')
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(app.find('form').exists()).toBe(true)
+  })
+
+  it('opens the sign-in page without calling the API', async () => {
+    const calls = mockFetch({})
+    const { router } = await start('/signin')
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(calls).toEqual([])
+  })
+
+  it('sends a known user from the sign-in page home', async () => {
+    mockFetch({ 'GET /api/me': () => json(200, aiko) })
+    const { router } = await start('/')
+    await router.push('/signin')
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('goes to the sign-in page when a later call finds the session gone', async () => {
+    let signedIn = true
+    mockFetch({
+      'GET /api/me': () => (signedIn ? json(200, aiko) : json(401, { error: 'unauthenticated' })),
+    })
+    const { router } = await start('/')
+    expect(router.currentRoute.value.path).toBe('/')
+    signedIn = false
+    await api.me().catch(() => {})
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(currentUser.value).toBeNull()
+  })
+
+  it('sends unknown pages home', async () => {
+    mockFetch({ 'GET /api/me': () => json(200, aiko) })
+    const { router } = await start('/no/such/page')
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+})

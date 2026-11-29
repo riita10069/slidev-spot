@@ -6,6 +6,7 @@ package appserver
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -29,10 +30,8 @@ type Options struct {
 
 // New returns the app origin handler. /healthz answers 200 only while ready
 // is set and ping succeeds. /api is the JSON API (see api.go). Other GET and
-// HEAD requests are served from ui; paths that are not files fall back to
-// ui's index.html so the SPA can route. index.html gets <html lang> set from
-// Accept-Language ("en" or "ja"). Requests that pages on other origins make
-// are refused (see isolate).
+// HEAD requests are served from ui behind the page gate (see pages).
+// Requests that pages on other origins make are refused (see isolate).
 func New(o Options) http.Handler {
 	log := o.Log
 	if log == nil {
@@ -57,8 +56,8 @@ func New(o Options) http.Handler {
 		}
 		w.Write([]byte("ok"))
 	})
-	mux.Handle("GET /", static(ui))
 	api := newAPI(o.Users, o.PublicURL, log)
+	mux.Handle("GET /", pages(ui, api))
 	// /api goes to the API before any routing, whatever the method, so the
 	// API's session check answers every path under it the same way.
 	return logRequests(log, isolate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,14 +69,19 @@ func New(o Options) http.Handler {
 	})))
 }
 
-func static(ui fs.FS) http.HandlerFunc {
+// signInPath is the one app page a signed-out visitor can open.
+const signInPath = "/signin"
+
+// pages serves ui. Its files (assets/, favicon.svg) are public: the sign-in
+// page needs them. Every other path is an app page, answered with index.html
+// so the SPA can route, with <html lang> set from Accept-Language ("en" or
+// "ja"). The gate: a signed-out visitor gets the same redirect to /signin
+// for every page, missing or not, so it tells nothing about which exist;
+// /signin itself is served to them, and redirects a signed-in visitor to /.
+func pages(ui fs.FS, a *api) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if hidden(name) {
-			http.NotFound(w, r)
-			return
-		}
-		if name != "" && name != "index.html" {
+		if name != "" && name != "index.html" && !hidden(name) {
 			if fi, err := fs.Stat(ui, name); err == nil && !fi.IsDir() {
 				// Vite puts content hashes in the names under assets/.
 				if strings.HasPrefix(name, "assets/") {
@@ -86,11 +90,26 @@ func static(ui fs.FS) http.HandlerFunc {
 				http.ServeFileFS(w, r, ui, name)
 				return
 			}
-			// A missing asset (a path with an extension) is a 404, not the SPA.
-			if path.Ext(name) != "" {
-				http.NotFound(w, r)
-				return
-			}
+		}
+		_, err := a.users.Authenticate(r.Context(), a.sessionToken(r))
+		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
+			a.log.Error("page request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		signedIn := err == nil
+		if !signedIn && "/"+name != signInPath {
+			redirect(w, r, signInPath)
+			return
+		}
+		if signedIn && "/"+name == signInPath {
+			redirect(w, r, "/")
+			return
+		}
+		// A missing file (a path with an extension) is a 404, not the SPA.
+		if name != "index.html" && (hidden(name) || path.Ext(name) != "") {
+			http.NotFound(w, r)
+			return
 		}
 		index, err := fs.ReadFile(ui, "index.html")
 		if err != nil {
@@ -105,6 +124,13 @@ func static(ui fs.FS) http.HandlerFunc {
 		w.Header().Set("Vary", "Accept-Language")
 		w.Write(index)
 	}
+}
+
+// redirect answers 302 to the fixed path to; it depends on the session, so
+// nothing may store it.
+func redirect(w http.ResponseWriter, r *http.Request, to string) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, to, http.StatusFound)
 }
 
 // hidden reports whether any element of name starts with a dot, such as the

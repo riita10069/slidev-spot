@@ -1,7 +1,19 @@
-import type { Decorator, Preview } from '@storybook/vue3-vite'
+import { setup, type Decorator, type Preview } from '@storybook/vue3-vite'
 import { ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import '../src/styles/tokens.css'
 import '../src/styles/base.css'
+
+// Pages use the router (useRouter, RouterView); stories get one that goes
+// nowhere and has no guard, so no story calls the API on load.
+setup((app) => {
+  app.use(
+    createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:rest(.*)*', component: { render: () => null } }],
+    }),
+  )
+})
 
 type Theme = 'os' | 'light' | 'dark'
 type Locale = 'en' | 'ja'

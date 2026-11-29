@@ -104,23 +104,55 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	// noFollow sees the page gate's redirects instead of following them.
+	noFollow := &http.Client{
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	page := func(t *testing.T, path, token string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest("GET", app+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: "slidev_spot_session", Value: token})
+		}
+		res, err := noFollow.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return res
+	}
+
+	t.Run("signed-out pages go to the sign-in page", func(t *testing.T) {
+		for _, p := range []string{"/", "/admin", "/decks/abc", "/no/such/page"} {
+			res := page(t, p, "")
+			if res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/signin" {
+				t.Errorf("signed-out GET %s = %d %q, want 302 /signin", p, res.StatusCode, res.Header.Get("Location"))
+			}
+		}
+	})
+
 	var indexHTML string
-	t.Run("home page", func(t *testing.T) {
+	t.Run("sign-in page", func(t *testing.T) {
 		for _, lang := range []string{"en", "ja"} {
-			res, body := get(t, client, app+"/", map[string]string{"Accept-Language": lang})
+			res, body := get(t, client, app+"/signin", map[string]string{"Accept-Language": lang})
 			if res.StatusCode != http.StatusOK {
-				t.Fatalf("GET / (%s) status %d", lang, res.StatusCode)
+				t.Fatalf("GET /signin (%s) status %d", lang, res.StatusCode)
 			}
 			if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-				t.Errorf("GET / (%s) Content-Type %q, want text/html", lang, ct)
+				t.Errorf("GET /signin (%s) Content-Type %q, want text/html", lang, ct)
 			}
 			if !strings.Contains(body, "slidev-spot") {
-				t.Errorf("GET / (%s) body has no 'slidev-spot'", lang)
+				t.Errorf("GET /signin (%s) body has no 'slidev-spot'", lang)
 			}
 			if want := `<html lang="` + lang + `"`; !strings.Contains(body, want) {
-				t.Errorf("GET / (%s) body has no %s", lang, want)
+				t.Errorf("GET /signin (%s) body has no %s", lang, want)
 			}
-			noCookie(t, "GET / ("+lang+")", res)
+			noCookie(t, "GET /signin ("+lang+")", res)
 			indexHTML = body
 		}
 	})
@@ -215,6 +247,12 @@ func TestProduct(t *testing.T) {
 		if token == "" {
 			t.Fatalf("no HttpOnly SameSite=Lax session cookie: %v", res.Header.Values("Set-Cookie"))
 		}
+		if res := page(t, "/", token); res.StatusCode != http.StatusOK {
+			t.Errorf("signed-in GET / = %d, want 200", res.StatusCode)
+		}
+		if res := page(t, "/signin", token); res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/" {
+			t.Errorf("signed-in GET /signin = %d %q, want 302 /", res.StatusCode, res.Header.Get("Location"))
+		}
 		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusOK || !strings.Contains(body, `"username":"admin"`) {
 			t.Errorf("GET /api/me = %d %s", res.StatusCode, body)
 		}
@@ -229,6 +267,9 @@ func TestProduct(t *testing.T) {
 		}
 		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized {
 			t.Errorf("GET /api/me after sign-out = %d %s", res.StatusCode, body)
+		}
+		if res := page(t, "/", token); res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/signin" {
+			t.Errorf("GET / after sign-out = %d %q, want 302 /signin", res.StatusCode, res.Header.Get("Location"))
 		}
 		out := logs.String()
 		if !strings.Contains(out, "path=/api/session") {

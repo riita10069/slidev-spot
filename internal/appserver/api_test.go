@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -37,6 +38,17 @@ type apiFixture struct {
 // store with the admin "root", logging to log.
 func newAPIFixture(t *testing.T, publicURL string, log *slog.Logger) *apiFixture {
 	t.Helper()
+	return newFixture(t, publicURL, ui, log)
+}
+
+// newUIFixture serves the files in u on appURL; see newAPIFixture.
+func newUIFixture(t *testing.T, u fs.FS) *apiFixture {
+	t.Helper()
+	return newFixture(t, appURL, u, nil)
+}
+
+func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger) *apiFixture {
+	t.Helper()
 	ctx := context.Background()
 	store, err := sqlite.Open(ctx, t.TempDir())
 	if err != nil {
@@ -51,7 +63,7 @@ func newAPIFixture(t *testing.T, publicURL string, log *slog.Logger) *apiFixture
 	if _, _, err := users.Bootstrap(ctx, func(k string) string { return env[k] }); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Options{UI: ui, Ready: ready(true), Ping: store.Ping, Users: users, PublicURL: publicURL, Log: log})
+	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, PublicURL: publicURL, Log: log})
 	cookie := SessionCookie
 	if strings.HasPrefix(publicURL, "https:") {
 		cookie = "__Host-" + SessionCookie
