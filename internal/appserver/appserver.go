@@ -1,5 +1,5 @@
 // Package appserver is the HTTP handler of the app origin: the health check
-// and the built UI.
+// and the built UI, behind the cross-origin isolation in isolation.go.
 package appserver
 
 import (
@@ -17,6 +17,7 @@ import (
 // is set and ping succeeds. Other GET and HEAD requests are served from ui;
 // paths that are not files fall back to ui's index.html so the SPA can route.
 // index.html gets <html lang> set from Accept-Language ("en" or "ja").
+// Requests that pages on other origins make are refused (see isolate).
 func New(ui fs.FS, ready *atomic.Bool, ping func(context.Context) error) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +38,7 @@ func New(ui fs.FS, ready *atomic.Bool, ping func(context.Context) error) http.Ha
 		w.Write([]byte("ok"))
 	})
 	mux.Handle("GET /", static(ui))
-	return mux
+	return isolate(mux)
 }
 
 func static(ui fs.FS) http.HandlerFunc {

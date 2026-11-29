@@ -147,6 +147,22 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	// A deck's script on the decks origin (same host, another port, so the
+	// browser calls it same-site) gets nothing from the app.
+	t.Run("app refuses the decks origin", func(t *testing.T) {
+		for _, p := range []string{"/", "/healthz", "/decks/abc"} {
+			res, body := get(t, client, app+p, map[string]string{
+				"Origin": decks, "Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty",
+			})
+			if res.StatusCode != http.StatusForbidden {
+				t.Errorf("GET %s from the decks origin status %d, want 403", p, res.StatusCode)
+			}
+			if strings.Contains(body, "<html") || strings.TrimSpace(body) == "ok" {
+				t.Errorf("GET %s from the decks origin returned the app's content: %q", p, body)
+			}
+		}
+	})
+
 	t.Run("SIGTERM", func(t *testing.T) {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)

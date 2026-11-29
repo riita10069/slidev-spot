@@ -3,7 +3,9 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 )
 
 // Config is the server configuration.
@@ -28,13 +30,41 @@ func Load(getenv func(string) string) (Config, error) {
 	if port == decksPort {
 		return Config{}, fmt.Errorf("PORT and DECKS_PORT must differ, both are %d", port)
 	}
-	return Config{
+	cfg := Config{
 		Port:      port,
 		DecksPort: decksPort,
 		DataDir:   orDefault(getenv("DATA_DIR"), "./data"),
 		PublicURL: orDefault(getenv("PUBLIC_URL"), fmt.Sprintf("http://localhost:%d", port)),
 		DecksURL:  orDefault(getenv("DECKS_URL"), fmt.Sprintf("http://localhost:%d", decksPort)),
-	}, nil
+	}
+	app, err := origin("PUBLIC_URL", cfg.PublicURL)
+	if err != nil {
+		return Config{}, err
+	}
+	decks, err := origin("DECKS_URL", cfg.DecksURL)
+	if err != nil {
+		return Config{}, err
+	}
+	// Deck SPAs carry their uploader's JavaScript; on the app's origin it
+	// would run with the app's cookies and API.
+	if app == decks {
+		return Config{}, fmt.Errorf("PUBLIC_URL and DECKS_URL must be different origins, both are %s", app)
+	}
+	return cfg, nil
+}
+
+// origin returns the scheme://host:port of an absolute http(s) URL, with the
+// default port filled in, so URLs that name the same origin compare equal.
+func origin(name, raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", fmt.Errorf("%s must be an absolute http or https URL, got %q", name, raw)
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port, nil
 }
 
 func parsePort(getenv func(string) string, name string, def int) (int, error) {

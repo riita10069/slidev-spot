@@ -26,21 +26,30 @@ Everything is set with environment variables.
 | `PORT` | `3000` | Port of the app origin: the UI and the API. |
 | `DECKS_PORT` | `3001` | Port of the decks origin, which serves the deck SPAs. Must differ from `PORT`. |
 | `DATA_DIR` | `/data` in the image, `./data` for the bare binary | Directory for the SQLite database and the deck files. |
-| `PUBLIC_URL` | `http://localhost:$PORT` | URL of the app origin as browsers reach it. |
-| `DECKS_URL` | `http://localhost:$DECKS_PORT` | URL of the decks origin as browsers reach it. |
+| `PUBLIC_URL` | `http://localhost:$PORT` | URL of the app origin as browsers reach it (an absolute `http` or `https` URL). |
+| `DECKS_URL` | `http://localhost:$DECKS_PORT` | URL of the decks origin as browsers reach it. Must be a different origin from `PUBLIC_URL`. |
 
-Behind a reverse proxy, give the two origins two different hostnames and set `PUBLIC_URL` and `DECKS_URL` to them.
+Behind a reverse proxy, give the two origins two different hostnames (the decks one ideally on another site) and set `PUBLIC_URL` and `DECKS_URL` to them.
+The proxy must pass the browser's `Host` header through unchanged (for nginx, `proxy_set_header Host $host;`): the app compares it with `Origin` to tell its own pages from others.
 
 ## Why decks are on a separate origin
 
-A deck SPA contains JavaScript written by whoever uploaded it.
-If it were served from the app origin, that script would run with the app's cookies and could read the app's API responses as the viewer.
-Serving decks from a different origin (another port or hostname) puts the browser's same-origin policy between deck code and the app:
-deck code cannot read the app's pages, API responses or script-readable state.
+A deck SPA contains JavaScript written by whoever uploaded it, so it never runs on the app origin.
+The decks origin (`DECKS_URL`) is a different origin from the app (`PUBLIC_URL`), and the server refuses to start when the two name the same origin.
+The browser's same-origin policy then keeps deck code from reading the app's pages and API responses.
 
-Ports alone do not isolate cookies. Browsers scope cookies by host, not by port, so with the default `docker run` above
-(one host, two ports) a deck's requests to the app still carry the viewer's cookies; that setup only isolates reads.
-For full isolation, serve the decks origin from a different hostname (ideally a different site) and set `DECKS_URL` to it.
+Cookies are scoped by host, not by port, so on one host with two ports (the `docker run` above) a browser still attaches the app's cookies
+to requests a deck makes to the app. The app therefore refuses those requests itself:
+
+- A request whose `Sec-Fetch-Site` is not `same-origin` or `none` gets `403`. The only exception is a `GET` or `HEAD` top-level navigation
+  (a link from elsewhere); a `POST` or other unsafe method from another site is refused even as a navigation.
+  Fetches, scripts, images, posted forms and frames from a deck or any other site are refused by the app, so they can neither act as the viewer
+  nor tell what exists.
+- A request from a browser that sends no `Sec-Fetch-Site` gets `403` when its `Origin` is not the app's host, whatever the method.
+  Such browsers send no `Origin` on plain subresource loads (an image or a classic script), so those are not caught by this rule.
+- Requests with neither header (the CLI, curl, health probes) are not page requests and are served as usual.
+
+The app sets no cookies yet. The cookies that sign-in will add must be `HttpOnly`, so that a deck's script on the same hostname cannot read them through `document.cookie`.
 
 ## Development
 
