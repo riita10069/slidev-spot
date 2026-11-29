@@ -8,7 +8,9 @@ import AppSelect from '../atoms/AppSelect.vue'
 import ConfirmButton from '../molecules/ConfirmButton.vue'
 
 // One group: its members, each with a remove button, a picker of the users
-// who are not members yet, and a remove for the whole group.
+// who are not members yet, and a remove for the whole group. A group from
+// the identity provider is read-only: its members come from the IdP at each
+// sign-in, so it has none of those controls.
 const props = withDefaults(defineProps<{ group: Group; users: User[]; pending?: boolean }>(), {
   pending: false,
 })
@@ -19,11 +21,15 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 
+const fromIdp = computed(() => props.group.source === 'idp')
 const picked = ref('')
 const others = computed(() =>
   props.users.filter((u) => !props.group.members.some((m) => m.id === u.id)),
 )
-const options = computed(() => others.value.map((u) => ({ value: String(u.id), label: u.username })))
+// An SSO account can have the same username as a local one; the label tells
+// them apart.
+const label = (u: User) => (u.source === 'sso' ? t('admin.users.ssoOption', { name: u.username }) : u.username)
+const options = computed(() => others.value.map((u) => ({ value: String(u.id), label: label(u) })))
 const pickId = computed(() => `group-${props.group.id}-pick`)
 
 // The pick stays until that user is a member, so a failed add can be sent
@@ -45,20 +51,29 @@ function add() {
       <AppHeading :id="`group-${group.id}-name`" :level="3" size="lg" class="name" tabindex="-1">
         {{ group.name }}
       </AppHeading>
+      <span v-if="fromIdp" class="idp">{{ t('admin.groups.fromIdp') }}</span>
       <ConfirmButton
+        v-else
         :label="t('admin.removeGroup', { name: group.name })"
         :pending="pending"
         @confirm="emit('remove', group)"
       />
     </div>
+    <p v-if="fromIdp" class="hint">{{ t('admin.groups.idpHint') }}</p>
     <h4 class="sub">{{ t('admin.groups.members') }}</h4>
     <TransitionGroup v-if="group.members.length" tag="ul" name="chip" class="members">
-      <li v-for="m in group.members" :key="m.id" class="member">
-        <span class="member-name">{{ m.username }}</span>
+      <li v-for="m in group.members" :key="m.id" class="member" :class="{ 'read-only': fromIdp }">
+        <span class="member-who">
+          <span class="member-name">{{ m.username }}</span>
+          <!-- Every member of an IdP group is an SSO account; the tag only
+               tells accounts apart in a local group. -->
+          <span v-if="m.source === 'sso' && !fromIdp" class="member-sso">{{ t('admin.users.sso') }}</span>
+        </span>
         <button
+          v-if="!fromIdp"
           type="button"
           class="member-remove"
-          :aria-label="t('admin.groups.removeMember', { user: m.username, name: group.name })"
+          :aria-label="t('admin.groups.removeMember', { user: label(m), name: group.name })"
           :disabled="pending"
           @click="emit('removeMember', group, m)"
         >
@@ -69,7 +84,7 @@ function add() {
       </li>
     </TransitionGroup>
     <p v-else class="none">{{ t('admin.groups.noMembers') }}</p>
-    <form v-if="others.length" class="add" @submit.prevent="add">
+    <form v-if="!fromIdp && others.length" class="add" @submit.prevent="add">
       <label class="visually-hidden" :for="pickId">
         {{ t('admin.groups.addMember', { name: group.name }) }}
       </label>
@@ -86,7 +101,7 @@ function add() {
         {{ t('admin.groups.add') }}
       </AppButton>
     </form>
-    <p v-else class="none">{{ t('admin.groups.everyoneIn') }}</p>
+    <p v-else-if="!fromIdp" class="none">{{ t('admin.groups.everyoneIn') }}</p>
   </article>
 </template>
 
@@ -111,6 +126,21 @@ function add() {
   flex: 1 1 8rem;
   min-width: 0;
 }
+.idp {
+  padding: 0.125rem var(--space-3);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface));
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
 .sub {
   margin: var(--space-2) 0 0;
   color: var(--color-text-subtle);
@@ -134,9 +164,30 @@ function add() {
   border-radius: var(--radius-full);
   background: var(--color-surface-raised);
 }
+/* When the chip is narrow, the tag goes under the name before the name
+   itself breaks. */
+.member-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
 .member-name {
   word-break: break-all;
   font-weight: var(--weight-medium);
+}
+.member-sso {
+  flex: none;
+  white-space: nowrap;
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+/* A read-only chip has no remove button, so it needs its own right edge. */
+.member.read-only {
+  padding-right: var(--space-4);
 }
 .member-remove {
   display: inline-grid;

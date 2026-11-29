@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
-import { aiko, kenji, root } from '../test/admin-fixtures'
+import { aiko, aikoSSO, kenji, root } from '../test/admin-fixtures'
 import { json, mockFetch } from '../test/fetch'
 
 const noContent = () => new Response(null, { status: 204 })
@@ -303,5 +303,45 @@ describe('AdminPage', () => {
     await flushPromises()
     expect(app.get('.notice [role="alert"]').text()).toBe('Something went wrong. Try again.')
     expect((app.get('article.group-card select').element as HTMLSelectElement).value).toBe('2')
+  })
+
+  it('shows IdP groups read-only next to local ones', async () => {
+    const { app: a } = await admin({
+      'GET /api/admin/users': () => json(200, { users: [aiko, aikoSSO, root] }),
+      'GET /api/admin/groups': () =>
+        json(200, {
+          groups: [
+            { id: 10, name: 'Design', source: 'local', members: [aiko] },
+            { id: 20, name: 'Design', source: 'idp', members: [aikoSSO] },
+          ],
+        }),
+    })
+    app = a
+    await app.get('#admin-tab-groups').trigger('click')
+    const [local, idp] = app.findAll('article.group-card')
+    expect(local!.find('.idp').exists()).toBe(false)
+    expect(local!.find('button.ask').exists()).toBe(true)
+    expect(local!.findAll('option:not([disabled])').map((o) => o.text())).toEqual(['aiko (SSO)', 'root'])
+    expect(idp!.get('.idp').text()).toBe('From IdP')
+    expect(idp!.findAll('button')).toHaveLength(0)
+    expect(idp!.find('form').exists()).toBe(false)
+    await app.get('#admin-tab-users').trigger('click')
+    expect(app.findAll('li.row .sso')).toHaveLength(1)
+  })
+
+  it('shows the idp_group message when the server refuses an edit', async () => {
+    const { app: a } = await admin({
+      'GET /api/admin/users': () => json(200, { users: [aiko, root] }),
+      // The list still says local: the group became the IdP's since.
+      'GET /api/admin/groups': () => json(200, { groups: [{ id: 10, name: 'Design', source: 'local', members: [aiko] }] }),
+      'DELETE /api/admin/groups/10/members/2': () => json(409, { error: 'idp_group' }),
+    })
+    app = a
+    await app.get('#admin-tab-groups').trigger('click')
+    await app.get('.member-remove').trigger('click')
+    await flushPromises()
+    expect(app.get('.notice [role="alert"]').text()).toBe(
+      'This group comes from the identity provider and cannot be changed here.',
+    )
   })
 })

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { root, users } from '../../test/admin-fixtures'
+import { root, ssoUsers, users } from '../../test/admin-fixtures'
 import UserList from './UserList.vue'
 
 const meta = {
@@ -31,4 +31,16 @@ export const OnlyAdminJapaneseDark: Story = {
 export const OnlyAdminMobileJapanese: Story = {
   args: { users: [root, users[0]!] },
   globals: { locale: 'ja', viewport: { value: 'mobile1' } },
+}
+
+// A local and an SSO account with the same username, told apart by the tag.
+export const WithSSOUsers: Story = { args: { users: ssoUsers } }
+
+export const WithSSOUsersDark: Story = { args: { users: ssoUsers }, globals: { theme: 'dark' } }
+
+export const WithSSOUsersJapanese: Story = { args: { users: ssoUsers }, globals: { locale: 'ja' } }
+
+export const WithSSOUsersMobileJapaneseDark: Story = {
+  args: { users: ssoUsers },
+  globals: { locale: 'ja', theme: 'dark', viewport: { value: 'mobile1' } },
 }

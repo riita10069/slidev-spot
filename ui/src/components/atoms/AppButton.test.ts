@@ -14,4 +14,12 @@ describe('AppButton', () => {
     const button = mount(AppButton, { attrs: { disabled: true } })
     expect((button.element as HTMLButtonElement).disabled).toBe(true)
   })
+
+  it('is a link styled as the button when it has an href', () => {
+    const link = mount(AppButton, { props: { href: '/auth/oidc/start?next=%2F' }, slots: { default: 'Go' } })
+    expect(link.element.tagName).toBe('A')
+    expect(link.attributes('href')).toBe('/auth/oidc/start?next=%2F')
+    expect(link.attributes('type')).toBeUndefined()
+    expect(link.classes()).toContain('variant-primary')
+  })
 })

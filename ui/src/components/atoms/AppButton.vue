@@ -3,13 +3,20 @@ withDefaults(
   defineProps<{
     variant?: 'primary' | 'secondary' | 'danger'
     type?: 'button' | 'submit'
+    // With href it is a link that looks like the button: a top-level
+    // navigation, such as the SSO sign-in that leaves for the identity
+    // provider.
+    href?: string
   }>(),
-  { variant: 'primary', type: 'button' },
+  { variant: 'primary', type: 'button', href: undefined },
 )
 </script>
 
 <template>
-  <button class="app-button" :class="`variant-${variant}`" :type="type">
+  <a v-if="href" class="app-button" :class="`variant-${variant}`" :href="href">
+    <slot />
+  </a>
+  <button v-else class="app-button" :class="`variant-${variant}`" :type="type">
     <slot />
   </button>
 </template>
@@ -27,6 +34,7 @@ withDefaults(
   border-radius: var(--radius-full);
   font-size: var(--text-md);
   font-weight: var(--weight-medium);
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   transition:

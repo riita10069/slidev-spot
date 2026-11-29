@@ -15,6 +15,11 @@ export const en = {
   'signin.submitting': 'Signing in…',
   'signin.error.failed': 'The username or password is incorrect.',
   'signin.error.throttled': 'Too many attempts. Try again later.',
+  'signin.sso': 'Sign in with SSO',
+  'signin.or': 'or',
+  'signin.error.ssoFailed': 'Could not sign in with SSO. Try again.',
+  'signin.error.ssoUnavailable':
+    'The identity provider is not answering right now. Try again later, or sign in with your username and password.',
   'session.admin': 'Admin',
   'session.signOut': 'Sign out',
   'session.signOutFailed': 'Could not sign out. Try again.',
@@ -35,6 +40,8 @@ export const en = {
   'admin.users.list': 'Users',
   'admin.users.you': 'You',
   'admin.users.onlyAdmin': 'The only admin cannot be removed. Make another admin first.',
+  'admin.users.sso': 'SSO',
+  'admin.users.ssoOption': '{name} (SSO)',
   'admin.role.admin': 'Admin',
   'admin.role.user': 'User',
   'admin.users.created': 'Added {name}.',
@@ -56,6 +63,8 @@ export const en = {
   'admin.groups.removed': 'Removed the group {name}.',
   'admin.groups.memberAdded': 'Added {user} to {name}.',
   'admin.groups.memberRemoved': 'Removed {user} from {name}.',
+  'admin.groups.fromIdp': 'From IdP',
+  'admin.groups.idpHint': 'Members come from the identity provider each time they sign in.',
   'admin.remove': 'Remove',
   'admin.removeUser': 'Remove {name}',
   'admin.removeGroup': 'Remove the group {name}',
@@ -71,6 +80,7 @@ export const en = {
   'admin.error.last_admin': 'The last admin cannot be removed. Make another admin first.',
   'admin.error.forbidden': 'Only admins can do this.',
   'admin.error.not_found': 'It is already gone. The list has been refreshed.',
+  'admin.error.idp_group': 'This group comes from the identity provider and cannot be changed here.',
   'error.generic': 'Something went wrong. Try again.',
 }
 

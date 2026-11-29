@@ -6,11 +6,12 @@ import FormError from '../atoms/FormError.vue'
 import TextField from '../molecules/TextField.vue'
 
 // The username and password form. It only collects the two values; the page
-// signs in and passes back the one message to show when that fails.
-const props = withDefaults(defineProps<{ error?: string | null; pending?: boolean }>(), {
-  error: null,
-  pending: false,
-})
+// signs in and passes back the one message to show when that fails. When
+// SSO is the first choice above it, its submit steps back to secondary.
+const props = withDefaults(
+  defineProps<{ error?: string | null; pending?: boolean; submitVariant?: 'primary' | 'secondary' }>(),
+  { error: null, pending: false, submitVariant: 'primary' },
+)
 const emit = defineEmits<{ submit: [username: string, password: string] }>()
 const { t } = useI18n()
 
@@ -48,7 +49,7 @@ function submit() {
       autocomplete="current-password"
       :aria-invalid="error ? 'true' : undefined"
     />
-    <AppButton class="submit" type="submit" :disabled="pending">
+    <AppButton class="submit" type="submit" :variant="submitVariant" :disabled="pending">
       {{ pending ? t('signin.submitting') : t('signin.submit') }}
     </AppButton>
   </form>

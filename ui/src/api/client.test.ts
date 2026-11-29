@@ -104,6 +104,7 @@ describe('admin api', () => {
     ['last_admin', 'admin.error.last_admin'],
     ['forbidden', 'admin.error.forbidden'],
     ['not_found', 'admin.error.not_found'],
+    ['idp_group', 'admin.error.idp_group'],
     ['internal', 'error.generic'],
     ['network', 'error.generic'],
   ])('maps %s to %s', (code, key) => {

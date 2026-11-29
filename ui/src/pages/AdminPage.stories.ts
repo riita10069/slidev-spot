@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/vue3-vite'
 import type { Group, User } from '../api/client'
 import { currentUser } from '../session'
-import { groups, root, users } from '../test/admin-fixtures'
+import { groups, mixedGroups, root, ssoUsers, users } from '../test/admin-fixtures'
 import { fakeAdminFetch } from '../test/fake-admin-api'
 import AdminPage from './AdminPage.vue'
 
@@ -37,3 +37,16 @@ export const JapaneseMobile: Story = { globals: { locale: 'ja', viewport: { valu
 
 // A new instance: the bootstrap admin alone, who cannot be removed.
 export const OnlyAdmin: Story = { decorators: [withAPI([root], [])] }
+
+// With SSO: SSO accounts beside local ones, and IdP groups (one with a local
+// group's name) that cannot be edited.
+export const WithSSO: Story = { decorators: [withAPI(ssoUsers, mixedGroups)] }
+
+export const WithSSODark: Story = { decorators: [withAPI(ssoUsers, mixedGroups)], globals: { theme: 'dark' } }
+
+export const WithSSOJapanese: Story = { decorators: [withAPI(ssoUsers, mixedGroups)], globals: { locale: 'ja' } }
+
+export const WithSSOJapaneseDark: Story = {
+  decorators: [withAPI(ssoUsers, mixedGroups)],
+  globals: { locale: 'ja', theme: 'dark' },
+}
