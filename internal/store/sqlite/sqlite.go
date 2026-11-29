@@ -18,7 +18,36 @@ const FileName = "slidev-spot.db"
 
 // migrations are applied in order; migration i has version i+1. Append only:
 // never edit or reorder an entry once it has shipped.
-var migrations = []string{}
+// Times are INTEGER milliseconds since the Unix epoch, in UTC.
+var migrations = []string{
+	// 1: users, groups, memberships and sessions.
+	`CREATE TABLE users (
+		id            INTEGER PRIMARY KEY,
+		username      TEXT NOT NULL UNIQUE,
+		role          TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+		password_hash TEXT NOT NULL,
+		created_at    INTEGER NOT NULL
+	);
+	CREATE TABLE groups (
+		id         INTEGER PRIMARY KEY,
+		name       TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL
+	);
+	CREATE TABLE group_members (
+		group_id INTEGER NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
+		user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		PRIMARY KEY (group_id, user_id)
+	);
+	CREATE INDEX group_members_user_id ON group_members (user_id);
+	CREATE TABLE sessions (
+		token_hash TEXT PRIMARY KEY,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL
+	);
+	CREATE INDEX sessions_user_id ON sessions (user_id);
+	CREATE INDEX sessions_expires_at ON sessions (expires_at);`,
+}
 
 // Store wraps the SQLite database.
 type Store struct {

@@ -50,6 +50,15 @@ type Membership struct {
 	GroupID int64
 }
 
+// Session is a signed-in browser. Only the SHA-256 digest of its cookie
+// token is kept (see NewSessionToken).
+type Session struct {
+	TokenHash string
+	UserID    int64
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
 const maxNameLen = 64
 
 // NormalizeUsername trims s, lowercases ASCII letters, and accepts 1-64

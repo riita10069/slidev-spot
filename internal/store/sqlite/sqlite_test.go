@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -68,10 +69,12 @@ func TestMigrateAppliesInOrderOnce(t *testing.T) {
 	}
 	defer s.Close()
 
-	list := []string{
+	// Open applied the real migrations; these come after them.
+	base := len(migrations)
+	list := append(slices.Clone(migrations),
 		`CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)`,
 		`INSERT INTO t (v) VALUES ('one')`,
-	}
+	)
 	if err := s.migrate(ctx, list); err != nil {
 		t.Fatalf("migrate() error = %v", err)
 	}
@@ -90,13 +93,13 @@ func TestMigrateAppliesInOrderOnce(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, "SELECT MAX(version) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
-		t.Errorf("schema version = %d, want 2", version)
+	if version != base+2 {
+		t.Errorf("schema version = %d, want %d", version, base+2)
 	}
 
-	// Migration 3 commits; migration 4 fails after its first statement ran,
-	// so its table is rolled back and the version stays at 3.
-	bad := append(list,
+	// Migration base+3 commits; base+4 fails after its first statement ran,
+	// so its table is rolled back and the version stays at base+3.
+	bad := append(slices.Clone(list),
 		`CREATE TABLE u (id INTEGER PRIMARY KEY)`,
 		`CREATE TABLE w (id INTEGER); NOT SQL`)
 	if err := s.migrate(ctx, bad); err == nil {
@@ -105,8 +108,8 @@ func TestMigrateAppliesInOrderOnce(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, "SELECT MAX(version) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Errorf("schema version after failure = %d, want 3", version)
+	if version != base+3 {
+		t.Errorf("schema version after failure = %d, want %d", version, base+3)
 	}
 	for table, want := range map[string]int{"u": 1, "w": 0} {
 		var n int
@@ -120,7 +123,7 @@ func TestMigrateAppliesInOrderOnce(t *testing.T) {
 	}
 
 	// A database newer than the binary is refused.
-	if err := s.migrate(ctx, list[:1]); err == nil {
+	if err := s.migrate(ctx, list[:base+1]); err == nil {
 		t.Fatal("migrate() with a shorter list succeeded")
 	}
 }
