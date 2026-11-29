@@ -91,7 +91,7 @@ func pages(ui fs.FS, a *api) http.HandlerFunc {
 				return
 			}
 		}
-		_, err := a.users.Authenticate(r.Context(), a.sessionToken(r))
+		user, err := a.users.Authenticate(r.Context(), a.sessionToken(r))
 		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
 			a.log.Error("page request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -103,6 +103,12 @@ func pages(ui fs.FS, a *api) http.HandlerFunc {
 			return
 		}
 		if signedIn && "/"+name == signInPath {
+			redirect(w, r, "/")
+			return
+		}
+		// The admin screen is for admins; the router in the UI matches paths
+		// without regard to case, so the gate does too.
+		if signedIn && !user.IsAdmin() && adminPage(name) {
 			redirect(w, r, "/")
 			return
 		}
@@ -124,6 +130,14 @@ func pages(ui fs.FS, a *api) http.HandlerFunc {
 		w.Header().Set("Vary", "Accept-Language")
 		w.Write(index)
 	}
+}
+
+// adminPath is the admin screen's page; everything under it is the admin's too.
+const adminPath = "/admin"
+
+func adminPage(name string) bool {
+	p := strings.ToLower("/" + name)
+	return p == adminPath || strings.HasPrefix(p, adminPath+"/")
 }
 
 // redirect answers 302 to the fixed path to; it depends on the session, so

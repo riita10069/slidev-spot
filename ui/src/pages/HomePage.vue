@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { api, ApiError } from '../api/client'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
 import EmptyState from '../components/molecules/EmptyState.vue'
@@ -9,30 +6,10 @@ import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
 import { useI18n } from '../i18n'
-import { currentUser, signInPath } from '../session'
+import { currentUser, useSignOut } from '../session'
 
 const { t } = useI18n()
-const router = useRouter()
-const signingOut = ref(false)
-const signOutFailed = ref(false)
-
-async function signOut() {
-  signingOut.value = true
-  signOutFailed.value = false
-  try {
-    await api.signOut()
-  } catch (err) {
-    // A 401 means the session is already gone; anything else leaves it
-    // open, so stay and say so.
-    if (!(err instanceof ApiError && err.status === 401)) {
-      signingOut.value = false
-      signOutFailed.value = true
-      return
-    }
-  }
-  currentUser.value = null
-  await router.replace(signInPath)
-}
+const { signingOut, signOutFailed, signOut } = useSignOut()
 </script>
 
 <template>

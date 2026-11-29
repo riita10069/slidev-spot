@@ -183,6 +183,38 @@ func TestPageGate(t *testing.T) {
 	}
 }
 
+// The admin screen opens for admins only; anyone else signed in goes home.
+func TestPageGateAdmin(t *testing.T) {
+	const index = `<!doctype html><html lang="en"><title>slidev-spot</title></html>`
+	f := newUIFixture(t, ui)
+	admin := f.signIn(adminName, adminPassword)
+	f.createUser(admin, "aiko", "aiko-password", "user")
+	user := f.signIn("aiko", "aiko-password")
+	for _, p := range []string{"/admin", "/admin/", "/admin/users", "/Admin", "/ADMIN/groups"} {
+		t.Run(p, func(t *testing.T) {
+			r := f.sendWith("GET", p, nil, user, nil)
+			if r.status != http.StatusFound || r.header.Get("Location") != "/" {
+				t.Fatalf("user GET %s = %d %q, want 302 /", p, r.status, r.header.Get("Location"))
+			}
+			if cc := r.header.Get("Cache-Control"); cc != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", cc)
+			}
+			r = f.sendWith("GET", p, nil, admin, nil)
+			if r.status != http.StatusOK || r.body != index {
+				t.Fatalf("admin GET %s = %d %q, want the index", p, r.status, r.body)
+			}
+		})
+	}
+	// Pages that only start with the same letters are not the admin's.
+	if r := f.sendWith("GET", "/administrators", nil, user, nil); r.status != http.StatusOK {
+		t.Errorf("user GET /administrators = %d, want 200", r.status)
+	}
+	// The admin API still refuses the user.
+	if r := f.send("GET", "/api/admin/users", nil, user); r.status != http.StatusForbidden {
+		t.Errorf("user GET /api/admin/users = %d, want 403", r.status)
+	}
+}
+
 // After sign-out the same cookie gets the redirect again.
 func TestPageGateAfterSignOut(t *testing.T) {
 	f := newUIFixture(t, ui)

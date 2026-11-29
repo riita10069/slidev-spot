@@ -14,7 +14,7 @@ const initial = computed(() => props.username.slice(0, 1).toUpperCase())
 
 <template>
   <nav class="user-menu">
-    <a v-if="isAdmin" class="admin-link" href="/admin">{{ t('session.admin') }}</a>
+    <RouterLink v-if="isAdmin" class="admin-link" to="/admin">{{ t('session.admin') }}</RouterLink>
     <span class="user">
       <span class="avatar" aria-hidden="true">{{ initial }}</span>
       <span class="username">{{ username }}</span>
@@ -46,6 +46,9 @@ const initial = computed(() => props.username.slice(0, 1).toUpperCase())
   transition:
     background-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out);
+}
+.admin-link.router-link-active {
+  color: var(--color-accent);
 }
 .admin-link:hover {
   background: var(--color-surface-raised);

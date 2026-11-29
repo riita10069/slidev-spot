@@ -13,6 +13,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     // A public page opens signed out and loads no user.
     public?: boolean
+    // An admin page sends anyone else home; the server gate does the same.
+    admin?: boolean
   }
 }
 
@@ -23,7 +25,8 @@ let checking = false
 // authGuard runs before every navigation. A signed-in page waits for
 // /api/me: a 401 sends the visitor to the sign-in page, and other failures
 // still show the page, without the user. The sign-in page sends a known
-// user home and otherwise calls nothing.
+// user home and otherwise calls nothing. An admin page sends a user who is
+// not an admin home.
 export async function authGuard(to: RouteLocationNormalized) {
   if (to.meta.public) {
     return to.path === signInPath && currentUser.value ? '/' : true
@@ -39,6 +42,7 @@ export async function authGuard(to: RouteLocationNormalized) {
   } finally {
     checking = false
   }
+  if (to.meta.admin && currentUser.value?.role !== 'admin') return '/'
   return true
 }
 
@@ -48,6 +52,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
     routes: [
       { path: '/', component: HomePage },
       { path: signInPath, component: SignInPage, meta: { public: true } },
+      // Only admins load the admin screen's code.
+      { path: '/admin', component: () => import('./pages/AdminPage.vue'), meta: { admin: true } },
       // Pages that do not exist (yet) go home; the server has already
       // checked the session for them.
       { path: '/:rest(.*)*', redirect: '/' },

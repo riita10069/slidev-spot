@@ -12,8 +12,18 @@ export function currentLocale(): Locale {
   return lang === 'ja' || lang.startsWith('ja-') ? 'ja' : 'en'
 }
 
+// placeholders lists the {name} slots in a message, which both languages
+// must have alike.
+export function placeholders(message: string): string[] {
+  return [...message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort()
+}
+
 export function useI18n() {
   const locale = currentLocale()
-  const t = (key: MessageKey): string => messages[locale][key]
+  // t fills {name} slots from vars; a slot without a value stays as it is.
+  const t = (key: MessageKey, vars: Record<string, string | number> = {}): string =>
+    messages[locale][key].replace(/\{(\w+)\}/g, (slot, name: string) =>
+      name in vars ? String(vars[name]) : slot,
+    )
   return { locale, t }
 }

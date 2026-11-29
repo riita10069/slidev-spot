@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { json, mockFetch } from '../test/fetch'
-import { api, ApiError, errorKey, setUnauthenticatedHandler } from './client'
+import { adminErrorKey, api, ApiError, errorKey, setUnauthenticatedHandler } from './client'
 
 describe('api client', () => {
   afterEach(() => {
@@ -66,5 +66,51 @@ describe('errorKey', () => {
     [new Error('boom'), 'error.generic'],
   ])('maps %o to %s', (err, key) => {
     expect(errorKey(err)).toBe(key)
+  })
+})
+
+describe('admin api', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists users and groups and calls the member paths', async () => {
+    const calls = mockFetch({
+      'GET /api/admin/users': () => json(200, { users: [{ id: 1, username: 'root', role: 'admin' }] }),
+      'GET /api/admin/groups': () => json(200, { groups: [{ id: 3, name: 'Design', members: [] }] }),
+      'POST /api/admin/users': () => json(201, { id: 2, username: 'aiko', role: 'user' }),
+      'PUT /api/admin/groups/3/members/2': () => new Response(null, { status: 204 }),
+      'DELETE /api/admin/groups/3/members/2': () => new Response(null, { status: 204 }),
+    })
+    expect(await api.listUsers()).toEqual([{ id: 1, username: 'root', role: 'admin' }])
+    expect(await api.listGroups()).toEqual([{ id: 3, name: 'Design', members: [] }])
+    await api.createUser('aiko', 'aiko-password', 'user')
+    expect(JSON.parse(calls[2]!.init.body as string)).toEqual({
+      username: 'aiko',
+      password: 'aiko-password',
+      role: 'user',
+    })
+    await api.addMember(3, 2)
+    await api.removeMember(3, 2)
+    expect(calls.map((c) => c.init.body)).toEqual([undefined, undefined, calls[2]!.init.body, undefined, undefined])
+  })
+
+  it.each([
+    ['username_taken', 'admin.error.username_taken'],
+    ['invalid_username', 'admin.error.invalid_username'],
+    ['invalid_password', 'admin.error.invalid_password'],
+    ['group_name_taken', 'admin.error.group_name_taken'],
+    ['invalid_group_name', 'admin.error.invalid_group_name'],
+    ['last_admin', 'admin.error.last_admin'],
+    ['forbidden', 'admin.error.forbidden'],
+    ['not_found', 'admin.error.not_found'],
+    ['internal', 'error.generic'],
+    ['network', 'error.generic'],
+  ])('maps %s to %s', (code, key) => {
+    expect(adminErrorKey(new ApiError(400, code))).toBe(key)
+  })
+
+  it('maps anything else to the generic message', () => {
+    expect(adminErrorKey(new Error('boom'))).toBe('error.generic')
   })
 })

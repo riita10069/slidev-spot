@@ -69,6 +69,24 @@ describe('router guard', () => {
     expect(currentUser.value).toBeNull()
   })
 
+  it('sends a user who is not an admin from /admin home', async () => {
+    const calls = mockFetch({ 'GET /api/me': () => json(200, aiko) })
+    const { router } = await start('/admin')
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(calls.some((c) => c.path.startsWith('/api/admin'))).toBe(false)
+  })
+
+  it('opens /admin for an admin', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, { id: 1, username: 'root', role: 'admin' }),
+      'GET /api/admin/users': () => json(200, { users: [] }),
+      'GET /api/admin/groups': () => json(200, { groups: [] }),
+    })
+    const { router, app } = await start('/admin')
+    expect(router.currentRoute.value.path).toBe('/admin')
+    expect(app.find('h1').text()).toBe('Admin')
+  })
+
   it('sends unknown pages home', async () => {
     mockFetch({ 'GET /api/me': () => json(200, aiko) })
     const { router } = await start('/no/such/page')
