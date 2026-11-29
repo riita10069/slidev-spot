@@ -56,6 +56,8 @@ func TestProduct(t *testing.T) {
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"DATA_DIR="+dataDir,
+		"PUBLIC_URL=http://127.0.0.1:"+strconv.Itoa(appPort),
+		"DECKS_URL=http://127.0.0.1:"+strconv.Itoa(decksPort),
 		"ADMIN_USERNAME=admin",
 		"ADMIN_PASSWORD="+adminPassword,
 	)
@@ -175,6 +177,65 @@ func TestProduct(t *testing.T) {
 			if strings.Contains(body, "<html") || strings.TrimSpace(body) == "ok" {
 				t.Errorf("GET %s from the decks origin returned the app's content: %q", p, body)
 			}
+		}
+	})
+
+	t.Run("sign in, me, sign out", func(t *testing.T) {
+		call := func(method, path, body, token string) (*http.Response, string) {
+			t.Helper()
+			req, err := http.NewRequest(method, app+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Origin", app)
+			if body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if token != "" {
+				req.AddCookie(&http.Cookie{Name: "slidev_spot_session", Value: token})
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+		res, body := call("POST", "/api/session", `{"username":"admin","password":"`+adminPassword+`"}`, "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("sign in status %d %s", res.StatusCode, body)
+		}
+		var token string
+		for _, c := range res.Cookies() {
+			if c.Name == "slidev_spot_session" && c.HttpOnly && c.SameSite == http.SameSiteLaxMode {
+				token = c.Value
+			}
+		}
+		if token == "" {
+			t.Fatalf("no HttpOnly SameSite=Lax session cookie: %v", res.Header.Values("Set-Cookie"))
+		}
+		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusOK || !strings.Contains(body, `"username":"admin"`) {
+			t.Errorf("GET /api/me = %d %s", res.StatusCode, body)
+		}
+		if res, _ := call("GET", "/api/me", "", token); res.StatusCode != http.StatusOK {
+			t.Errorf("GET /api/me again = %d", res.StatusCode)
+		}
+		if res, body := get(t, client, decks+"/api/me", map[string]string{"Cookie": "slidev_spot_session=" + token}); res.StatusCode != http.StatusNotFound || strings.Contains(body, "admin") {
+			t.Errorf("decks GET /api/me with the cookie = %d %s", res.StatusCode, body)
+		}
+		if res, body := call("DELETE", "/api/session", "", token); res.StatusCode != http.StatusNoContent {
+			t.Errorf("sign out = %d %s", res.StatusCode, body)
+		}
+		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("GET /api/me after sign-out = %d %s", res.StatusCode, body)
+		}
+		out := logs.String()
+		if !strings.Contains(out, "path=/api/session") {
+			t.Errorf("no request log line for /api/session:\n%s", out)
+		}
+		if strings.Contains(out, adminPassword) || strings.Contains(out, token) {
+			t.Errorf("the log shows the password or the session token:\n%s", out)
 		}
 	})
 

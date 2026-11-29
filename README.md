@@ -55,7 +55,37 @@ to requests a deck makes to the app. The app therefore refuses those requests it
   Such browsers send no `Origin` on plain subresource loads (an image or a classic script), so those are not caught by this rule.
 - Requests with neither header (the CLI, curl, health probes) are not page requests and are served as usual.
 
-The app sets no cookies yet. The cookies that sign-in will add must be `HttpOnly`, so that a deck's script on the same hostname cannot read them through `document.cookie`.
+The session cookie `slidev_spot_session` is host-only (no `Domain`), `HttpOnly`, `SameSite=Lax`, and `Secure` when `PUBLIC_URL` is `https`,
+so a deck's script cannot read it through `document.cookie`, and the decks origin never reads or accepts it.
+With an `https` `PUBLIC_URL` it is named `__Host-slidev_spot_session`, so browsers refuse a same-named cookie that a script elsewhere on the site sets with a `Domain` or on another `Path`.
+A request that carries more than one session cookie (a script on the same host can plant one on a narrower `Path`) is treated as signed out.
+Because `SameSite` does not separate two ports of one host, every state-changing API request (`POST`, `PUT`, `DELETE`, ...) must also carry an
+`Origin` (or, without one, a `Referer`) on `PUBLIC_URL`'s origin, and a request with a body must be `Content-Type: application/json`; anything else gets `403`.
+So open the app at exactly `PUBLIC_URL` (with the default, `http://localhost:3000`, not `http://127.0.0.1:3000`), or sign-in is refused.
+
+## API
+
+The JSON API is on the app origin under `/api`. Every path except `POST /api/session` needs a session; signed out, every `/api` path,
+known or not, answers the same `401 {"error":"unauthenticated"}`. Errors are `{"error":"<code>"}`. The API sends no CORS headers.
+
+| Request | Answer |
+|---|---|
+| `POST /api/session` `{"username","password"}` | `204` and the session cookie (14 days). `401 invalid_credentials` for a wrong password and an unknown user alike, `429 too_many_attempts` while the username is throttled. |
+| `DELETE /api/session` | Ends the session, expires the cookie, `204`. |
+| `GET /api/me` | `{"id","username","role"}`. |
+| `GET /api/admin/users` | `{"users":[{"id","username","role"}]}` |
+| `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
+| `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
+| `GET /api/admin/groups` | `{"groups":[{"id","name","members":[user]}]}` |
+| `POST /api/admin/groups` `{"name"}` | `201` and the group. |
+| `DELETE /api/admin/groups/{id}` | `204`. |
+| `PUT` / `DELETE /api/admin/groups/{id}/members/{userId}` | `204`; both are idempotent. |
+
+The admin routes answer `403 forbidden` to a signed-in user who is not an admin. Invalid input is `400` (`invalid_username`, `invalid_password`,
+`invalid_role`, `invalid_group_name`, `invalid_request` for a body that is not JSON), a taken name is `409` (`username_taken`, `group_name_taken`),
+and a missing user or group is `404 not_found`. No answer contains a password hash.
+
+The server logs one line per request (`method`, `path`, `status`, `ms`; `/healthz` is not logged) and never logs headers, query strings, bodies, passwords or tokens.
 
 ## Development
 

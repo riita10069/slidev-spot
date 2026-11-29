@@ -1,0 +1,374 @@
+package appserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/riita10069/slidev-spot/internal/auth"
+	"github.com/riita10069/slidev-spot/internal/config"
+	"github.com/riita10069/slidev-spot/internal/identity"
+)
+
+// SessionCookie holds the raw session token. It is host-only (no Domain),
+// so the decks origin on another hostname never receives it, and HttpOnly,
+// so no script reads it. When PUBLIC_URL is https the name gets the
+// __Host- prefix, so browsers also refuse a cookie of that name that a
+// script elsewhere on the site sets with a Domain or on a narrower Path.
+const SessionCookie = "slidev_spot_session"
+
+const secureSessionCookie = "__Host-" + SessionCookie
+
+// maxBody bounds a JSON request body; the largest is a sign-in or a new user.
+const maxBody = 64 << 10
+
+// api serves /api/*. Every request passes the write check and, except for
+// the sign-in, the session check before routing, so a signed-out client gets
+// the same 401 for every path and cannot learn which ones exist.
+type api struct {
+	users  *auth.Service
+	origin string // PUBLIC_URL as scheme://host:port; "" refuses every write
+	secure bool   // PUBLIC_URL is https, so the cookie is Secure
+	cookie string // SessionCookie, or secureSessionCookie when secure
+	log    *slog.Logger
+	mux    *http.ServeMux
+}
+
+func newAPI(users *auth.Service, publicURL string, log *slog.Logger) *api {
+	origin, _ := config.Origin("PUBLIC_URL", publicURL) // config.Load validated it
+	a := &api{users: users, origin: origin, secure: strings.HasPrefix(origin, "https://"), cookie: SessionCookie, log: log}
+	if a.secure {
+		a.cookie = secureSessionCookie
+	}
+	m := http.NewServeMux()
+	m.HandleFunc("POST /api/session", a.signIn)
+	m.HandleFunc("DELETE /api/session", a.signOut)
+	m.HandleFunc("GET /api/me", a.me)
+	m.HandleFunc("GET /api/admin/users", a.listUsers)
+	m.HandleFunc("POST /api/admin/users", a.createUser)
+	m.HandleFunc("DELETE /api/admin/users/{id}", a.deleteUser)
+	m.HandleFunc("GET /api/admin/groups", a.listGroups)
+	m.HandleFunc("POST /api/admin/groups", a.createGroup)
+	m.HandleFunc("DELETE /api/admin/groups/{id}", a.deleteGroup)
+	m.HandleFunc("PUT /api/admin/groups/{id}/members/{userId}", a.addMember)
+	m.HandleFunc("DELETE /api/admin/groups/{id}/members/{userId}", a.removeMember)
+	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found")
+	})
+	a.mux = m
+	return a
+}
+
+type userKey struct{}
+
+func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if !safeMethod(r.Method) && !a.writeAllowed(r) {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == "/api/session" {
+		a.mux.ServeHTTP(w, r)
+		return
+	}
+	user, err := a.users.Authenticate(r.Context(), a.sessionToken(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	// The services check the role again; this keeps a non-admin from
+	// learning which admin paths exist.
+	if (r.URL.Path == "/api/admin" || strings.HasPrefix(r.URL.Path, "/api/admin/")) && !user.IsAdmin() {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+}
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
+
+// writeAllowed is the CSRF check for state-changing requests. The decks
+// origin is same-site with the app when both are on one host, so SameSite
+// alone does not stop a deck from sending the viewer's cookie: the request
+// must come from a page on PUBLIC_URL's origin (Origin, or Referer when a
+// browser sends no Origin), and a body must be JSON, which a plain HTML
+// form cannot send.
+func (a *api) writeAllowed(r *http.Request) bool {
+	src := r.Header.Get("Origin")
+	if src == "" {
+		src = r.Header.Get("Referer")
+	}
+	got, err := config.Origin("Origin", src)
+	if err != nil || a.origin == "" || got != a.origin {
+		return false
+	}
+	if r.ContentLength != 0 {
+		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || mt != "application/json" {
+			return false
+		}
+	}
+	return true
+}
+
+// sessionToken returns the session cookie's value, or "" (signed out) when
+// there is none or more than one. The server only ever sets one, on Path=/;
+// a second can only be planted by a script on the same host (the decks port)
+// or site, on another Path or Domain, and the browser would send it first.
+func (a *api) sessionToken(r *http.Request) string {
+	cs := r.CookiesNamed(a.cookie)
+	if len(cs) != 1 {
+		return ""
+	}
+	return cs[0].Value
+}
+
+func actor(r *http.Request) identity.User {
+	u, _ := r.Context().Value(userKey{}).(identity.User)
+	return u
+}
+
+func (a *api) signIn(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	s, err := a.users.SignIn(r.Context(), in.Username, in.Password)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     a.cookie,
+		Value:    s.Token,
+		Path:     "/",
+		MaxAge:   int(auth.SessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) signOut(w http.ResponseWriter, r *http.Request) {
+	if err := a.users.SignOut(r.Context(), a.sessionToken(r)); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     a.cookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// userJSON is a user as the API shows it; there is no password hash field
+// to fill by mistake.
+type userJSON struct {
+	ID       int64         `json:"id"`
+	Username string        `json:"username"`
+	Role     identity.Role `json:"role"`
+}
+
+func toUserJSON(u identity.User) userJSON {
+	return userJSON{ID: u.ID, Username: u.Username, Role: u.Role}
+}
+
+type groupJSON struct {
+	ID      int64      `json:"id"`
+	Name    string     `json:"name"`
+	Members []userJSON `json:"members"`
+}
+
+func (a *api) me(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, toUserJSON(actor(r)))
+}
+
+func (a *api) listUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := a.users.ListUsers(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	out := make([]userJSON, len(users))
+	for i, u := range users {
+		out[i] = toUserJSON(u)
+	}
+	writeJSON(w, http.StatusOK, map[string][]userJSON{"users": out})
+}
+
+func (a *api) createUser(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Role     string `json:"role"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	u, err := a.users.CreateUser(r.Context(), actor(r), in.Username, in.Password, identity.Role(in.Role))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toUserJSON(u))
+}
+
+func (a *api) deleteUser(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	a.noContent(w, r, a.users.DeleteUser(r.Context(), actor(r), id))
+}
+
+func (a *api) listGroups(w http.ResponseWriter, r *http.Request) {
+	groups, err := a.users.ListGroups(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	out := make([]groupJSON, len(groups))
+	for i, g := range groups {
+		members := make([]userJSON, len(g.Members))
+		for j, m := range g.Members {
+			members[j] = toUserJSON(m)
+		}
+		out[i] = groupJSON{ID: g.Group.ID, Name: g.Group.Name, Members: members}
+	}
+	writeJSON(w, http.StatusOK, map[string][]groupJSON{"groups": out})
+}
+
+func (a *api) createGroup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	g, err := a.users.CreateGroup(r.Context(), actor(r), in.Name)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, groupJSON{ID: g.ID, Name: g.Name, Members: []userJSON{}})
+}
+
+func (a *api) deleteGroup(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	a.noContent(w, r, a.users.DeleteGroup(r.Context(), actor(r), id))
+}
+
+func (a *api) addMember(w http.ResponseWriter, r *http.Request) {
+	groupID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	userID, ok := pathID(w, r, "userId")
+	if !ok {
+		return
+	}
+	a.noContent(w, r, a.users.AddMember(r.Context(), actor(r), groupID, userID))
+}
+
+func (a *api) removeMember(w http.ResponseWriter, r *http.Request) {
+	groupID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	userID, ok := pathID(w, r, "userId")
+	if !ok {
+		return
+	}
+	a.noContent(w, r, a.users.RemoveMember(r.Context(), actor(r), groupID, userID))
+}
+
+// pathID reads a positive integer path value. Anything else names nothing,
+// so it is a 404 like a missing row.
+func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusNotFound, "not_found")
+		return 0, false
+	}
+	return id, true
+}
+
+func (a *api) noContent(w http.ResponseWriter, r *http.Request, err error) {
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// decode reads a JSON body into v, answering 400 invalid_request when it
+// cannot.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return false
+	}
+	return true
+}
+
+// fail maps an error to its status and stable code. Only unexpected errors
+// are logged, with the request's method and path and never its body.
+func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var de *identity.Error
+	switch {
+	case errors.Is(err, auth.ErrUnauthenticated):
+		writeError(w, http.StatusUnauthorized, "unauthenticated")
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, "invalid_credentials")
+	case errors.Is(err, auth.ErrTooManyAttempts):
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts")
+	case errors.Is(err, auth.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden")
+	case errors.As(err, &de):
+		writeError(w, domainStatus(de), de.Code())
+	default:
+		a.log.Error("api request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+	}
+}
+
+func domainStatus(e *identity.Error) int {
+	switch e {
+	case identity.ErrNotFound:
+		return http.StatusNotFound
+	case identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrLastAdmin:
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
+}
+
+func writeError(w http.ResponseWriter, status int, code string) {
+	writeJSON(w, status, map[string]string{"error": code})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}

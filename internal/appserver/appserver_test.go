@@ -59,7 +59,7 @@ func TestHealthz(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res := do(t, New(ui, ready(tt.ready), tt.ping), http.MethodGet, "/healthz")
+			res := do(t, New(Options{UI: ui, Ready: ready(tt.ready), Ping: tt.ping}), http.MethodGet, "/healthz")
 			if res.StatusCode != tt.status {
 				t.Fatalf("status = %d, want %d", res.StatusCode, tt.status)
 			}
@@ -78,7 +78,7 @@ func TestHealthz(t *testing.T) {
 
 func TestHealthzFollowsReadyFlag(t *testing.T) {
 	flag := ready(true)
-	h := New(ui, flag, pingOK)
+	h := New(Options{UI: ui, Ready: flag, Ping: pingOK})
 	if res := do(t, h, http.MethodGet, "/healthz"); res.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", res.StatusCode)
 	}
@@ -107,7 +107,7 @@ func TestStatic(t *testing.T) {
 		{"nested dotfile is 404", "GET", "/assets/.hidden.js", 404, "", "text/plain"},
 		{"POST is not allowed", "POST", "/", 405, "", "text/plain"},
 	}
-	h := New(ui, ready(true), pingOK)
+	h := New(Options{UI: ui, Ready: ready(true), Ping: pingOK})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			res := do(t, h, tt.method, tt.path)
@@ -130,7 +130,7 @@ func TestStatic(t *testing.T) {
 }
 
 func TestStaticWithoutIndex(t *testing.T) {
-	h := New(fstest.MapFS{"assets/app.js": {Data: []byte("x")}}, ready(true), pingOK)
+	h := New(Options{UI: fstest.MapFS{"assets/app.js": {Data: []byte("x")}}, Ready: ready(true), Ping: pingOK})
 	for _, p := range []string{"/", "/index.html", "/decks/abc"} {
 		if res := do(t, h, http.MethodGet, p); res.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s status = %d, want 404", p, res.StatusCode)
@@ -142,7 +142,7 @@ func TestStaticWithoutIndex(t *testing.T) {
 }
 
 func TestEmptyUIStillServesHealthz(t *testing.T) {
-	h := New(fstest.MapFS{".gitkeep": {}}, ready(true), pingOK)
+	h := New(Options{UI: fstest.MapFS{".gitkeep": {}}, Ready: ready(true), Ping: pingOK})
 	if res := do(t, h, http.MethodGet, "/healthz"); res.StatusCode != http.StatusOK {
 		t.Fatalf("healthz status = %d, want 200", res.StatusCode)
 	}
@@ -163,7 +163,7 @@ func TestIndexLanguage(t *testing.T) {
 		{"index.html", "/index.html", "ja", `<html lang="ja">`},
 		{"SPA fallback", "/decks/abc", "ja", `<html lang="ja">`},
 	}
-	h := New(ui, ready(true), pingOK)
+	h := New(Options{UI: ui, Ready: ready(true), Ping: pingOK})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
@@ -194,18 +194,18 @@ func TestIndexLanguageJoinsHeaders(t *testing.T) {
 	req.Header.Add("Accept-Language", "fr")
 	req.Header.Add("Accept-Language", "ja;q=0.5")
 	rec := httptest.NewRecorder()
-	New(ui, ready(true), pingOK).ServeHTTP(rec, req)
+	New(Options{UI: ui, Ready: ready(true), Ping: pingOK}).ServeHTTP(rec, req)
 	if b := rec.Body.String(); !strings.Contains(b, `<html lang="ja">`) {
 		t.Errorf("body = %q, want lang ja", b)
 	}
 }
 
 func TestAssetCaching(t *testing.T) {
-	h := New(fstest.MapFS{
+	h := New(Options{UI: fstest.MapFS{
 		"index.html":    {Data: []byte(`<html lang="en"></html>`)},
 		"assets/app.js": {Data: []byte("x")},
 		"favicon.svg":   {Data: []byte("<svg/>")},
-	}, ready(true), pingOK)
+	}, Ready: ready(true), Ping: pingOK})
 	tests := []struct{ path, want string }{
 		{"/assets/app.js", "public, max-age=31536000, immutable"},
 		{"/favicon.svg", ""},

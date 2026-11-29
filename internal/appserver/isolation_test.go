@@ -34,7 +34,7 @@ func TestIsolation(t *testing.T) {
 		{"old browser fetches from an opaque origin", "GET", "/", map[string]string{"Origin": "null"}, 403},
 		{"old browser loads the app's module script", "GET", "/assets/app.js", map[string]string{"Origin": "http://127.0.0.1:3000"}, 200},
 	}
-	h := New(ui, ready(true), pingOK)
+	h := New(Options{UI: ui, Ready: ready(true), Ping: pingOK})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, "http://127.0.0.1:3000"+tt.path, nil)

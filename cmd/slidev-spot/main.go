@@ -83,7 +83,14 @@ func run(start time.Time, log *slog.Logger) error {
 
 	var ready atomic.Bool
 	origins := []origin{
-		{appLn, newServer(appserver.New(web.Dist(), &ready, store.Ping))},
+		{appLn, newServer(appserver.New(appserver.Options{
+			UI:        web.Dist(),
+			Ready:     &ready,
+			Ping:      store.Ping,
+			Users:     users,
+			PublicURL: cfg.PublicURL,
+			Log:       log,
+		}))},
 		{decksLn, newServer(decksorigin.New())},
 	}
 	// The listeners are bound, so connections made from here on wait in the

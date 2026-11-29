@@ -46,7 +46,7 @@ func TestServeAndShutdown(t *testing.T) {
 	var ready atomic.Bool
 	appLn, decksLn := listen(t), listen(t)
 	origins := []origin{
-		{appLn, newServer(appserver.New(fstest.MapFS{}, &ready, store.Ping))},
+		{appLn, newServer(appserver.New(appserver.Options{UI: fstest.MapFS{}, Ready: &ready, Ping: store.Ping}))},
 		{decksLn, newServer(decksorigin.New())},
 	}
 	ready.Store(true)
