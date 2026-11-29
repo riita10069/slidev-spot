@@ -1,0 +1,126 @@
+import type { MessageKey } from '../i18n/en'
+
+// The app's own JSON API under /api. Requests go to the same origin with the
+// session cookie; a body is always JSON, which the server's write check
+// requires.
+
+export type Role = 'admin' | 'user'
+
+export interface Me {
+  id: number
+  username: string
+  role: Role
+}
+
+// A user as the admin API lists it; there is never a password field.
+export type User = Me
+
+// A group with its members, as the admin API lists it.
+export interface Group {
+  id: number
+  name: string
+  members: User[]
+}
+
+// ApiError carries the HTTP status and the stable code from the server's
+// {"error": code} body ("network" when no answer came).
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(`${status} ${code}`)
+    this.name = 'ApiError'
+  }
+}
+
+let onUnauthenticated = () => {}
+
+// setUnauthenticatedHandler sets what happens when any call finds the
+// session gone (401 unauthenticated): the router sends the visitor to the
+// sign-in page. A failed sign-in is 401 invalid_credentials and does not
+// count.
+export function setUnauthenticatedHandler(fn: () => void) {
+  onUnauthenticated = fn
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, 'network')
+  }
+  if (!res.ok) {
+    let code = 'internal'
+    try {
+      const data = (await res.json()) as { error?: unknown }
+      if (typeof data.error === 'string') code = data.error
+    } catch {
+      // Not JSON (a proxy's error page): keep "internal".
+    }
+    if (res.status === 401 && code === 'unauthenticated') onUnauthenticated()
+    throw new ApiError(res.status, code)
+  }
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+export const api = {
+  signIn: (username: string, password: string) =>
+    request<void>('POST', '/api/session', { username, password }),
+  signOut: () => request<void>('DELETE', '/api/session'),
+  me: () => request<Me>('GET', '/api/me'),
+  listUsers: async () => (await request<{ users: User[] }>('GET', '/api/admin/users')).users,
+  createUser: (username: string, password: string, role: Role) =>
+    request<User>('POST', '/api/admin/users', { username, password, role }),
+  deleteUser: (id: number) => request<void>('DELETE', `/api/admin/users/${id}`),
+  listGroups: async () => (await request<{ groups: Group[] }>('GET', '/api/admin/groups')).groups,
+  createGroup: (name: string) => request<Group>('POST', '/api/admin/groups', { name }),
+  deleteGroup: (id: number) => request<void>('DELETE', `/api/admin/groups/${id}`),
+  addMember: (groupId: number, userId: number) =>
+    request<void>('PUT', `/api/admin/groups/${groupId}/members/${userId}`),
+  removeMember: (groupId: number, userId: number) =>
+    request<void>('DELETE', `/api/admin/groups/${groupId}/members/${userId}`),
+}
+
+const adminErrors = [
+  'username_taken',
+  'invalid_username',
+  'invalid_password',
+  'invalid_role',
+  'group_name_taken',
+  'invalid_group_name',
+  'last_admin',
+  'forbidden',
+  'not_found',
+] as const
+
+// adminErrorKey maps an admin API error to its message; any other failure
+// gets the generic one.
+export function adminErrorKey(err: unknown): MessageKey {
+  if (err instanceof ApiError && (adminErrors as readonly string[]).includes(err.code)) {
+    return `admin.error.${err.code as (typeof adminErrors)[number]}`
+  }
+  return 'error.generic'
+}
+
+// errorKey maps an error to the message to show. A failed sign-in has one
+// message whichever field was wrong.
+export function errorKey(err: unknown): MessageKey {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'invalid_credentials':
+      case 'invalid_request':
+        return 'signin.error.failed'
+      case 'too_many_attempts':
+        return 'signin.error.throttled'
+    }
+  }
+  return 'error.generic'
+}

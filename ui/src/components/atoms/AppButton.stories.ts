@@ -6,7 +6,7 @@ const meta = {
   title: 'Atoms/AppButton',
   component: AppButton,
   argTypes: {
-    variant: { control: 'inline-radio', options: ['primary', 'secondary'] },
+    variant: { control: 'inline-radio', options: ['primary', 'secondary', 'danger'] },
     type: { control: 'inline-radio', options: ['button', 'submit'] },
   },
   args: { variant: 'primary', type: 'button' },
@@ -23,6 +23,11 @@ type Story = StoryObj<typeof meta>
 export const Primary: Story = {}
 
 export const Secondary: Story = { args: { variant: 'secondary' } }
+
+// The confirm step of a removal.
+export const Danger: Story = { args: { variant: 'danger' } }
+
+export const DangerDark: Story = { args: { variant: 'danger' }, globals: { theme: 'dark' } }
 
 // `disabled` falls through to the native <button>.
 export const Disabled: Story = {

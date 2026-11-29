@@ -1,7 +1,7 @@
 <script setup lang="ts">
 withDefaults(
   defineProps<{
-    variant?: 'primary' | 'secondary'
+    variant?: 'primary' | 'secondary' | 'danger'
     type?: 'button' | 'submit'
   }>(),
   { variant: 'primary', type: 'button' },
@@ -55,5 +55,13 @@ withDefaults(
 }
 .variant-secondary:hover:not(:disabled) {
   border-color: var(--color-text-subtle);
+}
+/* Only the step that destroys something is red. */
+.variant-danger {
+  background: var(--color-error);
+  color: var(--color-surface);
+}
+.variant-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-error) 88%, var(--color-text));
 }
 </style>

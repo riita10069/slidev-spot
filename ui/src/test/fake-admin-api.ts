@@ -1,0 +1,70 @@
+import type { Group, User } from '../api/client'
+
+// fakeAdminFetch is an in-memory admin API with the server's rules (taken
+// names, the last admin), for stories that should work when clicked. It
+// answers like fetch and keeps its own copy of the data.
+export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof fetch {
+  const us = users.map((u) => ({ ...u }))
+  const gs = groups.map((g) => ({ ...g, members: [...g.members] }))
+  let next = 100
+  const reply = (status: number, body?: unknown) =>
+    new Response(body === undefined ? null : JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  const fail = (status: number, code: string) => reply(status, { error: code })
+
+  return async (input, init = {}) => {
+    const path = String(input)
+    const method = init.method ?? 'GET'
+    const body = init.body ? (JSON.parse(String(init.body)) as Record<string, string>) : {}
+    let m: RegExpMatchArray | null
+    if (method === 'GET' && path === '/api/me') return reply(200, me)
+    if (method === 'DELETE' && path === '/api/session') return reply(204)
+    if (method === 'GET' && path === '/api/admin/users') return reply(200, { users: us })
+    if (method === 'GET' && path === '/api/admin/groups') return reply(200, { groups: gs })
+    if (method === 'POST' && path === '/api/admin/users') {
+      const username = (body.username ?? '').trim().toLowerCase()
+      if (!/^[a-z0-9._-]{1,64}$/.test(username)) return fail(400, 'invalid_username')
+      const password = body.password ?? ''
+      if (password.length < 8 || password.length > 72) return fail(400, 'invalid_password')
+      if (us.some((u) => u.username === username)) return fail(409, 'username_taken')
+      const user: User = { id: next++, username, role: body.role === 'admin' ? 'admin' : 'user' }
+      us.push(user)
+      return reply(201, user)
+    }
+    if (method === 'DELETE' && (m = path.match(/^\/api\/admin\/users\/(\d+)$/))) {
+      const i = us.findIndex((u) => u.id === Number(m![1]))
+      if (i < 0) return fail(404, 'not_found')
+      if (us[i]!.role === 'admin' && us.filter((u) => u.role === 'admin').length === 1) {
+        return fail(409, 'last_admin')
+      }
+      const [gone] = us.splice(i, 1)
+      for (const g of gs) g.members = g.members.filter((x) => x.id !== gone!.id)
+      return reply(204)
+    }
+    if (method === 'POST' && path === '/api/admin/groups') {
+      const name = (body.name ?? '').trim()
+      if (name === '' || [...name].length > 64) return fail(400, 'invalid_group_name')
+      if (gs.some((g) => g.name === name)) return fail(409, 'group_name_taken')
+      const group: Group = { id: next++, name, members: [] }
+      gs.push(group)
+      return reply(201, group)
+    }
+    if (method === 'DELETE' && (m = path.match(/^\/api\/admin\/groups\/(\d+)$/))) {
+      const i = gs.findIndex((g) => g.id === Number(m![1]))
+      if (i < 0) return fail(404, 'not_found')
+      gs.splice(i, 1)
+      return reply(204)
+    }
+    if ((m = path.match(/^\/api\/admin\/groups\/(\d+)\/members\/(\d+)$/))) {
+      const g = gs.find((x) => x.id === Number(m![1]))
+      const u = us.find((x) => x.id === Number(m![2]))
+      if (!g || !u) return fail(404, 'not_found')
+      g.members = g.members.filter((x) => x.id !== u.id)
+      if (method === 'PUT') g.members.push(u)
+      return reply(204)
+    }
+    return fail(404, 'not_found')
+  }
+}

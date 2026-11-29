@@ -1,0 +1,74 @@
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouterHistory,
+} from 'vue-router'
+import { api, ApiError, setUnauthenticatedHandler } from './api/client'
+import HomePage from './pages/HomePage.vue'
+import SignInPage from './pages/SignInPage.vue'
+import { afterSignIn, currentUser, signInFor, signInPath } from './session'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    // A public page opens signed out and loads no user.
+    public?: boolean
+    // An admin page sends anyone else home; the server gate does the same.
+    admin?: boolean
+  }
+}
+
+// While the guard asks /api/me, a 401 is its answer, not a reason to start
+// another navigation.
+let checking = false
+
+// authGuard runs before every navigation. A signed-in page waits for
+// /api/me: a 401 sends the visitor to the sign-in page, which goes on to
+// the page they wanted once they sign in, and other failures
+// still show the page, without the user. The sign-in page sends a known
+// user on (home, or its next page) and otherwise calls nothing. An admin page sends a user who is
+// not an admin home.
+export async function authGuard(to: RouteLocationNormalized) {
+  if (to.meta.public) {
+    // The sign-in page is the only public page; the router matches it in
+    // any case (/SignIn), so the check does not look at the path.
+    return currentUser.value ? afterSignIn(to.query.next) : true
+  }
+  checking = true
+  try {
+    currentUser.value = await api.me()
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      currentUser.value = null
+      return signInFor(to.fullPath)
+    }
+  } finally {
+    checking = false
+  }
+  if (to.meta.admin && currentUser.value?.role !== 'admin') return '/'
+  return true
+}
+
+export function createAppRouter(history: RouterHistory = createWebHistory()) {
+  const router = createRouter({
+    history,
+    routes: [
+      { path: '/', component: HomePage },
+      { path: signInPath, component: SignInPage, meta: { public: true } },
+      // Only admins load the admin screen's code.
+      { path: '/admin', component: () => import('./pages/AdminPage.vue'), meta: { admin: true } },
+      // Pages that do not exist (yet) go home; the server has already
+      // checked the session for them.
+      { path: '/:rest(.*)*', redirect: '/' },
+    ],
+  })
+  router.beforeEach(authGuard)
+  // Any call that finds the session gone, on any page, ends on the sign-in
+  // page.
+  setUnauthenticatedHandler(() => {
+    currentUser.value = null
+    const here = router.currentRoute.value
+    if (!checking && !here.meta.public) void router.replace(signInFor(here.fullPath))
+  })
+  return router
+}

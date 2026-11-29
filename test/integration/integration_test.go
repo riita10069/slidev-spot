@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -25,6 +26,8 @@ import (
 
 // binary is relative to this package's directory, where go test runs.
 const binary = "../../bin/slidev-spot"
+
+const adminPassword = "integration-admin-pw"
 
 const (
 	startTimeout = 15 * time.Second
@@ -47,12 +50,16 @@ func TestProduct(t *testing.T) {
 	// Not created yet: the product must create it.
 	dataDir := filepath.Join(t.TempDir(), "data")
 
-	var logs bytes.Buffer
+	var logs syncBuffer
 	cmd := exec.Command(bin)
 	cmd.Env = append(os.Environ(),
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"DATA_DIR="+dataDir,
+		"PUBLIC_URL=http://127.0.0.1:"+strconv.Itoa(appPort),
+		"DECKS_URL=http://127.0.0.1:"+strconv.Itoa(decksPort),
+		"ADMIN_USERNAME=admin",
+		"ADMIN_PASSWORD="+adminPassword,
 	)
 	cmd.Stdout = &logs
 	cmd.Stderr = &logs
@@ -78,6 +85,16 @@ func TestProduct(t *testing.T) {
 
 	waitHealthy(t, client, app+"/healthz", exited, &waitErr)
 
+	t.Run("first admin created", func(t *testing.T) {
+		out := logs.String()
+		if !strings.Contains(out, "created the first admin") || !strings.Contains(out, "username=admin") {
+			t.Errorf("no log line for the first admin:\n%s", out)
+		}
+		if strings.Contains(out, adminPassword) || strings.Contains(out, "$2a$") {
+			t.Errorf("the log shows the admin password or its hash:\n%s", out)
+		}
+	})
+
 	t.Run("data dir and SQLite file", func(t *testing.T) {
 		if fi, err := os.Stat(dataDir); err != nil || !fi.IsDir() {
 			t.Fatalf("DATA_DIR %s not created: %v", dataDir, err)
@@ -87,23 +104,60 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	// noFollow sees the page gate's redirects instead of following them.
+	noFollow := &http.Client{
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	page := func(t *testing.T, path, token string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest("GET", app+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: "slidev_spot_session", Value: token})
+		}
+		res, err := noFollow.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return res
+	}
+
+	t.Run("signed-out pages go to the sign-in page", func(t *testing.T) {
+		for p, want := range map[string]string{
+			"/":             "/signin",
+			"/admin":        "/signin?next=%2Fadmin",
+			"/decks/abc":    "/signin?next=%2Fdecks%2Fabc",
+			"/no/such/page": "/signin?next=%2Fno%2Fsuch%2Fpage",
+		} {
+			res := page(t, p, "")
+			if res.StatusCode != http.StatusFound || res.Header.Get("Location") != want {
+				t.Errorf("signed-out GET %s = %d %q, want 302 %s", p, res.StatusCode, res.Header.Get("Location"), want)
+			}
+		}
+	})
+
 	var indexHTML string
-	t.Run("home page", func(t *testing.T) {
+	t.Run("sign-in page", func(t *testing.T) {
 		for _, lang := range []string{"en", "ja"} {
-			res, body := get(t, client, app+"/", map[string]string{"Accept-Language": lang})
+			res, body := get(t, client, app+"/signin", map[string]string{"Accept-Language": lang})
 			if res.StatusCode != http.StatusOK {
-				t.Fatalf("GET / (%s) status %d", lang, res.StatusCode)
+				t.Fatalf("GET /signin (%s) status %d", lang, res.StatusCode)
 			}
 			if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-				t.Errorf("GET / (%s) Content-Type %q, want text/html", lang, ct)
+				t.Errorf("GET /signin (%s) Content-Type %q, want text/html", lang, ct)
 			}
 			if !strings.Contains(body, "slidev-spot") {
-				t.Errorf("GET / (%s) body has no 'slidev-spot'", lang)
+				t.Errorf("GET /signin (%s) body has no 'slidev-spot'", lang)
 			}
 			if want := `<html lang="` + lang + `"`; !strings.Contains(body, want) {
-				t.Errorf("GET / (%s) body has no %s", lang, want)
+				t.Errorf("GET /signin (%s) body has no %s", lang, want)
 			}
-			noCookie(t, "GET / ("+lang+")", res)
+			noCookie(t, "GET /signin ("+lang+")", res)
 			indexHTML = body
 		}
 	})
@@ -163,6 +217,74 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	t.Run("sign in, me, sign out", func(t *testing.T) {
+		call := func(method, path, body, token string) (*http.Response, string) {
+			t.Helper()
+			req, err := http.NewRequest(method, app+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Origin", app)
+			if body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if token != "" {
+				req.AddCookie(&http.Cookie{Name: "slidev_spot_session", Value: token})
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+		res, body := call("POST", "/api/session", `{"username":"admin","password":"`+adminPassword+`"}`, "")
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("sign in status %d %s", res.StatusCode, body)
+		}
+		var token string
+		for _, c := range res.Cookies() {
+			if c.Name == "slidev_spot_session" && c.HttpOnly && c.SameSite == http.SameSiteLaxMode {
+				token = c.Value
+			}
+		}
+		if token == "" {
+			t.Fatalf("no HttpOnly SameSite=Lax session cookie: %v", res.Header.Values("Set-Cookie"))
+		}
+		if res := page(t, "/", token); res.StatusCode != http.StatusOK {
+			t.Errorf("signed-in GET / = %d, want 200", res.StatusCode)
+		}
+		if res := page(t, "/signin", token); res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/" {
+			t.Errorf("signed-in GET /signin = %d %q, want 302 /", res.StatusCode, res.Header.Get("Location"))
+		}
+		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusOK || !strings.Contains(body, `"username":"admin"`) {
+			t.Errorf("GET /api/me = %d %s", res.StatusCode, body)
+		}
+		if res, _ := call("GET", "/api/me", "", token); res.StatusCode != http.StatusOK {
+			t.Errorf("GET /api/me again = %d", res.StatusCode)
+		}
+		if res, body := get(t, client, decks+"/api/me", map[string]string{"Cookie": "slidev_spot_session=" + token}); res.StatusCode != http.StatusNotFound || strings.Contains(body, "admin") {
+			t.Errorf("decks GET /api/me with the cookie = %d %s", res.StatusCode, body)
+		}
+		if res, body := call("DELETE", "/api/session", "", token); res.StatusCode != http.StatusNoContent {
+			t.Errorf("sign out = %d %s", res.StatusCode, body)
+		}
+		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("GET /api/me after sign-out = %d %s", res.StatusCode, body)
+		}
+		if res := page(t, "/", token); res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/signin" {
+			t.Errorf("GET / after sign-out = %d %q, want 302 /signin", res.StatusCode, res.Header.Get("Location"))
+		}
+		out := logs.String()
+		if !strings.Contains(out, "path=/api/session") {
+			t.Errorf("no request log line for /api/session:\n%s", out)
+		}
+		if strings.Contains(out, adminPassword) || strings.Contains(out, token) {
+			t.Errorf("the log shows the password or the session token:\n%s", out)
+		}
+	})
+
 	t.Run("SIGTERM", func(t *testing.T) {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)
@@ -176,6 +298,61 @@ func TestProduct(t *testing.T) {
 			t.Fatalf("still running %s after SIGTERM", stopTimeout)
 		}
 	})
+}
+
+// Without ADMIN_PASSWORD on an empty DATA_DIR the product cannot create the
+// first admin: it says which variable is missing in one line and exits
+// non-zero before it listens.
+func TestStartWithoutAdminPassword(t *testing.T) {
+	bin, err := filepath.Abs(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := freePort(t)
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(),
+		"PORT="+strconv.Itoa(port),
+		"DECKS_PORT="+strconv.Itoa(freePort(t)),
+		"DATA_DIR="+filepath.Join(t.TempDir(), "data"),
+		"ADMIN_USERNAME=admin",
+		"ADMIN_PASSWORD=",
+	)
+	done := make(chan struct{})
+	var out []byte
+	go func() { out, err = cmd.CombinedOutput(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(startTimeout):
+		cmd.Process.Kill()
+		<-done
+		t.Fatalf("still running %s without ADMIN_PASSWORD; output:\n%s", startTimeout, out)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
+		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "ADMIN_PASSWORD is not set; it is required to create the first admin") {
+		t.Fatalf("output is not one line naming ADMIN_PASSWORD:\n%s", out)
+	}
+}
+
+// syncBuffer collects the product's output while the test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // freePort asks the kernel for a port that is free now. The product binds it

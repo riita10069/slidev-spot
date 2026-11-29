@@ -5,10 +5,10 @@ import BrandMark from '../atoms/BrandMark.vue'
 <template>
   <header class="app-header">
     <div class="inner">
-      <span class="brand">
+      <RouterLink class="brand" to="/">
         <BrandMark :size="32" />
         <span class="name">slidev-spot</span>
-      </span>
+      </RouterLink>
       <slot />
     </div>
   </header>
@@ -22,17 +22,22 @@ import BrandMark from '../atoms/BrandMark.vue'
 .inner {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-4);
   max-width: var(--content-max);
   min-height: 4.5rem;
   margin: 0 auto;
-  padding: 0 var(--space-6);
+  padding: var(--space-3) var(--space-6);
 }
 .brand {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
+  min-height: var(--touch-min);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
 }
 .name {
   font-size: var(--text-lg);
@@ -41,7 +46,7 @@ import BrandMark from '../atoms/BrandMark.vue'
 }
 @media (max-width: 40rem) {
   .inner {
-    padding: 0 var(--space-4);
+    padding: var(--space-3) var(--space-4);
   }
 }
 </style>

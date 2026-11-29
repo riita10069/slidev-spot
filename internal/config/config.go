@@ -37,11 +37,11 @@ func Load(getenv func(string) string) (Config, error) {
 		PublicURL: orDefault(getenv("PUBLIC_URL"), fmt.Sprintf("http://localhost:%d", port)),
 		DecksURL:  orDefault(getenv("DECKS_URL"), fmt.Sprintf("http://localhost:%d", decksPort)),
 	}
-	app, err := origin("PUBLIC_URL", cfg.PublicURL)
+	app, err := Origin("PUBLIC_URL", cfg.PublicURL)
 	if err != nil {
 		return Config{}, err
 	}
-	decks, err := origin("DECKS_URL", cfg.DecksURL)
+	decks, err := Origin("DECKS_URL", cfg.DecksURL)
 	if err != nil {
 		return Config{}, err
 	}
@@ -53,9 +53,9 @@ func Load(getenv func(string) string) (Config, error) {
 	return cfg, nil
 }
 
-// origin returns the scheme://host:port of an absolute http(s) URL, with the
+// Origin returns the scheme://host:port of an absolute http(s) URL, with the
 // default port filled in, so URLs that name the same origin compare equal.
-func origin(name, raw string) (string, error) {
+func Origin(name, raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return "", fmt.Errorf("%s must be an absolute http or https URL, got %q", name, raw)
