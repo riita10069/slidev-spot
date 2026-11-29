@@ -1,0 +1,33 @@
+# One image, one process: the binary serves the app origin (PORT) and the
+# decks origin (DECKS_PORT) and keeps everything in the /data volume.
+#   docker build -t slidev-spot .
+#   docker run -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data slidev-spot
+
+# The UI, built into internal/web/dist (vite's outDir), which the binary embeds.
+FROM node:26-alpine AS ui
+WORKDIR /src/ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY ui/ ./
+RUN npm run build
+
+# The binary, built the same way as `make build`.
+FROM golang:1.26-alpine AS server
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY --from=ui /src/internal/web/dist/ internal/web/dist/
+RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/slidev-spot ./cmd/slidev-spot \
+ && mkdir /out/data
+
+# No shell and no Node at runtime. nonroot is uid 65532, which owns /data so
+# a fresh named volume mounted there is writable.
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=server /out/slidev-spot /slidev-spot
+COPY --from=server --chown=65532:65532 /out/data /data
+ENV PORT=3000 DECKS_PORT=3001 DATA_DIR=/data
+VOLUME /data
+EXPOSE 3000 3001
+ENTRYPOINT ["/slidev-spot"]
