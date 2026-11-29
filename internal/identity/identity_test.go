@@ -154,6 +154,38 @@ func TestNormalizeGroupName(t *testing.T) {
 	}
 }
 
+func TestNormalizeSSOUsername(t *testing.T) {
+	ok := map[string]string{
+		" Alice@Example.COM ":    "Alice@Example.COM",
+		"山田 太郎":                  "山田 太郎",
+		"o'brien+team@x.example": "o'brien+team@x.example",
+		strings.Repeat("あ", 254): strings.Repeat("あ", 254),
+	}
+	for in, want := range ok {
+		got, err := NormalizeSSOUsername(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeSSOUsername(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "  ", strings.Repeat("a", 255), "a\nb", "a\u0085b", "a\x00b", "\xff"} {
+		if _, err := NormalizeSSOUsername(in); !errors.Is(err, ErrInvalidUsername) {
+			t.Errorf("NormalizeSSOUsername(%q) err = %v, want invalid_username", in, err)
+		}
+	}
+}
+
+func TestUserAndGroupKinds(t *testing.T) {
+	if (User{Username: "admin"}).IsSSO() {
+		t.Error("a local user is SSO")
+	}
+	if !(User{Username: "admin", Issuer: "https://idp.example", Subject: "1"}).IsSSO() {
+		t.Error("an SSO user is not SSO")
+	}
+	if (Group{Source: GroupLocal}).IsIdP() || !(Group{Source: GroupIdP}).IsIdP() {
+		t.Error("IsIdP does not follow Source")
+	}
+}
+
 func TestSessionToken(t *testing.T) {
 	tok, digest := NewSessionToken()
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
@@ -183,6 +215,7 @@ func TestErrorCodes(t *testing.T) {
 		ErrInvalidGroupName: "invalid_group_name",
 		ErrLastAdmin:        "last_admin",
 		ErrNotFound:         "not_found",
+		ErrIdPGroup:         "idp_group",
 	}
 	for e, code := range want {
 		if e.Code() != code || e.Error() != code {

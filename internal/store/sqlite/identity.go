@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -46,7 +47,8 @@ func (s *Store) CreateUser(ctx context.Context, username string, role identity.R
 	return u, nil
 }
 
-const userColumns = `id, username, role, password_hash, created_at`
+// userColumns are the columns scanUser reads, in its order.
+const userColumns = `id, username, role, password_hash, COALESCE(oidc_issuer, ''), COALESCE(oidc_subject, ''), created_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -56,7 +58,7 @@ func scanUser(row scanner) (identity.User, error) {
 		role    string
 		created int64
 	)
-	if err := row.Scan(&u.ID, &u.Username, &role, &u.PasswordHash, &created); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &role, &u.PasswordHash, &u.Issuer, &u.Subject, &created); err != nil {
 		return identity.User{}, err
 	}
 	u.Role = identity.Role(role)
@@ -66,27 +68,39 @@ func scanUser(row scanner) (identity.User, error) {
 
 func (s *Store) getUser(ctx context.Context, where string, arg any) (identity.User, error) {
 	u, err := scanUser(s.db.QueryRowContext(ctx,
-		`SELECT `+userColumns+` FROM users WHERE `+where+` = ?`, arg))
+		`SELECT `+userColumns+` FROM users WHERE `+where, arg))
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity.User{}, identity.ErrNotFound
 	}
 	return u, err
 }
 
-// GetUserByUsername implements auth.Repository.
+// GetUserByUsername implements auth.Repository. It finds local users only.
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (identity.User, error) {
-	return s.getUser(ctx, "username", username)
+	return s.getUser(ctx, "username = ? AND oidc_issuer IS NULL", username)
 }
 
 // GetUserByID implements auth.Repository.
 func (s *Store) GetUserByID(ctx context.Context, id int64) (identity.User, error) {
-	return s.getUser(ctx, "id", id)
+	return s.getUser(ctx, "id = ?", id)
+}
+
+// UpsertOIDCUser implements auth.Repository.
+func (s *Store) UpsertOIDCUser(ctx context.Context, issuer, subject, username string) (identity.User, error) {
+	return scanUser(s.db.QueryRowContext(ctx,
+		`INSERT INTO users (username, role, password_hash, oidc_issuer, oidc_subject, created_at)
+		VALUES (?, 'user', '', ?, ?, ?)
+		ON CONFLICT (oidc_issuer, oidc_subject) WHERE oidc_issuer IS NOT NULL
+		DO UPDATE SET username = excluded.username, role = 'user'
+		RETURNING `+userColumns,
+		username, issuer, subject, millis(time.Now())))
 }
 
 // ListUsers implements auth.Repository.
 func (s *Store) ListUsers(ctx context.Context) ([]identity.User, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, username, role, '', created_at FROM users ORDER BY username`)
+		`SELECT id, username, role, '', COALESCE(oidc_issuer, ''), COALESCE(oidc_subject, ''), created_at
+		FROM users ORDER BY username, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -133,11 +147,11 @@ func (s *Store) CountAdmins(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// CreateGroup implements auth.Repository.
+// CreateGroup implements auth.Repository. It creates local groups only.
 func (s *Store) CreateGroup(ctx context.Context, name string) (identity.Group, error) {
-	g := identity.Group{Name: name}
+	g := identity.Group{Name: name, Source: identity.GroupLocal}
 	err := s.db.QueryRowContext(ctx,
-		`INSERT INTO groups (name, created_at) VALUES (?, ?) RETURNING id`,
+		`INSERT INTO groups (name, source, created_at) VALUES (?, 'local', ?) RETURNING id`,
 		name, millis(time.Now())).Scan(&g.ID)
 	if errorCode(err) == sqlitelib.SQLITE_CONSTRAINT_UNIQUE {
 		return identity.Group{}, identity.ErrGroupNameTaken
@@ -148,14 +162,28 @@ func (s *Store) CreateGroup(ctx context.Context, name string) (identity.Group, e
 	return g, nil
 }
 
+// GetGroup implements auth.Repository.
+func (s *Store) GetGroup(ctx context.Context, id int64) (identity.Group, error) {
+	g := identity.Group{ID: id}
+	err := s.db.QueryRowContext(ctx,
+		`SELECT name, source FROM groups WHERE id = ?`, id).Scan(&g.Name, &g.Source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return identity.Group{}, identity.ErrNotFound
+	}
+	if err != nil {
+		return identity.Group{}, err
+	}
+	return g, nil
+}
+
 // ListGroupsWithMembers implements auth.Repository.
 func (s *Store) ListGroupsWithMembers(ctx context.Context) ([]auth.GroupWithMembers, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT g.id, g.name, u.id, u.username, u.role, u.created_at
+		SELECT g.id, g.name, g.source, u.id, u.username, u.role, u.oidc_issuer, u.oidc_subject, u.created_at
 		FROM groups g
 		LEFT JOIN group_members m ON m.group_id = g.id
 		LEFT JOIN users u ON u.id = m.user_id
-		ORDER BY g.name, g.id, u.username`)
+		ORDER BY g.name, g.id, u.username, u.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -167,9 +195,11 @@ func (s *Store) ListGroupsWithMembers(ctx context.Context) ([]auth.GroupWithMemb
 			uid      sql.NullInt64
 			username sql.NullString
 			role     sql.NullString
+			issuer   sql.NullString
+			subject  sql.NullString
 			created  sql.NullInt64
 		)
-		if err := rows.Scan(&g.ID, &g.Name, &uid, &username, &role, &created); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.Source, &uid, &username, &role, &issuer, &subject, &created); err != nil {
 			return nil, err
 		}
 		if len(groups) == 0 || groups[len(groups)-1].Group.ID != g.ID {
@@ -181,6 +211,8 @@ func (s *Store) ListGroupsWithMembers(ctx context.Context) ([]auth.GroupWithMemb
 				ID:        uid.Int64,
 				Username:  username.String,
 				Role:      identity.Role(role.String),
+				Issuer:    issuer.String,
+				Subject:   subject.String,
 				CreatedAt: fromMillis(created.Int64),
 			})
 		}
@@ -203,6 +235,45 @@ func (s *Store) AddMember(ctx context.Context, groupID, userID int64) error {
 		return identity.ErrNotFound
 	}
 	return err
+}
+
+// ReplaceIdPGroups implements auth.Repository. It runs in one transaction.
+func (s *Store) ReplaceIdPGroups(ctx context.Context, userID int64, names []string) error {
+	if names == nil {
+		names = []string{}
+	}
+	list, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	return s.InTx(ctx, func(r auth.Repository) error {
+		tx := r.(*Store)
+		// "WHERE true" lets SQLite parse the ON CONFLICT of an INSERT ... SELECT.
+		if _, err := tx.db.ExecContext(ctx,
+			`INSERT INTO groups (name, source, created_at)
+			SELECT value, 'idp', ? FROM json_each(?) WHERE true
+			ON CONFLICT (source, name) DO NOTHING`,
+			millis(time.Now()), string(list)); err != nil {
+			return err
+		}
+		if _, err := tx.db.ExecContext(ctx,
+			`DELETE FROM group_members WHERE user_id = ? AND group_id IN (
+				SELECT id FROM groups WHERE source = 'idp'
+				AND name NOT IN (SELECT value FROM json_each(?)))`,
+			userID, string(list)); err != nil {
+			return err
+		}
+		_, err := tx.db.ExecContext(ctx,
+			`INSERT INTO group_members (group_id, user_id)
+			SELECT id, ? FROM groups WHERE source = 'idp'
+			AND name IN (SELECT value FROM json_each(?))
+			ON CONFLICT DO NOTHING`,
+			userID, string(list))
+		if errorCode(err) == sqlitelib.SQLITE_CONSTRAINT_FOREIGNKEY {
+			return identity.ErrNotFound
+		}
+		return err
+	})
 }
 
 // RemoveMember implements auth.Repository.

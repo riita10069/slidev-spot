@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,6 +89,61 @@ func (s *Service) SignIn(ctx context.Context, username, password string) (Signed
 		// The user was deleted after the password check.
 		return SignedIn{}, ErrInvalidCredentials
 	}
+	if err != nil {
+		return SignedIn{}, err
+	}
+	u.PasswordHash = ""
+	return SignedIn{Token: token, User: u, ExpiresAt: sess.ExpiresAt}, nil
+}
+
+// ExternalIdentity is a user the identity provider vouched for: the issuer
+// and subject of a verified ID token, the username it gave, and the names
+// in its groups claim.
+type ExternalIdentity struct {
+	Issuer   string
+	Subject  string
+	Username string
+	Groups   []string
+}
+
+// errNoSubject means the caller passed an identity without its issuer or
+// subject; the protocol layer always sets both.
+var errNoSubject = errors.New("auth: external identity without issuer or subject")
+
+// SignInExternal signs in the SSO user that id names, creating the account
+// on the first sign-in, and starts a new session. The account is separate
+// from any local user with the same username and always has RoleUser. Its
+// IdP groups become exactly id.Groups, with duplicates and invalid names
+// dropped; its local groups stay as they are.
+func (s *Service) SignInExternal(ctx context.Context, id ExternalIdentity) (SignedIn, error) {
+	if id.Issuer == "" || id.Subject == "" {
+		return SignedIn{}, errNoSubject
+	}
+	name, err := identity.NormalizeSSOUsername(id.Username)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	groups := make([]string, 0, len(id.Groups))
+	for _, g := range id.Groups {
+		if g, err := identity.NormalizeGroupName(g); err == nil && !slices.Contains(groups, g) {
+			groups = append(groups, g)
+		}
+	}
+	token, digest := identity.NewSessionToken()
+	now := s.now()
+	sess := identity.Session{TokenHash: digest, CreatedAt: now, ExpiresAt: now.Add(SessionTTL)}
+	var u identity.User
+	err = s.repo.InTx(ctx, func(repo Repository) error {
+		var err error
+		if u, err = repo.UpsertOIDCUser(ctx, id.Issuer, id.Subject, name); err != nil {
+			return err
+		}
+		if err := repo.ReplaceIdPGroups(ctx, u.ID, groups); err != nil {
+			return err
+		}
+		sess.UserID = u.ID
+		return repo.CreateSession(ctx, sess)
+	})
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -216,12 +272,30 @@ func (s *Service) CreateGroup(ctx context.Context, actor identity.User, name str
 	return s.repo.CreateGroup(ctx, name)
 }
 
-// DeleteGroup deletes a group and its memberships.
+// localGroup returns identity.ErrIdPGroup when the group is an IdP group,
+// whose members only the identity provider changes.
+func localGroup(ctx context.Context, repo Repository, id int64) error {
+	g, err := repo.GetGroup(ctx, id)
+	if err != nil {
+		return err
+	}
+	if g.IsIdP() {
+		return identity.ErrIdPGroup
+	}
+	return nil
+}
+
+// DeleteGroup deletes a local group and its memberships.
 func (s *Service) DeleteGroup(ctx context.Context, actor identity.User, id int64) error {
 	if err := requireAdmin(actor); err != nil {
 		return err
 	}
-	return s.repo.DeleteGroup(ctx, id)
+	return s.repo.InTx(ctx, func(repo Repository) error {
+		if err := localGroup(ctx, repo, id); err != nil {
+			return err
+		}
+		return repo.DeleteGroup(ctx, id)
+	})
 }
 
 // ListGroups returns every group with its members, ordered by name.
@@ -232,20 +306,36 @@ func (s *Service) ListGroups(ctx context.Context, actor identity.User) ([]GroupW
 	return s.repo.ListGroupsWithMembers(ctx)
 }
 
-// AddMember puts a user in a group; it is a no-op when they already are.
+// AddMember puts a user in a local group; it is a no-op when they already
+// are.
 func (s *Service) AddMember(ctx context.Context, actor identity.User, groupID, userID int64) error {
 	if err := requireAdmin(actor); err != nil {
 		return err
 	}
-	return s.repo.AddMember(ctx, groupID, userID)
+	return s.repo.InTx(ctx, func(repo Repository) error {
+		if err := localGroup(ctx, repo, groupID); err != nil {
+			return err
+		}
+		return repo.AddMember(ctx, groupID, userID)
+	})
 }
 
-// RemoveMember takes a user out of a group.
+// RemoveMember takes a user out of a local group. Removing from a missing
+// group succeeds, as removing a non-member does.
 func (s *Service) RemoveMember(ctx context.Context, actor identity.User, groupID, userID int64) error {
 	if err := requireAdmin(actor); err != nil {
 		return err
 	}
-	return s.repo.RemoveMember(ctx, groupID, userID)
+	return s.repo.InTx(ctx, func(repo Repository) error {
+		err := localGroup(ctx, repo, groupID)
+		if errors.Is(err, identity.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return repo.RemoveMember(ctx, groupID, userID)
+	})
 }
 
 // Bootstrap creates the first admin from ADMIN_USERNAME and ADMIN_PASSWORD
