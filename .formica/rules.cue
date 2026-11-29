@@ -33,10 +33,12 @@ rules: {
 	]
 	// Bedrock の Service Quotas で確かめた、モデルごとの一分あたりの token の数と同時の呼び出しの数。quota を上げたらここも上げる。
 	// sandbox の数は、EKS Auto Mode が Nitro Sandbox の node を出せる数と、作業領域の EBS の費用から決める。
+	// アカウント 833707099141 の Service Quotas は、Global cross-region の Opus 5.5 が 3,000 万、Haiku 5.5 が 1,000 万 TPM
+	// (2026-11-29 時点)。アカウントをほかの仕事と分け合うので、formica にはその半分を使わせる。
 	scaling: {
 		models: {
-			"global.anthropic.claude-opus-5-5": {tpm: 2000000, concurrency: 50}
-			"global.anthropic.claude-haiku-5-5": {tpm: 4000000, concurrency: 100}
+			"global.anthropic.claude-opus-5-5": {tpm: 15000000, concurrency: 50}
+			"global.anthropic.claude-haiku-5-5": {tpm: 5000000, concurrency: 100}
 		}
 		sandboxes:       48
 		connectionShare: 0.8
