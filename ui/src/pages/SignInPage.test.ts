@@ -29,6 +29,93 @@ describe('SignInPage', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     document.documentElement.lang = ''
+    delete document.documentElement.dataset.sso
+  })
+
+  it('has no SSO button when the server does not offer SSO', async () => {
+    mockFetch({})
+    const { app } = await signInPage('/signin?next=%2Fadmin')
+    expect(app.find('a.app-button').exists()).toBe(false)
+    expect(app.text()).not.toContain('SSO')
+    expect(app.find('.divider').exists()).toBe(false)
+    expect(app.get('button[type="submit"]').classes()).toContain('variant-primary')
+  })
+
+  it('offers SSO first, as a link to the server that carries next', async () => {
+    document.documentElement.dataset.sso = 'on'
+    const calls = mockFetch({})
+    const { app } = await signInPage('/signin?next=%2Fadmin%3Ftab%3Dgroups')
+    const sso = app.get('a.app-button')
+    expect(sso.text()).toBe('Sign in with SSO')
+    expect(sso.attributes('href')).toBe('/auth/oidc/start?next=%2Fadmin%3Ftab%3Dgroups')
+    expect(app.get('.divider').text()).toBe('or')
+    // The password form stays, below SSO and one step back.
+    expect(app.find('#signin-username').exists()).toBe(true)
+    expect(app.get('button[type="submit"]').classes()).toContain('variant-secondary')
+    // Signed out, the page still asks the server nothing.
+    expect(calls).toEqual([])
+  })
+
+  it.each(['//evil.example/x', 'https://evil.example', '/signin'])(
+    'sends SSO home for a next of %s',
+    async (next) => {
+      document.documentElement.dataset.sso = 'on'
+      mockFetch({})
+      const { app } = await signInPage(`/signin?next=${encodeURIComponent(next)}`)
+      expect(app.get('a.app-button').attributes('href')).toBe('/auth/oidc/start?next=%2F')
+    },
+  )
+
+  it('says SSO in Japanese', async () => {
+    document.documentElement.lang = 'ja'
+    document.documentElement.dataset.sso = 'on'
+    mockFetch({})
+    const { app } = await signInPage()
+    expect(app.get('a.app-button').text()).toBe('SSO でログイン')
+    expect(app.get('.divider').text()).toBe('または')
+  })
+
+  it.each([
+    ['sso_failed', 'Could not sign in with SSO. Try again.'],
+    [
+      'sso_unavailable',
+      'The identity provider is not answering right now. Try again later, or sign in with your username and password.',
+    ],
+  ])('shows one message for error=%s', async (code, message) => {
+    document.documentElement.dataset.sso = 'on'
+    mockFetch({})
+    const { app } = await signInPage(`/signin?error=${code}`)
+    const alerts = app.findAll('[role="alert"]')
+    expect(alerts.map((a) => a.text())).toEqual([message])
+    // It is not about the fields of the form.
+    expect(app.get('#signin-username').attributes('aria-invalid')).toBeUndefined()
+  })
+
+  it('shows the SSO error in Japanese', async () => {
+    document.documentElement.lang = 'ja'
+    mockFetch({})
+    const { app } = await signInPage('/signin?error=sso_unavailable')
+    expect(app.get('[role="alert"]').text()).toContain('ユーザー名とパスワードでログインしてください')
+  })
+
+  it.each(['%3Cscript%3E', 'constructor', '__proto__', 'toString'])(
+    'ignores the unknown error code %s',
+    async (code) => {
+      mockFetch({})
+      const { app } = await signInPage(`/signin?error=${code}`)
+      expect(app.find('[role="alert"]').exists()).toBe(false)
+      expect(app.get('h1').text()).toBe('Sign in')
+    },
+  )
+
+  it('replaces the SSO error with the form\'s own when the form is sent', async () => {
+    document.documentElement.dataset.sso = 'on'
+    mockFetch({ 'POST /api/session': () => json(401, { error: 'invalid_credentials' }) })
+    const { app } = await signInPage('/signin?error=sso_failed')
+    await send(app, 'admin', 'wrong-password')
+    expect(app.findAll('[role="alert"]').map((a) => a.text())).toEqual([
+      'The username or password is incorrect.',
+    ])
   })
 
   it('shows the product name and the form', async () => {

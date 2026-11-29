@@ -52,7 +52,8 @@ func TestProduct(t *testing.T) {
 
 	var logs syncBuffer
 	cmd := exec.Command(bin)
-	cmd.Env = append(os.Environ(),
+	// SSO off (SC-005): the rig sets OIDC_* for every command.
+	cmd.Env = append(envWithoutOIDC(),
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"DATA_DIR="+dataDir,
@@ -310,7 +311,7 @@ func TestStartWithoutAdminPassword(t *testing.T) {
 	}
 	port := freePort(t)
 	cmd := exec.Command(bin)
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(envWithoutOIDC(),
 		"PORT="+strconv.Itoa(port),
 		"DECKS_PORT="+strconv.Itoa(freePort(t)),
 		"DATA_DIR="+filepath.Join(t.TempDir(), "data"),
@@ -335,6 +336,18 @@ func TestStartWithoutAdminPassword(t *testing.T) {
 	if len(lines) != 1 || !strings.Contains(lines[0], "ADMIN_PASSWORD is not set; it is required to create the first admin") {
 		t.Fatalf("output is not one line naming ADMIN_PASSWORD:\n%s", out)
 	}
+}
+
+// envWithoutOIDC is this process's environment without the OIDC_*
+// variables, so the product starts with single sign-on off.
+func envWithoutOIDC() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "OIDC_") {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 // syncBuffer collects the product's output while the test reads it.

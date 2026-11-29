@@ -1,7 +1,7 @@
 import type { Group, User } from '../api/client'
 
 // fakeAdminFetch is an in-memory admin API with the server's rules (taken
-// names, the last admin), for stories that should work when clicked. It
+// names, the last admin, read-only IdP groups), for stories that should work when clicked. It
 // answers like fetch and keeps its own copy of the data.
 export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof fetch {
   const us = users.map((u) => ({ ...u }))
@@ -28,8 +28,9 @@ export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof
       if (!/^[a-z0-9._-]{1,64}$/.test(username)) return fail(400, 'invalid_username')
       const password = body.password ?? ''
       if (password.length < 8 || password.length > 72) return fail(400, 'invalid_password')
-      if (us.some((u) => u.username === username)) return fail(409, 'username_taken')
-      const user: User = { id: next++, username, role: body.role === 'admin' ? 'admin' : 'user' }
+      // An SSO account of the same name does not take a local username.
+      if (us.some((u) => u.source === 'local' && u.username === username)) return fail(409, 'username_taken')
+      const user: User = { id: next++, username, role: body.role === 'admin' ? 'admin' : 'user', source: 'local' }
       us.push(user)
       return reply(201, user)
     }
@@ -46,14 +47,15 @@ export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof
     if (method === 'POST' && path === '/api/admin/groups') {
       const name = (body.name ?? '').trim()
       if (name === '' || [...name].length > 64) return fail(400, 'invalid_group_name')
-      if (gs.some((g) => g.name === name)) return fail(409, 'group_name_taken')
-      const group: Group = { id: next++, name, members: [] }
+      if (gs.some((g) => g.source === 'local' && g.name === name)) return fail(409, 'group_name_taken')
+      const group: Group = { id: next++, name, source: 'local', members: [] }
       gs.push(group)
       return reply(201, group)
     }
     if (method === 'DELETE' && (m = path.match(/^\/api\/admin\/groups\/(\d+)$/))) {
       const i = gs.findIndex((g) => g.id === Number(m![1]))
       if (i < 0) return fail(404, 'not_found')
+      if (gs[i]!.source === 'idp') return fail(409, 'idp_group')
       gs.splice(i, 1)
       return reply(204)
     }
@@ -61,6 +63,7 @@ export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof
       const g = gs.find((x) => x.id === Number(m![1]))
       const u = us.find((x) => x.id === Number(m![2]))
       if (!g || !u) return fail(404, 'not_found')
+      if (g.source === 'idp') return fail(409, 'idp_group')
       g.members = g.members.filter((x) => x.id !== u.id)
       if (method === 'PUT') g.members.push(u)
       return reply(204)

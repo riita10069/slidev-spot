@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/config"
 	"github.com/riita10069/slidev-spot/internal/decksorigin"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/oidc"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 	"github.com/riita10069/slidev-spot/internal/web"
 )
@@ -81,6 +83,17 @@ func run(start time.Time, log *slog.Logger) error {
 		return err
 	}
 
+	// The provider is contacted lazily, at the first sign-in, so one that
+	// is down does not keep the server from starting.
+	var provider *oidc.Provider
+	if cfg.OIDC.Enabled() {
+		provider = oidc.New(oidc.Config{
+			Issuer:       cfg.OIDC.Issuer,
+			ClientID:     cfg.OIDC.ClientID,
+			ClientSecret: cfg.OIDC.ClientSecret,
+		})
+	}
+
 	var ready atomic.Bool
 	origins := []origin{
 		{appLn, newServer(appserver.New(appserver.Options{
@@ -89,6 +102,7 @@ func run(start time.Time, log *slog.Logger) error {
 			Ping:      store.Ping,
 			Users:     users,
 			PublicURL: cfg.PublicURL,
+			OIDC:      provider,
 			Log:       log,
 		}))},
 		{decksLn, newServer(decksorigin.New())},
@@ -96,13 +110,20 @@ func run(start time.Time, log *slog.Logger) error {
 	// The listeners are bound, so connections made from here on wait in the
 	// backlog until Serve picks them up.
 	ready.Store(true)
-	log.Info("ready",
+	attrs := []any{
 		"port", cfg.Port,
 		"decks_port", cfg.DecksPort,
 		"public_url", cfg.PublicURL,
 		"decks_url", cfg.DecksURL,
 		"data_dir", cfg.DataDir,
-		"startup_ms", time.Since(start).Milliseconds())
+	}
+	if cfg.OIDC.Enabled() {
+		// The issuer only, without any password in it: the client secret
+		// is never logged.
+		issuer, _ := url.Parse(cfg.OIDC.Issuer) // config.Load checked it
+		attrs = append(attrs, "oidc_issuer", issuer.Redacted())
+	}
+	log.Info("ready", append(attrs, "startup_ms", time.Since(start).Milliseconds())...)
 	return serve(ctx, log, &ready, origins)
 }
 

@@ -51,6 +51,48 @@ var migrations = []string{
 	);
 	CREATE INDEX sessions_user_id ON sessions (user_id);
 	CREATE INDEX sessions_expires_at ON sessions (expires_at);`,
+
+	// 2: SSO users and IdP groups. SQLite cannot change a column's
+	// constraints in place, so users and groups are rebuilt (the 12 steps
+	// of https://www.sqlite.org/lang_altertable.html#otheralter; apply runs
+	// this with foreign keys off, so dropping the old tables removes no
+	// memberships or sessions). An SSO user is a separate account from a
+	// local user of the same username, so usernames are unique among local
+	// users only, and an SSO user is unique by issuer and subject. A local
+	// and an IdP group may have the same name.
+	// The AUTOINCREMENT counters are carried over, so the ids of removed
+	// users and groups stay retired.
+	`CREATE TABLE users_new (
+		id            INTEGER PRIMARY KEY AUTOINCREMENT,
+		username      TEXT NOT NULL,
+		role          TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+		password_hash TEXT NOT NULL,
+		oidc_issuer   TEXT,
+		oidc_subject  TEXT,
+		created_at    INTEGER NOT NULL,
+		CHECK ((oidc_issuer IS NULL) = (oidc_subject IS NULL))
+	);
+	INSERT INTO users_new (id, username, role, password_hash, created_at)
+		SELECT id, username, role, password_hash, created_at FROM users;
+	DELETE FROM sqlite_sequence WHERE name = 'users_new';
+	INSERT INTO sqlite_sequence (name, seq) SELECT 'users_new', seq FROM sqlite_sequence WHERE name = 'users';
+	DROP TABLE users;
+	ALTER TABLE users_new RENAME TO users;
+	CREATE UNIQUE INDEX users_local_username ON users (username) WHERE oidc_issuer IS NULL;
+	CREATE UNIQUE INDEX users_oidc_subject ON users (oidc_issuer, oidc_subject) WHERE oidc_issuer IS NOT NULL;
+
+	CREATE TABLE groups_new (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		name       TEXT NOT NULL,
+		source     TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'idp')),
+		created_at INTEGER NOT NULL,
+		UNIQUE (source, name)
+	);
+	INSERT INTO groups_new (id, name, created_at) SELECT id, name, created_at FROM groups;
+	DELETE FROM sqlite_sequence WHERE name = 'groups_new';
+	INSERT INTO sqlite_sequence (name, seq) SELECT 'groups_new', seq FROM sqlite_sequence WHERE name = 'groups';
+	DROP TABLE groups;
+	ALTER TABLE groups_new RENAME TO groups;`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.
@@ -70,6 +112,10 @@ type Store struct {
 // Open creates dataDir if needed, opens dataDir/slidev-spot.db, applies the
 // pending migrations and pings the database.
 func Open(ctx context.Context, dataDir string) (*Store, error) {
+	return open(ctx, dataDir, migrations)
+}
+
+func open(ctx context.Context, dataDir string, list []string) (*Store, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create data dir: %w", err)
 	}
@@ -91,7 +137,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	s := &Store{conn: db, db: db}
-	if err := s.migrate(ctx, migrations); err != nil {
+	if err := s.migrate(ctx, list); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
@@ -125,19 +171,62 @@ func (s *Store) migrate(ctx context.Context, list []string) error {
 	return nil
 }
 
-func (s *Store) apply(ctx context.Context, version int, stmt string) error {
-	tx, err := s.conn.BeginTx(ctx, nil)
+// apply runs one migration in a transaction with foreign keys off, so that
+// a migration can rebuild a table without the DROP TABLE cascading into the
+// rows that reference it. Before it commits, PRAGMA foreign_key_check must
+// find no broken reference. The pragma has no effect inside a transaction,
+// so it is set on a dedicated connection around it.
+func (s *Store) apply(ctx context.Context, version int, stmt string) (err error) {
+	conn, err := s.conn.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer func() {
+		// On a failure here Open closes the whole database, so the
+		// connection never serves a query without foreign keys.
+		if _, onErr := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys = ON`); onErr != nil {
+			err = errors.Join(err, onErr)
+		}
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, stmt); err == nil {
-		_, err = tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations (version) VALUES (?)`, version)
+		if err = foreignKeyCheck(ctx, tx); err == nil {
+			_, err = tx.ExecContext(ctx,
+				`INSERT INTO schema_migrations (version) VALUES (?)`, version)
+		}
 	}
 	if err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 	return tx.Commit()
+}
+
+// foreignKeyCheck fails when any row references a missing row.
+func foreignKeyCheck(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		var (
+			table, parent string
+			rowid         sql.NullInt64
+			fk            int
+		)
+		if err := rows.Scan(&table, &rowid, &parent, &fk); err != nil {
+			return err
+		}
+		return fmt.Errorf("foreign key check: a row of %s (rowid %d) references a missing row of %s", table, rowid.Int64, parent)
+	}
+	return rows.Err()
 }
 
 // InTx implements auth.Repository: fn runs on a Store bound to one

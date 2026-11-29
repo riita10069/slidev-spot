@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/auth"
+	"github.com/riita10069/slidev-spot/internal/oidc"
 )
 
 // Options are what the app origin handler serves from.
@@ -26,12 +27,15 @@ type Options struct {
 	Ping      func(context.Context) error // and while this succeeds
 	Users     *auth.Service               // sign-in and administration for /api
 	PublicURL string                      // the app origin; writes to /api must come from it
+	OIDC      *oidc.Provider              // single sign-on; nil when it is off
 	Log       *slog.Logger                // nil discards
 }
 
 // New returns the app origin handler. /healthz answers 200 only while ready
 // is set and ping succeeds. /api is the JSON API (see api.go). Other GET and
-// HEAD requests are served from ui behind the page gate (see pages).
+// HEAD requests are served from ui behind the page gate (see pages). With
+// an OIDC provider, /auth/oidc/start and /auth/oidc/callback sign in
+// through it (see sso.go).
 // Requests that pages on other origins make are refused (see isolate).
 func New(o Options) http.Handler {
 	log := o.Log
@@ -58,7 +62,12 @@ func New(o Options) http.Handler {
 		w.Write([]byte("ok"))
 	})
 	api := newAPI(o.Users, o.PublicURL, log)
-	mux.Handle("GET /", pages(ui, api))
+	if o.OIDC != nil {
+		s := newSSO(o.OIDC, api, o.PublicURL, log)
+		mux.HandleFunc("GET "+ssoStartPath, s.start)
+		mux.HandleFunc("GET "+ssoCallbackPath, s.callback)
+	}
+	mux.Handle("GET /", pages(ui, api, o.OIDC != nil))
 	// /api goes to the API before any routing, whatever the method, so the
 	// API's session check answers every path under it the same way.
 	return logRequests(log, isolate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +91,13 @@ const signInPath = "/signin"
 // /signin; see signInFor), so the answer tells nothing about which pages
 // exist;
 // /signin itself is served to them, and redirects a signed-in visitor to /.
-func pages(ui fs.FS, a *api) http.HandlerFunc {
+// With sso set, <html> also gets data-sso="on", so the UI knows to offer
+// single sign-on without asking.
+func pages(ui fs.FS, a *api, sso bool) http.HandlerFunc {
+	marks := ""
+	if sso {
+		marks = ` data-sso="on"`
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if name != "" && name != "index.html" && !hidden(name) {
@@ -131,7 +146,7 @@ func pages(ui fs.FS, a *api) http.HandlerFunc {
 		}
 		// The server picks the language; the UI reads it back from <html lang>.
 		lang := pickLang(strings.Join(r.Header.Values("Accept-Language"), ","))
-		index = bytes.Replace(index, []byte(`<html lang="en"`), []byte(`<html lang="`+lang+`"`), 1)
+		index = bytes.Replace(index, []byte(`<html lang="en"`), []byte(`<html lang="`+lang+`"`+marks), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Vary", "Accept-Language")

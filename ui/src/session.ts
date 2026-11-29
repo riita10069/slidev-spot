@@ -10,6 +10,19 @@ export const currentUser = ref<Me | null>(null)
 // other page here.
 export const signInPath = '/signin'
 
+// ssoEnabled tells whether the server offers SSO: it marks <html> with
+// data-sso="on" when OIDC is set up, so the sign-in page knows without a
+// request.
+export function ssoEnabled(): boolean {
+  return document.documentElement.dataset.sso === 'on'
+}
+
+// ssoStartURL is where the SSO button goes: the server's start of the
+// sign-in at the identity provider, which comes back to next.
+export function ssoStartURL(next: unknown): string {
+  return `/auth/oidc/start?next=${encodeURIComponent(afterSignIn(next))}`
+}
+
 // afterSignIn is the page to open once signed in: next, the page that sent
 // the visitor to sign in (the server gate and the router put it in
 // /signin?next=), when it is a path on this app other than the sign-in

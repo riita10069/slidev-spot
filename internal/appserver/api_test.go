@@ -16,6 +16,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/oidc"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 )
 
@@ -29,6 +30,7 @@ type apiFixture struct {
 	t      *testing.T
 	h      http.Handler
 	store  *sqlite.Store
+	dir    string // DATA_DIR of the store
 	users  *auth.Service
 	base   string // PUBLIC_URL; requests go to it
 	cookie string // the session cookie's name
@@ -38,19 +40,22 @@ type apiFixture struct {
 // store with the admin "root", logging to log.
 func newAPIFixture(t *testing.T, publicURL string, log *slog.Logger) *apiFixture {
 	t.Helper()
-	return newFixture(t, publicURL, ui, log)
+	return newFixture(t, publicURL, ui, log, nil)
 }
 
 // newUIFixture serves the files in u on appURL; see newAPIFixture.
 func newUIFixture(t *testing.T, u fs.FS) *apiFixture {
 	t.Helper()
-	return newFixture(t, appURL, u, nil)
+	return newFixture(t, appURL, u, nil, nil)
 }
 
-func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger) *apiFixture {
+// newFixture serves u on publicURL over a fresh store with the admin
+// "root", with single sign-on through p when it is not nil.
+func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oidc.Provider) *apiFixture {
 	t.Helper()
 	ctx := context.Background()
-	store, err := sqlite.Open(ctx, t.TempDir())
+	dir := t.TempDir()
+	store, err := sqlite.Open(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,12 +68,12 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger) *apiF
 	if _, _, err := users.Bootstrap(ctx, func(k string) string { return env[k] }); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, PublicURL: publicURL, Log: log})
+	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, PublicURL: publicURL, OIDC: p, Log: log})
 	cookie := SessionCookie
 	if strings.HasPrefix(publicURL, "https:") {
 		cookie = "__Host-" + SessionCookie
 	}
-	return &apiFixture{t: t, h: h, store: store, users: users, base: publicURL, cookie: cookie}
+	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, base: publicURL, cookie: cookie}
 }
 
 type reply struct {
@@ -306,10 +311,10 @@ func TestAdminAPI(t *testing.T) {
 	want(t, r, http.StatusBadRequest, `{"error":"invalid_request"}`)
 
 	r = f.send("GET", "/api/admin/users", nil, admin)
-	want(t, r, http.StatusOK, `{"users":[{"id":`+itoa(aliceID)+`,"username":"alice","role":"user"},{"id":1,"username":"root","role":"admin"}]}`)
+	want(t, r, http.StatusOK, `{"users":[{"id":`+itoa(aliceID)+`,"username":"alice","role":"user","source":"local"},{"id":1,"username":"root","role":"admin","source":"local"}]}`)
 
 	r = f.send("POST", "/api/admin/groups", map[string]string{"name": "sales"}, admin)
-	want(t, r, http.StatusCreated, `{"id":1,"name":"sales","members":[]}`)
+	want(t, r, http.StatusCreated, `{"id":1,"name":"sales","source":"local","members":[]}`)
 	want(t, f.send("POST", "/api/admin/groups", map[string]string{"name": "sales"}, admin), http.StatusConflict, `{"error":"group_name_taken"}`)
 	want(t, f.send("POST", "/api/admin/groups", map[string]string{"name": " "}, admin), http.StatusBadRequest, `{"error":"invalid_group_name"}`)
 
@@ -319,10 +324,10 @@ func TestAdminAPI(t *testing.T) {
 	want(t, f.send("PUT", "/api/admin/groups/999/members/1", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
 	want(t, f.send("PUT", "/api/admin/groups/x/members/1", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
 	r = f.send("GET", "/api/admin/groups", nil, admin)
-	want(t, r, http.StatusOK, `{"groups":[{"id":1,"name":"sales","members":[{"id":`+itoa(aliceID)+`,"username":"alice","role":"user"}]}]}`)
+	want(t, r, http.StatusOK, `{"groups":[{"id":1,"name":"sales","source":"local","members":[{"id":`+itoa(aliceID)+`,"username":"alice","role":"user","source":"local"}]}]}`)
 
 	want(t, f.send("DELETE", "/api/admin/groups/1/members/"+itoa(aliceID), nil, admin), http.StatusNoContent, "")
-	want(t, f.send("GET", "/api/admin/groups", nil, admin), http.StatusOK, `{"groups":[{"id":1,"name":"sales","members":[]}]}`)
+	want(t, f.send("GET", "/api/admin/groups", nil, admin), http.StatusOK, `{"groups":[{"id":1,"name":"sales","source":"local","members":[]}]}`)
 	want(t, f.send("DELETE", "/api/admin/groups/1", nil, admin), http.StatusNoContent, "")
 	want(t, f.send("DELETE", "/api/admin/groups/1", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
 	want(t, f.send("DELETE", "/api/admin/users/999", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)

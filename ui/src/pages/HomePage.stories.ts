@@ -12,8 +12,8 @@ const as =
     return { components: { story }, template: '<story />' }
   }
 
-const aiko: Me = { id: 2, username: 'aiko', role: 'user' }
-const admin: Me = { id: 1, username: 'admin', role: 'admin' }
+const aiko: Me = { id: 2, username: 'aiko', role: 'user', source: 'local' }
+const admin: Me = { id: 1, username: 'admin', role: 'admin', source: 'local' }
 
 const meta = {
   title: 'Pages/HomePage',

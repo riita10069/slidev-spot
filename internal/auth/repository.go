@@ -31,17 +31,23 @@ type Repository interface {
 	// CreateUser stores a user whose username is already normalized. A
 	// taken username returns identity.ErrUsernameTaken.
 	CreateUser(ctx context.Context, username string, role identity.Role, passwordHash string) (identity.User, error)
+	// GetUserByUsername finds a local user; SSO users are never returned.
 	GetUserByUsername(ctx context.Context, username string) (identity.User, error)
 	GetUserByID(ctx context.Context, id int64) (identity.User, error)
+	// UpsertOIDCUser returns the SSO user with this issuer and subject,
+	// creating it with RoleUser and no password, or updating its username.
+	// Its role is set to RoleUser either way.
+	UpsertOIDCUser(ctx context.Context, issuer, subject, username string) (identity.User, error)
 	// ListUsers returns every user ordered by username, without PasswordHash.
 	ListUsers(ctx context.Context) ([]identity.User, error)
 	// DeleteUser removes the user with its memberships and sessions.
 	DeleteUser(ctx context.Context, id int64) error
 	CountAdmins(ctx context.Context) (int, error)
 
-	// CreateGroup stores a group whose name is already normalized. A taken
-	// name returns identity.ErrGroupNameTaken.
+	// CreateGroup stores a local group whose name is already normalized. A
+	// taken name returns identity.ErrGroupNameTaken.
 	CreateGroup(ctx context.Context, name string) (identity.Group, error)
+	GetGroup(ctx context.Context, id int64) (identity.Group, error)
 	// ListGroupsWithMembers returns every group ordered by name.
 	ListGroupsWithMembers(ctx context.Context) ([]GroupWithMembers, error)
 	// DeleteGroup removes the group with its memberships.
@@ -50,6 +56,10 @@ type Repository interface {
 	// identity.ErrNotFound when the group or the user does not exist.
 	AddMember(ctx context.Context, groupID, userID int64) error
 	RemoveMember(ctx context.Context, groupID, userID int64) error
+	// ReplaceIdPGroups makes the user a member of exactly the IdP groups
+	// named, which are already normalized and distinct, creating the
+	// missing ones. Local-group memberships stay as they are.
+	ReplaceIdPGroups(ctx context.Context, userID int64, names []string) error
 
 	// CreateSession stores s; a missing user returns identity.ErrNotFound.
 	CreateSession(ctx context.Context, s identity.Session) error

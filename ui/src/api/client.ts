@@ -6,10 +6,19 @@ import type { MessageKey } from '../i18n/en'
 
 export type Role = 'admin' | 'user'
 
+// A user is local (signs in with a password) or sso (the identity provider
+// signs them in); the two are separate accounts even with the same username.
+export type UserSource = 'local' | 'sso'
+
+// A group is local (admins edit it) or idp (filled from the identity
+// provider's groups at each sign-in, read-only here).
+export type GroupSource = 'local' | 'idp'
+
 export interface Me {
   id: number
   username: string
   role: Role
+  source: UserSource
 }
 
 // A user as the admin API lists it; there is never a password field.
@@ -19,6 +28,7 @@ export type User = Me
 export interface Group {
   id: number
   name: string
+  source: GroupSource
   members: User[]
 }
 
@@ -99,6 +109,7 @@ const adminErrors = [
   'last_admin',
   'forbidden',
   'not_found',
+  'idp_group',
 ] as const
 
 // adminErrorKey maps an admin API error to its message; any other failure

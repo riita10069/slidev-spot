@@ -4,7 +4,8 @@ import type { User } from '../../api/client'
 import { useI18n } from '../../i18n'
 import ConfirmButton from '../molecules/ConfirmButton.vue'
 
-// The users with their roles. Remove asks first; the only admin cannot be
+// The users with their roles; an SSO account is tagged, as a local account
+// can have the same username. Remove asks first; the only admin cannot be
 // removed (the server refuses it too, with last_admin).
 const props = withDefaults(
   defineProps<{ users: User[]; currentUserId?: number | null; pendingIds?: number[] }>(),
@@ -28,6 +29,7 @@ const onlyAdmin = computed(() => {
           <span class="username">{{ user.username }}</span>
           <span class="tags">
             <span class="role" :class="`role-${user.role}`">{{ user.role === 'admin' ? t('admin.role.admin') : t('admin.role.user') }}</span>
+            <span v-if="user.source === 'sso'" class="sso">{{ t('admin.users.sso') }}</span>
             <span v-if="user.id === currentUserId" class="you">{{ t('admin.users.you') }}</span>
           </span>
         </span>
@@ -94,6 +96,7 @@ const onlyAdmin = computed(() => {
   gap: var(--space-2);
 }
 .role,
+.sso,
 .you {
   padding: 0.125rem var(--space-3);
   border-radius: var(--radius-full);
@@ -109,6 +112,13 @@ const onlyAdmin = computed(() => {
 .you {
   background: var(--color-surface-raised);
   color: var(--color-text-muted);
+}
+/* An outline, not a fill, so it does not read as a second role. */
+.sso {
+  padding: calc(0.125rem - 1px) calc(var(--space-3) - 1px);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
 }
 .remove {
   margin-left: auto;

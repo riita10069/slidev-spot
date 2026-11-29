@@ -37,7 +37,33 @@ the server's redirect drops the query, while a page the app was already showing 
   remove users (which ends their sessions at once; the last admin cannot be removed), create and remove groups, and add and remove members.
   A user who is not an admin never sees that screen: `/admin` sends them home and the admin API answers `403`.
 
-The first admin comes from `ADMIN_USERNAME` and `ADMIN_PASSWORD` on the first start; everyone else is created on the admin screen or with the admin API.
+The first admin comes from `ADMIN_USERNAME` and `ADMIN_PASSWORD` on the first start; everyone else is created on the admin screen or with the admin API,
+or signs in with SSO.
+
+### Single sign-on (OIDC)
+
+With the three `OIDC_*` variables set (see [Configuration](#configuration)), the sign-in screen also has a **Sign in with SSO** button
+(the password form stays below it). It sends the browser to the identity provider and back to `/auth/oidc/callback`, which signs the user in
+and opens the page they were going to (the same `next` rule as above). A failed or cancelled sign-in comes back to the sign-in screen with a message
+and creates no session; when the provider cannot be reached the message says so and suggests the password form.
+
+- An SSO account is found by the provider's issuer and the token's `sub`, not by its name. Its username is the token's `preferred_username`,
+  or else `email`, or else `sub`, and is updated on every sign-in.
+- Its groups are refreshed from the ID token's `groups` claim on every sign-in: groups the claim names are created as needed and the user
+  is added to them, and the user leaves every group from the provider the claim no longer names. The claim is a list of names (a single string
+  counts as one group); a missing claim, one of another type, or a list with an entry that is neither a string nor `null` means no groups. Names are
+  trimmed of surrounding whitespace (tabs and newlines too), and then a name that is empty (a `null` entry is one), longer than 64 characters or still
+  contains a control character is skipped. Groups an admin made on the admin screen are not touched by this,
+  so an admin can still add an SSO user to them.
+- Groups from the provider are marked **From IdP** on the admin screen and are read-only there and in the admin API (`409 idp_group`): the provider
+  decides who is in them. They are separate from a local group with the same name. A group from the provider stays, with no members, after its
+  last member signs in without it.
+- SSO users always have the role `user`. Admin rights stay with local accounts, so the provider cannot make anyone an admin.
+- SSO accounts and local (password) accounts are separate, even with the same username: an SSO sign-in never signs in as, links to or changes
+  a local account, and a password never signs in as an SSO account. SSO users have no password and are marked **SSO** in the user list.
+- The local admin and every other local account always sign in with their password, also when the provider is down, refuses the client
+  or publishes a configuration slidev-spot cannot use, so trouble at the provider never locks the admins out. (An incomplete or invalid
+  `OIDC_*` setting is different: slidev-spot does not start until it is fixed; see [Configuration](#configuration).)
 
 ## Configuration
 
@@ -52,6 +78,23 @@ Everything is set with environment variables.
 | `DECKS_URL` | `http://localhost:$DECKS_PORT` | URL of the decks origin as browsers reach it. Must be a different origin from `PUBLIC_URL`. |
 | `ADMIN_USERNAME` | none; required on the first start | Username of the first admin: 1 to 64 of `a-z`, `0-9`, `.`, `_`, `-` (uppercase letters are lowercased). Used only while there is no admin. |
 | `ADMIN_PASSWORD` | none; required on the first start | Initial password of the first admin, 8 to 72 bytes. Used only while there is no admin, and never logged. |
+| `OIDC_ISSUER` | none (SSO off) | Issuer URL of the OpenID Connect provider (an absolute `http` or `https` URL; a trailing slash is dropped). Its discovery document is read from `$OIDC_ISSUER/.well-known/openid-configuration`. |
+| `OIDC_CLIENT_ID` | none (SSO off) | Client ID of slidev-spot at the provider. |
+| `OIDC_CLIENT_SECRET` | none (SSO off) | Client secret of that client. Never logged. |
+
+The three `OIDC_*` variables turn on single sign-on together: set all three or none. When only some are set, slidev-spot logs one line naming the
+missing ones and exits without starting, and it does the same when `OIDC_ISSUER` is not an absolute `http` or `https` URL.
+It contacts the provider only when someone signs in, so a provider that is down does not stop it from starting;
+the SSO button then reports the provider as unreachable, and password sign-in keeps working.
+At the provider, register a confidential client for the authorization code flow with:
+
+- the redirect URI `$PUBLIC_URL/auth/oidc/callback`, exactly (for example `https://slides.example.com/auth/oidc/callback`);
+- the scopes `openid profile email groups`, and a `groups` claim in the ID token (a list of group names) if the groups should come across;
+- ID tokens signed with RS256 (other algorithms are refused), and the client secret sent with HTTP Basic (`client_secret_basic`),
+  or in the form body when the provider offers only `client_secret_post`.
+
+PKCE (`S256`), `state` and `nonce` are always used. With an `https` issuer, the authorization, token and JWKS endpoints in its discovery document
+must be `https` too.
 
 Behind a reverse proxy, give the two origins two different hostnames (the decks one ideally on another site) and set `PUBLIC_URL` and `DECKS_URL` to them.
 The proxy must pass the browser's `Host` header through unchanged (for nginx, `proxy_set_header Host $host;`): the app compares it with `Origin` to tell its own pages from others.
@@ -97,20 +140,25 @@ A client that is not a browser (curl, a script) sends neither header and is not 
 |---|---|
 | `POST /api/session` `{"username","password"}` | `204` and the session cookie (14 days). `401 invalid_credentials` for a wrong password and an unknown user alike, `429 too_many_attempts` while the username is throttled, `403 forbidden` from a page on another origin. |
 | `DELETE /api/session` | Ends the session, expires the cookie, `204`. |
-| `GET /api/me` | `{"id","username","role"}`. |
-| `GET /api/admin/users` | `{"users":[{"id","username","role"}]}` |
+| `GET /api/me` | `{"id","username","role","source"}`. `source` is `local` for a password account and `sso` for one that signs in with SSO. |
+| `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
-| `GET /api/admin/groups` | `{"groups":[{"id","name","members":[user]}]}` |
+| `GET /api/admin/groups` | `{"groups":[{"id","name","source","members":[user]}]}`. `source` is `local` for a group made by an admin and `idp` for one from the SSO provider's `groups` claim. |
 | `POST /api/admin/groups` `{"name"}` | `201` and the group. |
 | `DELETE /api/admin/groups/{id}` | `204`. |
 | `PUT` / `DELETE /api/admin/groups/{id}/members/{userId}` | `204`; both are idempotent. |
+
+Deleting a group from the provider or changing its members answers `409 idp_group`; the next SSO sign-in of its members decides them.
 
 The admin routes answer `403 forbidden` to a signed-in user who is not an admin. Invalid input is `400` (`invalid_username`, `invalid_password`,
 `invalid_role`, `invalid_group_name`, `invalid_request` for a body that is not JSON), a taken name is `409` (`username_taken`, `group_name_taken`),
 and a missing user or group is `404 not_found`. No answer contains a password hash.
 
 The server logs one line per request (`method`, `path`, `status`, `ms`; `/healthz` is not logged) and never logs headers, query strings, bodies, passwords or tokens.
+A failed SSO sign-in logs one more line, `sso sign-in failed` with its `stage` and a `category` (such as `invalid_state` or `invalid_token`),
+and an unexpected failure (category `internal`, such as a database error) logs the error on a line of its own before it;
+the authorization code, the ID token and the client secret are never logged.
 
 ## Development
 
@@ -145,6 +193,8 @@ Every dependency below is under a license that is compatible with it.
 | golang.org/x/crypto | v0.59.0 | BSD-3-Clause (bcrypt, for the password hashes) |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause |
 
+Single sign-on added no module: the OIDC client (discovery, PKCE, the code exchange and RS256 ID token verification) uses only the Go standard library,
+and the SSO screens use no new npm package.
 `go.mod` also lists github.com/mattn/go-isatty v0.0.24 (MIT) and github.com/ncruces/go-strftime v1.1.0 (MIT);
 they are not linked into the Linux binary (`go version -m bin/slidev-spot` shows what is).
 

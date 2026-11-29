@@ -15,7 +15,19 @@ type Config struct {
 	DataDir   string // directory for the SQLite file and deck files (DATA_DIR)
 	PublicURL string // external URL of the app origin (PUBLIC_URL)
 	DecksURL  string // external URL of the decks origin (DECKS_URL)
+	OIDC      OIDC   // single sign-on through an OpenID Connect provider
 }
+
+// OIDC names the OpenID Connect provider and this app's client at it. All
+// three fields are set, or all are empty and SSO is off.
+type OIDC struct {
+	Issuer       string // OIDC_ISSUER, without a trailing slash
+	ClientID     string // OIDC_CLIENT_ID
+	ClientSecret string // OIDC_CLIENT_SECRET
+}
+
+// Enabled reports whether SSO is configured.
+func (o OIDC) Enabled() bool { return o.Issuer != "" }
 
 // Load builds a Config from getenv, applying defaults for empty values.
 func Load(getenv func(string) string) (Config, error) {
@@ -50,7 +62,45 @@ func Load(getenv func(string) string) (Config, error) {
 	if app == decks {
 		return Config{}, fmt.Errorf("PUBLIC_URL and DECKS_URL must be different origins, both are %s", app)
 	}
+	if cfg.OIDC, err = loadOIDC(getenv); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// loadOIDC reads the three OIDC variables. Its errors never contain the
+// client secret.
+func loadOIDC(getenv func(string) string) (OIDC, error) {
+	o := OIDC{
+		Issuer:       getenv("OIDC_ISSUER"),
+		ClientID:     getenv("OIDC_CLIENT_ID"),
+		ClientSecret: getenv("OIDC_CLIENT_SECRET"),
+	}
+	var missing []string
+	for _, v := range []struct{ name, value string }{
+		{"OIDC_ISSUER", o.Issuer}, {"OIDC_CLIENT_ID", o.ClientID}, {"OIDC_CLIENT_SECRET", o.ClientSecret},
+	} {
+		if v.value == "" {
+			missing = append(missing, v.name)
+		}
+	}
+	switch len(missing) {
+	case 3:
+		return OIDC{}, nil
+	case 0:
+	default:
+		verb := "is"
+		if len(missing) > 1 {
+			verb = "are"
+		}
+		return OIDC{}, fmt.Errorf("%s %s not set; OIDC needs OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET together",
+			strings.Join(missing, " and "), verb)
+	}
+	o.Issuer = strings.TrimRight(o.Issuer, "/")
+	if _, err := Origin("OIDC_ISSUER", o.Issuer); err != nil {
+		return OIDC{}, err
+	}
+	return o, nil
 }
 
 // Origin returns the scheme://host:port of an absolute http(s) URL, with the

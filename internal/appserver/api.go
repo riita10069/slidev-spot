@@ -158,6 +158,13 @@ func (a *api) signIn(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.setSession(w, s)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setSession sets the cookie of the session s, for the password sign-in
+// and single sign-on alike.
+func (a *api) setSession(w http.ResponseWriter, s auth.SignedIn) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     a.cookie,
 		Value:    s.Token,
@@ -167,7 +174,6 @@ func (a *api) signIn(w http.ResponseWriter, r *http.Request) {
 		Secure:   a.secure,
 		SameSite: http.SameSiteLaxMode,
 	})
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *api) signOut(w http.ResponseWriter, r *http.Request) {
@@ -188,21 +194,30 @@ func (a *api) signOut(w http.ResponseWriter, r *http.Request) {
 }
 
 // userJSON is a user as the API shows it; there is no password hash field
-// to fill by mistake.
+// to fill by mistake. Source is "local" for a password user and "sso" for
+// one the identity provider signs in.
 type userJSON struct {
 	ID       int64         `json:"id"`
 	Username string        `json:"username"`
 	Role     identity.Role `json:"role"`
+	Source   string        `json:"source"`
 }
 
 func toUserJSON(u identity.User) userJSON {
-	return userJSON{ID: u.ID, Username: u.Username, Role: u.Role}
+	source := "local"
+	if u.IsSSO() {
+		source = "sso"
+	}
+	return userJSON{ID: u.ID, Username: u.Username, Role: u.Role, Source: source}
 }
 
+// groupJSON is a group with its members. Source is "local" for a group the
+// admins edit and "idp" for one the identity provider's groups claim fills.
 type groupJSON struct {
-	ID      int64      `json:"id"`
-	Name    string     `json:"name"`
-	Members []userJSON `json:"members"`
+	ID      int64                `json:"id"`
+	Name    string               `json:"name"`
+	Source  identity.GroupSource `json:"source"`
+	Members []userJSON           `json:"members"`
 }
 
 func (a *api) me(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +274,7 @@ func (a *api) listGroups(w http.ResponseWriter, r *http.Request) {
 		for j, m := range g.Members {
 			members[j] = toUserJSON(m)
 		}
-		out[i] = groupJSON{ID: g.Group.ID, Name: g.Group.Name, Members: members}
+		out[i] = groupJSON{ID: g.Group.ID, Name: g.Group.Name, Source: g.Group.Source, Members: members}
 	}
 	writeJSON(w, http.StatusOK, map[string][]groupJSON{"groups": out})
 }
@@ -276,7 +291,7 @@ func (a *api) createGroup(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, groupJSON{ID: g.ID, Name: g.Name, Members: []userJSON{}})
+	writeJSON(w, http.StatusCreated, groupJSON{ID: g.ID, Name: g.Name, Source: g.Source, Members: []userJSON{}})
 }
 
 func (a *api) deleteGroup(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +380,7 @@ func domainStatus(e *identity.Error) int {
 	switch e {
 	case identity.ErrNotFound:
 		return http.StatusNotFound
-	case identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrLastAdmin:
+	case identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrLastAdmin, identity.ErrIdPGroup:
 		return http.StatusConflict
 	}
 	return http.StatusBadRequest

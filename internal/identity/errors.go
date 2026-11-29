@@ -18,4 +18,7 @@ var (
 	ErrInvalidGroupName = &Error{"invalid_group_name"}
 	ErrLastAdmin        = &Error{"last_admin"}
 	ErrNotFound         = &Error{"not_found"}
+	// ErrIdPGroup refuses an admin's edit of a group the identity provider
+	// manages.
+	ErrIdPGroup = &Error{"idp_group"}
 )
