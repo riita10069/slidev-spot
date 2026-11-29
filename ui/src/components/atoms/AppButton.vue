@@ -34,14 +34,18 @@ withDefaults(
     border-color var(--duration-fast) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
 }
-.app-button:active {
+.app-button:active:not(:disabled) {
   transform: scale(0.97);
+}
+.app-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .variant-primary {
   background: var(--color-accent);
   color: var(--color-surface);
 }
-.variant-primary:hover {
+.variant-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--color-accent) 88%, var(--color-text));
 }
 .variant-secondary {
@@ -49,7 +53,7 @@ withDefaults(
   border-color: var(--color-border-strong);
   color: var(--color-text);
 }
-.variant-secondary:hover {
+.variant-secondary:hover:not(:disabled) {
   border-color: var(--color-text-subtle);
 }
 </style>

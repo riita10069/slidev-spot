@@ -6,3 +6,4 @@ internal/web/dist/*
 !internal/web/dist/.gitkeep
 /.cache/
 node_modules/
+/ui/storybook-static/

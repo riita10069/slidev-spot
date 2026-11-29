@@ -1,4 +1,4 @@
-.PHONY: deps test build run
+.PHONY: deps test build run storybook
 
 BIN := bin/slidev-spot
 
@@ -16,6 +16,10 @@ test:
 	go test ./...
 	npm --prefix ui run typecheck
 	npm --prefix ui run test
+
+# The component catalogue, built to ui/storybook-static.
+storybook:
+	npm --prefix ui run build-storybook
 
 build:
 	npm --prefix ui run build
