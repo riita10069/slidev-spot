@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // slidev-spot の OAuth で、twin の IdP の利用者として access token を取る。MCP の client と同じ流れを、人の手を使わずに歩く。
 //   node token.mjs <本体の URL> <利用者の sub>
+// 本体が OAuth の metadata をまだ出していなければ (#7 より前)、本体のバイナリで rig の ADMIN_USERNAME の個人の API token を作る (#4)。
 // 本体の /.well-known/oauth-authorization-server を読み、client を動的に登録し、PKCE の authorization code を取る。本体が IdP に
 // 送り返したら、twin の IdP の authorize に login_hint を付けて名乗る。cookie は自分で持ち回る。token を標準出力に書く。
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 
 const [base, user] = process.argv.slice(2);
@@ -21,7 +23,15 @@ async function go(url, init = {}) {
   }
   return response;
 }
-const meta = await (await fetch(new URL("/.well-known/oauth-authorization-server", base))).json();
+const metadata = await fetch(new URL("/.well-known/oauth-authorization-server", base)).catch(() => undefined);
+if (metadata === undefined || !metadata.ok) {
+  const admin = process.env.ADMIN_USERNAME ?? "admin";
+  if (user !== admin) process.stderr.write(`token.mjs: the product has no OAuth yet, so the token is ${admin}'s, not ${user}'s\n`);
+  const token = execFileSync("bin/slidev-spot", ["token", "create", "--user", admin, "--name", "formica-playbook"], { encoding: "utf8", env: process.env }).trim().split("\n").at(-1);
+  process.stdout.write(`${token}\n`);
+  process.exit(0);
+}
+const meta = await metadata.json();
 const redirect = "http://127.0.0.1:9/callback";
 const registered = await (await fetch(meta.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "formica-playbook", redirect_uris: [redirect], grant_types: ["authorization_code"], token_endpoint_auth_method: "none" }) })).json();
 const verifier = randomBytes(32).toString("base64url");
