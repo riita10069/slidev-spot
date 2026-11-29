@@ -1,0 +1,59 @@
+<script setup lang="ts">
+withDefaults(
+  defineProps<{
+    variant?: 'primary' | 'secondary'
+    type?: 'button' | 'submit'
+  }>(),
+  { variant: 'primary', type: 'button' },
+)
+</script>
+
+<template>
+  <button class="app-button" :class="`variant-${variant}`" :type="type">
+    <slot />
+  </button>
+</template>
+
+<style scoped>
+.app-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--touch-min);
+  min-height: var(--control-height);
+  padding: 0 var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+.app-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.app-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.variant-primary {
+  background: var(--color-accent);
+  color: var(--color-surface);
+}
+.variant-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 88%, var(--color-text));
+}
+.variant-secondary {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+.variant-secondary:hover:not(:disabled) {
+  border-color: var(--color-text-subtle);
+}
+</style>

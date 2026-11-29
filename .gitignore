@@ -1,2 +1,9 @@
 # formica の固定層の CI が rules.cue から書き出す。
 .formica/rules.json
+/bin/
+/data/
+internal/web/dist/*
+!internal/web/dist/.gitkeep
+/.cache/
+node_modules/
+/ui/storybook-static/

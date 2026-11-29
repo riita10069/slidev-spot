@@ -1,0 +1,9 @@
+.git
+.formica
+.cache
+**/node_modules
+bin
+data
+ui/storybook-static
+internal/web/dist/*
+!internal/web/dist/.gitkeep

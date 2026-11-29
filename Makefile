@@ -1,0 +1,59 @@
+.PHONY: deps test test-integration build run storybook image-size
+
+BIN := bin/slidev-spot
+IMAGE := slidev-spot:local
+
+# npm stops when its cache is not writable (a root-owned ~/.npm, as in some
+# sandbox images); keep the cache inside the repo then.
+ifneq ($(shell test -w "$$(npm config get cache 2>/dev/null)" && echo ok),ok)
+export npm_config_cache := $(CURDIR)/.cache/npm
+endif
+
+deps:
+	go mod download
+	npm ci --prefix ui
+
+test:
+	go test ./...
+	npm --prefix ui run typecheck
+	npm --prefix ui run test
+
+# Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
+# checks it over HTTP. -count=1: the result depends on the binary, which the
+# test cache does not track.
+test-integration: build
+	go test -count=1 -tags integration ./test/integration/...
+
+# The component catalogue, built to ui/storybook-static.
+storybook:
+	npm --prefix ui run build-storybook
+
+# Built with the Dockerfile's flags, so the size of $(BIN) approximates what
+# the image adds to its distroless base (only the VCS stamp differs: the image
+# is built without .git in its context).
+build:
+	npm --prefix ui run build
+	CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o $(BIN) ./cmd/slidev-spot
+
+# The environment (PORT, DECKS_PORT, DATA_DIR, PUBLIC_URL, DECKS_URL, ...) is
+# passed through unchanged; exec keeps the server in the foreground.
+run: build
+	exec ./$(BIN)
+
+# One line for e2e/measure.sh, nothing else on stdout. When docker can build
+# the Dockerfile: `<N>MB image`, the image size. Otherwise (no docker, as in
+# the sandbox): `<N>MB contents`, the size of $(BIN) with the UI embedded,
+# about all the image puts on top of distroless. MB is 10^6 bytes. Errors go
+# to stderr. An existing $(BIN) is measured as it is: measure.sh runs this
+# while `make run` (which has just built it) is executing it, and rebuilding
+# a running binary fails with "Text file busy".
+image-size:
+	@if docker info >/dev/null 2>&1; then \
+		if docker build -q -t $(IMAGE) . >/dev/null; then \
+			docker image inspect -f '{{.Size}}' $(IMAGE) | awk '{ printf "%.1fMB image\n", $$1 / 1000000 }'; \
+			exit 0; \
+		fi; \
+		echo "image-size: docker build failed; printing the size of $(BIN) instead" >&2; \
+	fi; \
+	test -f $(BIN) || $(MAKE) -s build >/dev/null || exit 1; \
+	wc -c < $(BIN) | awk '{ printf "%.1fMB contents\n", $$1 / 1000000 }'

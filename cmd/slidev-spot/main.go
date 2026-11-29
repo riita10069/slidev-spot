@@ -1,0 +1,139 @@
+// Command slidev-spot serves the app origin and the decks origin from one
+// process.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/riita10069/slidev-spot/internal/appserver"
+	"github.com/riita10069/slidev-spot/internal/config"
+	"github.com/riita10069/slidev-spot/internal/decksorigin"
+	"github.com/riita10069/slidev-spot/internal/store/sqlite"
+	"github.com/riita10069/slidev-spot/internal/web"
+)
+
+// shutdownTimeout stays below docker stop's default 10s grace period so the
+// forced close and the store close run before SIGKILL.
+const shutdownTimeout = 8 * time.Second
+
+func main() {
+	start := time.Now()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(start, log); err != nil {
+		log.Error("slidev-spot stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(start time.Time, log *slog.Logger) error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	store, err := sqlite.Open(ctx, cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			log.Error("close store", "err", err)
+		}
+	}()
+
+	appLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
+	if err != nil {
+		return err
+	}
+	decksLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.DecksPort))
+	if err != nil {
+		appLn.Close()
+		return err
+	}
+
+	var ready atomic.Bool
+	origins := []origin{
+		{appLn, newServer(appserver.New(web.Dist(), &ready, store.Ping))},
+		{decksLn, newServer(decksorigin.New())},
+	}
+	// The listeners are bound, so connections made from here on wait in the
+	// backlog until Serve picks them up.
+	ready.Store(true)
+	log.Info("ready",
+		"port", cfg.Port,
+		"decks_port", cfg.DecksPort,
+		"public_url", cfg.PublicURL,
+		"decks_url", cfg.DecksURL,
+		"data_dir", cfg.DataDir,
+		"startup_ms", time.Since(start).Milliseconds())
+	return serve(ctx, log, &ready, origins)
+}
+
+type origin struct {
+	ln  net.Listener
+	srv *http.Server
+}
+
+// serve serves every origin until ctx is done or one of them fails. It then
+// clears ready and shuts all origins down together within shutdownTimeout,
+// forcing connections closed after that. After a forced close a handler may
+// still be finishing when serve returns.
+func serve(ctx context.Context, log *slog.Logger, ready *atomic.Bool, origins []origin) error {
+	serveErr := make(chan error, len(origins))
+	var serving sync.WaitGroup
+	for _, o := range origins {
+		serving.Go(func() {
+			if err := o.srv.Serve(o.ln); !errors.Is(err, http.ErrServerClosed) {
+				serveErr <- fmt.Errorf("serve %s: %w", o.ln.Addr(), err)
+			}
+		})
+	}
+
+	var runErr error
+	select {
+	case <-ctx.Done():
+		log.Info("shutting down")
+	case runErr = <-serveErr:
+		log.Error("shutting down after a server failed", "err", runErr)
+	}
+	ready.Store(false)
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	errs := make([]error, len(origins))
+	var stopping sync.WaitGroup
+	for i, o := range origins {
+		stopping.Go(func() {
+			if err := o.srv.Shutdown(shutdownCtx); err != nil {
+				// Shutdown gave up waiting; Close cuts the remaining connections.
+				errs[i] = errors.Join(fmt.Errorf("shutdown %s: %w", o.ln.Addr(), err), o.srv.Close())
+			}
+		})
+	}
+	stopping.Wait()
+	serving.Wait()
+	return errors.Join(append([]error{runErr}, errs...)...)
+}
+
+func newServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+}
