@@ -9,7 +9,9 @@ rules: {
 		channels: ["C0DEV"]
 	}
 	budgets: {
-		task: {maxCostUsd: 20, maxBuilderRuns: 8, maxJudgeRounds: 3}
+		// planner は一つの Issue を六件ほどの plan に分ける。run の上限が plan の件数に近いと、一件のやり直しだけで残りが
+		// 足りなくなり、builder は始められない。一件につき一回ほどやり直せるよう、件数の二倍ほどにする。
+		task: {maxCostUsd: 40, maxBuilderRuns: 16, maxJudgeRounds: 3}
 		outer: maxCostUsd:     50
 		meta: maxCostUsd:      50
 		benchmark: maxCostUsd: 30
