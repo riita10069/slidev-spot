@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 
 	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" driver
+
+	"github.com/riita10069/slidev-spot/internal/auth"
 )
 
 // FileName is the database file created inside the data directory.
@@ -49,9 +51,18 @@ var migrations = []string{
 	CREATE INDEX sessions_expires_at ON sessions (expires_at);`,
 }
 
-// Store wraps the SQLite database.
+// querier is what *sql.DB and *sql.Tx have in common.
+type querier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// Store wraps the SQLite database. Inside InTx, db is the transaction and
+// conn is nil.
 type Store struct {
-	db *sql.DB
+	conn *sql.DB
+	db   querier
 }
 
 // Open creates dataDir if needed, opens dataDir/slidev-spot.db, applies the
@@ -65,16 +76,19 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		return nil, fmt.Errorf("resolve data dir: %w", err)
 	}
 	// A file: URI escapes characters such as '#', '?' and '%' in the path.
+	// _txlock=immediate takes the write lock at BEGIN, so a transaction that
+	// reads and then writes (InTx) waits for busy_timeout instead of failing
+	// with SQLITE_BUSY when another writer got in between.
 	dsn := url.URL{
 		Scheme:   "file",
 		Path:     path,
-		RawQuery: "_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
+		RawQuery: "_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate",
 	}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	s := &Store{db: db}
+	s := &Store{conn: db, db: db}
 	if err := s.migrate(ctx, migrations); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
@@ -110,7 +124,7 @@ func (s *Store) migrate(ctx context.Context, list []string) error {
 }
 
 func (s *Store) apply(ctx context.Context, version int, stmt string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -124,12 +138,31 @@ func (s *Store) apply(ctx context.Context, version int, stmt string) error {
 	return tx.Commit()
 }
 
+// InTx implements auth.Repository: fn runs on a Store bound to one
+// transaction, which commits when fn returns nil and rolls back otherwise.
+// Called inside fn, InTx runs the nested fn in the same transaction.
+func (s *Store) InTx(ctx context.Context, fn func(auth.Repository) error) error {
+	if s.conn == nil {
+		return fn(s)
+	}
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	// Also on a panic in fn, so the write lock is never left held.
+	defer tx.Rollback() // a no-op after Commit
+	if err := fn(&Store{db: tx}); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	return tx.Commit()
+}
+
 // Ping checks that the database answers.
 func (s *Store) Ping(ctx context.Context) error {
-	return s.db.PingContext(ctx)
+	return s.conn.PingContext(ctx)
 }
 
 // Close closes the database.
 func (s *Store) Close() error {
-	return s.db.Close()
+	return s.conn.Close()
 }

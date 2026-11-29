@@ -1,7 +1,8 @@
 # One image, one process: the binary serves the app origin (PORT) and the
 # decks origin (DECKS_PORT) and keeps everything in the /data volume.
 #   docker build -t slidev-spot .
-#   docker run -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data slidev-spot
+#   docker run -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data \
+#     -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=... slidev-spot
 
 # The UI, built into internal/web/dist (vite's outDir), which the binary embeds.
 FROM node:26-alpine AS ui

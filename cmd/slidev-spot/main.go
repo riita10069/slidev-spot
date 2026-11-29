@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/appserver"
+	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/config"
 	"github.com/riita10069/slidev-spot/internal/decksorigin"
+	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 	"github.com/riita10069/slidev-spot/internal/web"
 )
@@ -56,6 +58,19 @@ func run(start time.Time, log *slog.Logger) error {
 		}
 	}()
 
+	users, err := auth.New(store, identity.DefaultCost, time.Now)
+	if err != nil {
+		return err
+	}
+	admin, created, err := users.Bootstrap(ctx, os.Getenv)
+	if err != nil {
+		return err
+	}
+	if created {
+		log.Info("created the first admin", "username", admin.Username)
+	}
+	go deleteExpiredSessions(ctx, log, users)
+
 	appLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {
 		return err
@@ -82,6 +97,30 @@ func run(start time.Time, log *slog.Logger) error {
 		"data_dir", cfg.DataDir,
 		"startup_ms", time.Since(start).Milliseconds())
 	return serve(ctx, log, &ready, origins)
+}
+
+// sessionSweepEvery is how often expired sessions are deleted; lookups
+// already ignore them, so this only keeps the table small.
+const sessionSweepEvery = time.Hour
+
+// deleteExpiredSessions deletes the expired sessions now and then every
+// sessionSweepEvery until ctx is done.
+func deleteExpiredSessions(ctx context.Context, log *slog.Logger, users *auth.Service) {
+	t := time.NewTicker(sessionSweepEvery)
+	defer t.Stop()
+	for {
+		n, err := users.DeleteExpiredSessions(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Error("delete expired sessions", "err", err)
+		} else if n > 0 {
+			log.Info("deleted expired sessions", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 type origin struct {

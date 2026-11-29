@@ -22,6 +22,12 @@ type GroupWithMembers struct {
 // identity.ErrNotFound; the methods that remove rows or memberships succeed
 // when there is nothing to remove, except DeleteUser and DeleteGroup.
 type Repository interface {
+	// InTx runs fn on a Repository bound to one transaction, which commits
+	// when fn returns nil and rolls back otherwise. No other write can come
+	// between the reads and the writes in fn, so a check stays with the
+	// write it guards.
+	InTx(ctx context.Context, fn func(Repository) error) error
+
 	// CreateUser stores a user whose username is already normalized. A
 	// taken username returns identity.ErrUsernameTaken.
 	CreateUser(ctx context.Context, username string, role identity.Role, passwordHash string) (identity.User, error)

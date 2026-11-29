@@ -386,3 +386,40 @@ func TestReopenKeepsData(t *testing.T) {
 		t.Errorf("after reopen, deleting a user left %d memberships", n)
 	}
 }
+
+func TestInTx(t *testing.T) {
+	s, ctx := openTest(t)
+	boom := errors.New("boom")
+	err := s.InTx(ctx, func(r auth.Repository) error {
+		if _, err := r.CreateUser(ctx, "rolled", identity.RoleUser, "h"); err != nil {
+			return err
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("InTx() err = %v, want boom", err)
+	}
+	if _, err := s.GetUserByUsername(ctx, "rolled"); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatalf("a rolled-back user exists: err = %v", err)
+	}
+
+	err = s.InTx(ctx, func(r auth.Repository) error {
+		if _, err := r.CreateUser(ctx, "kept", identity.RoleUser, "h"); err != nil {
+			return err
+		}
+		// A nested InTx joins the same transaction.
+		return r.InTx(ctx, func(r auth.Repository) error {
+			_, err := r.CreateGroup(ctx, "g")
+			return err
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetUserByUsername(ctx, "kept"); err != nil {
+		t.Fatalf("committed user missing: %v", err)
+	}
+	if n := count(t, s, ctx, `SELECT COUNT(*) FROM groups`); n != 1 {
+		t.Fatalf("groups = %d, want 1", n)
+	}
+}

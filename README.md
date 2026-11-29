@@ -9,8 +9,12 @@ slidev-spot stores and shows that pair as it is: it never builds or rewrites a d
 
 ```sh
 docker build -t slidev-spot .
-docker run -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data slidev-spot
+docker run -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data \
+  -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD='choose-a-password' slidev-spot
 ```
+
+On its first start, with no admin in the database, slidev-spot creates the admin named by `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+Without them it logs which variable is missing and exits. Once an admin exists they are ignored, so changing them never overwrites an account.
 
 Open http://localhost:3000. `GET /healthz` answers `200 ok` once the server accepts requests.
 
@@ -28,6 +32,8 @@ Everything is set with environment variables.
 | `DATA_DIR` | `/data` in the image, `./data` for the bare binary | Directory for the SQLite database and the deck files. |
 | `PUBLIC_URL` | `http://localhost:$PORT` | URL of the app origin as browsers reach it (an absolute `http` or `https` URL). |
 | `DECKS_URL` | `http://localhost:$DECKS_PORT` | URL of the decks origin as browsers reach it. Must be a different origin from `PUBLIC_URL`. |
+| `ADMIN_USERNAME` | none; required on the first start | Username of the first admin: 1 to 64 of `a-z`, `0-9`, `.`, `_`, `-` (uppercase letters are lowercased). Used only while there is no admin. |
+| `ADMIN_PASSWORD` | none; required on the first start | Initial password of the first admin, 8 to 72 bytes. Used only while there is no admin, and never logged. |
 
 Behind a reverse proxy, give the two origins two different hostnames (the decks one ideally on another site) and set `PUBLIC_URL` and `DECKS_URL` to them.
 The proxy must pass the browser's `Host` header through unchanged (for nginx, `proxy_set_header Host $host;`): the app compares it with `Origin` to tell its own pages from others.

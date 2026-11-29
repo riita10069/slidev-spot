@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -25,6 +26,8 @@ import (
 
 // binary is relative to this package's directory, where go test runs.
 const binary = "../../bin/slidev-spot"
+
+const adminPassword = "integration-admin-pw"
 
 const (
 	startTimeout = 15 * time.Second
@@ -47,12 +50,14 @@ func TestProduct(t *testing.T) {
 	// Not created yet: the product must create it.
 	dataDir := filepath.Join(t.TempDir(), "data")
 
-	var logs bytes.Buffer
+	var logs syncBuffer
 	cmd := exec.Command(bin)
 	cmd.Env = append(os.Environ(),
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"DATA_DIR="+dataDir,
+		"ADMIN_USERNAME=admin",
+		"ADMIN_PASSWORD="+adminPassword,
 	)
 	cmd.Stdout = &logs
 	cmd.Stderr = &logs
@@ -77,6 +82,16 @@ func TestProduct(t *testing.T) {
 	client := &http.Client{Timeout: 5 * time.Second}
 
 	waitHealthy(t, client, app+"/healthz", exited, &waitErr)
+
+	t.Run("first admin created", func(t *testing.T) {
+		out := logs.String()
+		if !strings.Contains(out, "created the first admin") || !strings.Contains(out, "username=admin") {
+			t.Errorf("no log line for the first admin:\n%s", out)
+		}
+		if strings.Contains(out, adminPassword) || strings.Contains(out, "$2a$") {
+			t.Errorf("the log shows the admin password or its hash:\n%s", out)
+		}
+	})
 
 	t.Run("data dir and SQLite file", func(t *testing.T) {
 		if fi, err := os.Stat(dataDir); err != nil || !fi.IsDir() {
@@ -176,6 +191,61 @@ func TestProduct(t *testing.T) {
 			t.Fatalf("still running %s after SIGTERM", stopTimeout)
 		}
 	})
+}
+
+// Without ADMIN_PASSWORD on an empty DATA_DIR the product cannot create the
+// first admin: it says which variable is missing in one line and exits
+// non-zero before it listens.
+func TestStartWithoutAdminPassword(t *testing.T) {
+	bin, err := filepath.Abs(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := freePort(t)
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(),
+		"PORT="+strconv.Itoa(port),
+		"DECKS_PORT="+strconv.Itoa(freePort(t)),
+		"DATA_DIR="+filepath.Join(t.TempDir(), "data"),
+		"ADMIN_USERNAME=admin",
+		"ADMIN_PASSWORD=",
+	)
+	done := make(chan struct{})
+	var out []byte
+	go func() { out, err = cmd.CombinedOutput(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(startTimeout):
+		cmd.Process.Kill()
+		<-done
+		t.Fatalf("still running %s without ADMIN_PASSWORD; output:\n%s", startTimeout, out)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
+		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "ADMIN_PASSWORD is not set; it is required to create the first admin") {
+		t.Fatalf("output is not one line naming ADMIN_PASSWORD:\n%s", out)
+	}
+}
+
+// syncBuffer collects the product's output while the test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // freePort asks the kernel for a port that is free now. The product binds it
