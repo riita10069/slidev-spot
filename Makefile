@@ -1,4 +1,4 @@
-.PHONY: deps test build run storybook
+.PHONY: deps test test-integration build run storybook
 
 BIN := bin/slidev-spot
 
@@ -16,6 +16,12 @@ test:
 	go test ./...
 	npm --prefix ui run typecheck
 	npm --prefix ui run test
+
+# Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
+# checks it over HTTP. -count=1: the result depends on the binary, which the
+# test cache does not track.
+test-integration: build
+	go test -count=1 -tags integration ./test/integration/...
 
 # The component catalogue, built to ui/storybook-static.
 storybook:
