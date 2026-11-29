@@ -43,6 +43,26 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 | 画面の E2E | sandbox のブラウザで、人と同じ画面を歩く。スクショを証拠に残し、console の誤りがあれば落ちとする | rig の probes の web |
 | 探索 | AI がブラウザと CLI と MCP で歩き回り、台本の無い崩れと、要らない手間と、権限の漏れを探す | rig の explore と manual/ |
 
+## まだ無い機能の段
+
+rig の check、playbook の手順、探索の charter には `when` を付け、その機能のコードが作業ツリーにできてから求める。#1 の
+builder は、まだ作っていない Storybook や画面や共有リンクの charter で止められていた。`when` は作業ツリーで rig の env の
+もとで流れ、30 秒以内に 0 で終われば、その段を求める。
+
+| 段 | 求め始めるとき |
+|---|---|
+| storybook の check | Makefile に storybook の target がある |
+| backends の check | Makefile に test-integration の target がある |
+| measure の手順 | Makefile に image-size の target がある |
+| home-loads の手順、design の charter | Vue の画面のファイルがある |
+| first-visit の charter | CLI (cli/package.json) と画面がある |
+| share-link の charter | Go のコードに共有の処理 (share) がある |
+| permissions の charter | Go のコードに閲覧範囲 (visibility) がある |
+| ai-agent の charter | Go のコードに MCP がある |
+
+unit の check と health の手順は、いつも求める。機能を足す Issue は、その機能の段の `when` が成り立つところまで作る。成り立たない
+ように名前を避けて段を逃れるのは、judge が見つけて差し戻す。
+
 ## 価値の測り方
 
 tenets の Evaluation の四つを、探索の charter で毎回測る。
