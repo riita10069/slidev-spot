@@ -11,9 +11,9 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 | deps | Go と画面と CLI の依存をそろえる |
 | test | Go と画面と CLI の単体テスト |
 | storybook | 画面の部品の Storybook を build する |
-| test-integration | TEST_DATABASE_URL の PostgreSQL と TEST_S3_ENDPOINT の S3 互換 (sandbox では rclone serve s3) を使い、SQLite と volume と同じ試験を流す |
+| test-integration | 起動した製品に、製品が支える置き場のすべての組み合わせで同じ試験を流す。PostgreSQL と S3 互換を支えるまで (#10) は、SQLite と volume の一つだけでよい。支えたあとは TEST_DATABASE_URL の PostgreSQL と TEST_S3_ENDPOINT の S3 互換 (sandbox では rclone serve s3) も使う |
 | run | 本体と資料の origin を、上の環境変数で起動する |
-| image-size | Dockerfile から作る image の大きさを MB で書く。docker の無い sandbox では、image に入る中身の大きさで代える |
+| image-size | 一行で `<N>MB image` か `<N>MB contents` と書く。docker で Dockerfile から image を作れたら image の大きさ、作れない sandbox では image に入る中身 (バイナリと埋め込んだ画面) の大きさを contents として書く。judge は種類の違う値どうしを比べない |
 
 | 名前 | 中身 |
 |---|---|
@@ -36,7 +36,7 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 |---|---|---|
 | 単体テスト | 製品のリポジトリの `make test`。Go と画面と CLI の試験。周りの部品を待たずに先に流す | rig の checks の level unit |
 | 部品の目録 | `make storybook` で Storybook が build でき、部品が一つずつ見られる | rig の checks の level unit |
-| 結合テスト | SQLite と PostgreSQL、volume と S3 互換の四つの組み合わせで、同じ試験が通る。S3 互換は rclone serve s3 で、path style で名乗る | rig の checks の level integration |
+| 結合テスト | 製品が支える置き場の組み合わせで、同じ試験が通る。#10 までは SQLite と volume、#10 からは SQLite と PostgreSQL、volume と S3 互換の四つ。S3 互換は rclone serve s3 で、path style で名乗る | rig の checks の level integration |
 | 起動 | DATA_DIR を空にして起動し、`/healthz` が 200 を返すまで待つ。かかった秒数を記録する | rig の launch と e2e/measure.sh |
 | API と MCP の E2E | 起動した製品に HTTP と MCP で問い合わせる | rig の probes の api と mcp |
 | CLI の E2E | playbook の資料を CLI で置き、画面と MCP から同じに見えることを確かめる | rig の probes の cli |
