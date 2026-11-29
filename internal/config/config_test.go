@@ -78,11 +78,45 @@ func TestLoad(t *testing.T) {
 		},
 		{name: "relative PUBLIC_URL", env: map[string]string{"PUBLIC_URL": "spot.example.com"}, wantErr: "PUBLIC_URL must be an absolute http or https URL"},
 		{name: "DECKS_URL with another scheme", env: map[string]string{"DECKS_URL": "ftp://decks.example.com"}, wantErr: "DECKS_URL must be an absolute http or https URL"},
+		{
+			name: "OIDC on, trailing slash stripped",
+			env: map[string]string{
+				"OIDC_ISSUER": "https://idp.example.com/realms/corp/", "OIDC_CLIENT_ID": "slidev-spot", "OIDC_CLIENT_SECRET": "s3cret",
+			},
+			want: Config{
+				Port: 3000, DecksPort: 3001, DataDir: "./data",
+				PublicURL: "http://localhost:3000", DecksURL: "http://localhost:3001",
+				OIDC: OIDC{Issuer: "https://idp.example.com/realms/corp", ClientID: "slidev-spot", ClientSecret: "s3cret"},
+			},
+		},
+		{
+			name:    "OIDC without the secret",
+			env:     map[string]string{"OIDC_ISSUER": "https://idp.example.com", "OIDC_CLIENT_ID": "slidev-spot"},
+			wantErr: "OIDC_CLIENT_SECRET is not set; OIDC needs OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET together",
+		},
+		{
+			name:    "OIDC with only the secret",
+			env:     map[string]string{"OIDC_CLIENT_SECRET": "s3cret"},
+			wantErr: "OIDC_ISSUER and OIDC_CLIENT_ID are not set; OIDC needs",
+		},
+		{
+			name:    "OIDC issuer not absolute",
+			env:     map[string]string{"OIDC_ISSUER": "idp.example.com", "OIDC_CLIENT_ID": "slidev-spot", "OIDC_CLIENT_SECRET": "s3cret"},
+			wantErr: "OIDC_ISSUER must be an absolute http or https URL",
+		},
+		{
+			name:    "OIDC issuer with another scheme",
+			env:     map[string]string{"OIDC_ISSUER": "ftp://idp.example.com", "OIDC_CLIENT_ID": "slidev-spot", "OIDC_CLIENT_SECRET": "s3cret"},
+			wantErr: "OIDC_ISSUER must be an absolute http or https URL",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := Load(env(tt.env))
 			if tt.wantErr != "" {
+				if err != nil && tt.env["OIDC_CLIENT_SECRET"] != "" && strings.Contains(err.Error(), tt.env["OIDC_CLIENT_SECRET"]) {
+					t.Fatalf("Load() error %q contains the client secret", err)
+				}
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("Load() error = %v, want it to contain %q", err, tt.wantErr)
 				}
@@ -90,6 +124,9 @@ func TestLoad(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("Load() error = %v", err)
+			}
+			if got.OIDC.Enabled() != (tt.want.OIDC.Issuer != "") {
+				t.Fatalf("OIDC.Enabled() = %v for %+v", got.OIDC.Enabled(), got.OIDC)
 			}
 			if got != tt.want {
 				t.Fatalf("Load() = %+v, want %+v", got, tt.want)
