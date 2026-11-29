@@ -3,6 +3,8 @@
 #   docker build -t slidev-spot .
 #   docker run -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data \
 #     -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=... slidev-spot
+# ADMIN_USERNAME and ADMIN_PASSWORD are required on the first start (an empty
+# /data) to create the first admin, and ignored once an admin exists.
 
 # The UI, built into internal/web/dist (vite's outDir), which the binary embeds.
 FROM node:26-alpine AS ui

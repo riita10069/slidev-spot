@@ -23,15 +23,17 @@ const FileName = "slidev-spot.db"
 // Times are INTEGER milliseconds since the Unix epoch, in UTC.
 var migrations = []string{
 	// 1: users, groups, memberships and sessions.
+	// AUTOINCREMENT: a deleted user's or group's id is never handed out
+	// again, so a stale request for a removed id cannot hit a newer row.
 	`CREATE TABLE users (
-		id            INTEGER PRIMARY KEY,
+		id            INTEGER PRIMARY KEY AUTOINCREMENT,
 		username      TEXT NOT NULL UNIQUE,
 		role          TEXT NOT NULL CHECK (role IN ('admin', 'user')),
 		password_hash TEXT NOT NULL,
 		created_at    INTEGER NOT NULL
 	);
 	CREATE TABLE groups (
-		id         INTEGER PRIMARY KEY,
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
 		name       TEXT NOT NULL UNIQUE,
 		created_at INTEGER NOT NULL
 	);

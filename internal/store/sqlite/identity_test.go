@@ -387,6 +387,31 @@ func TestReopenKeepsData(t *testing.T) {
 	}
 }
 
+// A removed user's or group's id is never reused, so a stale request for the
+// old id (an admin's second tab, a retried DELETE) cannot hit a newer row.
+func TestIDsAreNotReused(t *testing.T) {
+	s, ctx := openTest(t)
+	mustUser(t, s, ctx, "alice", identity.RoleAdmin)
+	ben := mustUser(t, s, ctx, "ben", identity.RoleUser)
+	if err := s.DeleteUser(ctx, ben.ID); err != nil {
+		t.Fatal(err)
+	}
+	if carol := mustUser(t, s, ctx, "carol", identity.RoleUser); carol.ID == ben.ID {
+		t.Errorf("carol got the removed ben's id %d", ben.ID)
+	}
+	if err := s.DeleteUser(ctx, ben.ID); !errors.Is(err, identity.ErrNotFound) {
+		t.Errorf("DeleteUser(removed id) error = %v, want not_found", err)
+	}
+
+	sales := mustGroup(t, s, ctx, "sales")
+	if err := s.DeleteGroup(ctx, sales.ID); err != nil {
+		t.Fatal(err)
+	}
+	if design := mustGroup(t, s, ctx, "design"); design.ID == sales.ID {
+		t.Errorf("design got the removed sales' id %d", sales.ID)
+	}
+}
+
 func TestInTx(t *testing.T) {
 	s, ctx := openTest(t)
 	boom := errors.New("boom")

@@ -16,10 +16,27 @@ docker run -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data \
 On its first start, with no admin in the database, slidev-spot creates the admin named by `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 Without them it logs which variable is missing and exits. Once an admin exists they are ignored, so changing them never overwrites an account.
 
-Open http://localhost:3000. `GET /healthz` answers `200 ok` once the server accepts requests.
+Open http://localhost:3000 and sign in as that admin. `GET /healthz` answers `200 ok` once the server accepts requests.
 
 The image is one process on `gcr.io/distroless/static-debian12:nonroot` (uid 65532): no shell and no Node at runtime.
 Everything it keeps (the SQLite database and the deck files) lives in the `/data` volume.
+
+## Signing in
+
+Every page except the sign-in screen needs a session. Signed out, any page (`/`, `/admin`, a path that does not exist) redirects to `/signin`,
+and every `/api` path answers the same `401` (see [API](#api)).
+
+- Sign in with a username and password. Usernames are case-insensitive (`Ben` signs in as `ben`).
+  A wrong password and an unknown username get the same message, so the screen does not tell which usernames exist.
+- After 5 consecutive failed sign-ins for one username, its sign-in is refused for 30 seconds, and each further failure doubles that, up to 15 minutes.
+  The counts are kept in memory per username and are forgotten once 15 minutes have passed since both the last failure and the end of its lock
+  (so a username at the full 15-minute lock is forgotten 30 minutes after its last failure), or on a restart.
+- A session lasts 14 days. **Sign out** in the header ends it on the server, so the old cookie no longer works anywhere.
+- An admin has an **Admin** link in the header. There they create users (with the role `user` or `admin` and an initial password),
+  remove users (which ends their sessions at once; the last admin cannot be removed), create and remove groups, and add and remove members.
+  A user who is not an admin never sees that screen: `/admin` sends them home and the admin API answers `403`.
+
+The first admin comes from `ADMIN_USERNAME` and `ADMIN_PASSWORD` on the first start; everyone else is created on the admin screen or with the admin API.
 
 ## Configuration
 
@@ -66,11 +83,13 @@ So open the app at exactly `PUBLIC_URL` (with the default, `http://localhost:300
 ## API
 
 The JSON API is on the app origin under `/api`. Every path except `POST /api/session` needs a session; signed out, every `/api` path,
-known or not, answers the same `401 {"error":"unauthenticated"}`. Errors are `{"error":"<code>"}`. The API sends no CORS headers.
+known or not, answers the same `401 {"error":"unauthenticated"}`. The one exception comes first: a state-changing request
+(`POST`, `PUT`, `DELETE`, ...) without an `Origin` or `Referer` on `PUBLIC_URL`'s origin gets `403 forbidden`, signed in or not
+(see [above](#why-decks-are-on-a-separate-origin)). Errors are `{"error":"<code>"}`. The API sends no CORS headers.
 
 | Request | Answer |
 |---|---|
-| `POST /api/session` `{"username","password"}` | `204` and the session cookie (14 days). `401 invalid_credentials` for a wrong password and an unknown user alike, `429 too_many_attempts` while the username is throttled. |
+| `POST /api/session` `{"username","password"}` | `204` and the session cookie (14 days). `401 invalid_credentials` for a wrong password and an unknown user alike, `429 too_many_attempts` while the username is throttled, `403 forbidden` without a matching `Origin` or `Referer`. |
 | `DELETE /api/session` | Ends the session, expires the cookie, `204`. |
 | `GET /api/me` | `{"id","username","role"}`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role"}]}` |
@@ -117,26 +136,27 @@ Every dependency below is under a license that is compatible with it.
 | github.com/dustin/go-humanize | v1.1.0 | MIT |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
-| golang.org/x/sys | v0.49.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.59.0 | BSD-3-Clause (bcrypt, for the password hashes) |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
 
 `go.mod` also lists github.com/mattn/go-isatty v0.0.24 (MIT) and github.com/ncruces/go-strftime v1.1.0 (MIT);
 they are not linked into the Linux binary (`go version -m bin/slidev-spot` shows what is).
 
 ### npm packages shipped in the UI bundle
 
-Only the Vue runtime ends up in the embedded UI: vue 3.5.46 and its @vue/runtime-dom, @vue/runtime-core,
-@vue/reactivity and @vue/shared packages, all MIT.
+Only the Vue runtime and the router end up in the embedded UI: vue 3.5.46 and its @vue/runtime-dom, @vue/runtime-core,
+@vue/reactivity and @vue/shared packages, and vue-router 4.6.5, all MIT.
 
 ### npm packages not shipped (build, test and the Vue compiler)
 
-`ui/package-lock.json` has 340 packages: the five shipped ones above and 335 that are not in the bundle.
-Of those 335, 316 are dev-only in the lock. The other 19 are not marked dev because vue depends on them, but the runtime bundle
+`ui/package-lock.json` has 342 packages: the six shipped ones above and 336 that are not in the bundle.
+Of those 336, 316 are dev-only in the lock. The other 20 are not marked dev because vue or vue-router depends on them, but the runtime bundle
 does not include them: the compiler and server-renderer packages, @babel/parser, postcss and the like, used when the UI is built,
-plus typescript, an optional peer of vue. Those 335 by license:
+typescript, an optional peer of vue, and @vue/devtools-api, which vue-router loads only in development builds. Those 336 by license:
 
 | License | Packages |
 |---|---|
-| MIT | 295 |
+| MIT | 296 |
 | MPL-2.0 | 12 |
 | ISC | 8 |
 | Apache-2.0 | 6 |
