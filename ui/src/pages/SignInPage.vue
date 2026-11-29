@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api, errorKey } from '../api/client'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import BrandMark from '../components/atoms/BrandMark.vue'
 import SignInForm from '../components/organisms/SignInForm.vue'
 import { useI18n } from '../i18n'
+import { afterSignIn } from '../session'
 
 // The page calls nothing until the form is sent, so a signed-out visit
 // makes no request that answers 401.
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
 const error = ref<string | null>(null)
 const pending = ref(false)
 
@@ -27,7 +29,8 @@ async function signIn(username: string, password: string) {
   }
   pending.value = false
   error.value = null
-  await router.replace('/')
+  // Back to the page that asked for the sign-in, or home.
+  await router.replace(afterSignIn(route.query.next))
 }
 </script>
 

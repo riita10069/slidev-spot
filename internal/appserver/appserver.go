@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 	"sync/atomic"
@@ -75,8 +76,11 @@ const signInPath = "/signin"
 // pages serves ui. Its files (assets/, favicon.svg) are public: the sign-in
 // page needs them. Every other path is an app page, answered with index.html
 // so the SPA can route, with <html lang> set from Accept-Language ("en" or
-// "ja"). The gate: a signed-out visitor gets the same redirect to /signin
-// for every page, missing or not, so it tells nothing about which exist;
+// "ja"). The gate: a signed-out visitor of any page, missing or not, is
+// redirected to /signin, with next= that page's own path for app pages
+// other than home (never its query; files and dotfiles get a plain
+// /signin; see signInFor), so the answer tells nothing about which pages
+// exist;
 // /signin itself is served to them, and redirects a signed-in visitor to /.
 func pages(ui fs.FS, a *api) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -98,18 +102,21 @@ func pages(ui fs.FS, a *api) http.HandlerFunc {
 			return
 		}
 		signedIn := err == nil
-		if !signedIn && "/"+name != signInPath {
-			redirect(w, r, signInPath)
+		// The router in the UI matches paths without regard to case, so
+		// /SignIn is the sign-in page too.
+		isSignIn := strings.EqualFold("/"+name, signInPath)
+		if !signedIn && !isSignIn {
+			redirect(w, signInFor(name))
 			return
 		}
-		if signedIn && "/"+name == signInPath {
-			redirect(w, r, "/")
+		if signedIn && isSignIn {
+			redirect(w, "/")
 			return
 		}
 		// The admin screen is for admins; the router in the UI matches paths
 		// without regard to case, so the gate does too.
 		if signedIn && !user.IsAdmin() && adminPage(name) {
-			redirect(w, r, "/")
+			redirect(w, "/")
 			return
 		}
 		// A missing file (a path with an extension) is a 404, not the SPA.
@@ -132,6 +139,18 @@ func pages(ui fs.FS, a *api) http.HandlerFunc {
 	}
 }
 
+// signInFor is where the gate sends a signed-out visitor of the page name
+// (cleaned, without the leading slash): /signin, with next= the page's path
+// when it is an app page other than home, so the sign-in page can go on to
+// it. The query is not carried over. Files (with an extension) and dotfiles
+// get plain /signin: there is no page to go back to.
+func signInFor(name string) string {
+	if name == "" || name == "index.html" || hidden(name) || path.Ext(name) != "" {
+		return signInPath
+	}
+	return signInPath + "?" + url.Values{"next": {"/" + name}}.Encode()
+}
+
 // adminPath is the admin screen's page; everything under it is the admin's too.
 const adminPath = "/admin"
 
@@ -140,11 +159,12 @@ func adminPage(name string) bool {
 	return p == adminPath || strings.HasPrefix(p, adminPath+"/")
 }
 
-// redirect answers 302 to the fixed path to; it depends on the session, so
-// nothing may store it.
-func redirect(w http.ResponseWriter, r *http.Request, to string) {
+// redirect answers 302 to the app path to, with no body; it depends on the
+// session, so nothing may store it.
+func redirect(w http.ResponseWriter, to string) {
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, to, http.StatusFound)
+	w.Header().Set("Location", to)
+	w.WriteHeader(http.StatusFound)
 }
 
 // hidden reports whether any element of name starts with a dot, such as the

@@ -6,10 +6,10 @@ import { createAppRouter } from '../router'
 import { currentUser } from '../session'
 import { json, mockFetch } from '../test/fetch'
 
-async function signInPage() {
+async function signInPage(path = '/signin') {
   const router = createAppRouter(createMemoryHistory())
   const app = mount(App, { global: { plugins: [router] } })
-  await router.push('/signin')
+  await router.push(path)
   await flushPromises()
   return { router, app }
 }
@@ -77,4 +77,40 @@ describe('SignInPage', () => {
     expect(app.text()).toContain('admin')
     expect(app.find('form').exists()).toBe(false)
   })
+
+  it('goes on to the page that asked for the sign-in', async () => {
+    let signedIn = false
+    mockFetch({
+      'POST /api/session': () => {
+        signedIn = true
+        return new Response(null, { status: 204 })
+      },
+      'GET /api/me': () =>
+        signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : json(401, { error: 'unauthenticated' }),
+      'GET /api/admin/users': () => json(200, { users: [] }),
+      'GET /api/admin/groups': () => json(200, { groups: [] }),
+    })
+    const { router, app } = await signInPage('/signin?next=%2Fadmin')
+    await send(app, 'admin', 'pw-12345678')
+    // The admin page's code loads lazily, which can take longer than a flush.
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin'))
+  })
+
+  it.each(['//evil.example/x', '/\\evil.example', 'https://evil.example', 'admin'])(
+    'goes home for a next of %s, which is not a page of this app',
+    async (next) => {
+      let signedIn = false
+      mockFetch({
+        'POST /api/session': () => {
+          signedIn = true
+          return new Response(null, { status: 204 })
+        },
+        'GET /api/me': () =>
+          signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : json(401, { error: 'unauthenticated' }),
+      })
+      const { router, app } = await signInPage(`/signin?next=${encodeURIComponent(next)}`)
+      await send(app, 'admin', 'pw-12345678')
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    },
+  )
 })

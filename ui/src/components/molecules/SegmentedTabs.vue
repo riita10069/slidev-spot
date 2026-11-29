@@ -64,7 +64,7 @@ function move(from: number, by: number, el: EventTarget | null) {
   color: var(--color-text);
 }
 .tab[aria-selected='true'] {
-  background: var(--color-surface);
+  background: var(--color-surface-selected);
   color: var(--color-text);
   box-shadow: var(--shadow-raised);
 }

@@ -24,7 +24,8 @@ Everything it keeps (the SQLite database and the deck files) lives in the `/data
 ## Signing in
 
 Every page except the sign-in screen needs a session. Signed out, any page (`/`, `/admin`, a path that does not exist) redirects to `/signin`,
-and every `/api` path answers the same `401` (see [API](#api)).
+and every `/api` path answers the same `401` (see [API](#api)). For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
+the server's redirect drops the query, while a page the app was already showing keeps it), and signing in opens that page, so a link someone sent you still works after you sign in. A `next` that is not a path on the app opens the home page.
 
 - Sign in with a username and password. Usernames are case-insensitive (`Ben` signs in as `ben`).
   A wrong password and an unknown username get the same message, so the screen does not tell which usernames exist.
@@ -70,26 +71,31 @@ to requests a deck makes to the app. The app therefore refuses those requests it
   nor tell what exists.
 - A request from a browser that sends no `Sec-Fetch-Site` gets `403` when its `Origin` is not the app's host, whatever the method.
   Such browsers send no `Origin` on plain subresource loads (an image or a classic script), so those are not caught by this rule.
-- Requests with neither header (the CLI, curl, health probes) are not page requests and are served as usual.
+- Requests with neither header (the CLI, curl, health probes) are not page requests and pass this check
+  (on the API, a state-changing request with a body must still be JSON; see below).
 
 The session cookie `slidev_spot_session` is host-only (no `Domain`), `HttpOnly`, `SameSite=Lax`, and `Secure` when `PUBLIC_URL` is `https`,
 so a deck's script cannot read it through `document.cookie`, and the decks origin never reads or accepts it.
 With an `https` `PUBLIC_URL` it is named `__Host-slidev_spot_session`, so browsers refuse a same-named cookie that a script elsewhere on the site sets with a `Domain` or on another `Path`.
 A request that carries more than one session cookie (a script on the same host can plant one on a narrower `Path`) is treated as signed out.
-Because `SameSite` does not separate two ports of one host, every state-changing API request (`POST`, `PUT`, `DELETE`, ...) must also carry an
+Because `SameSite` does not separate two ports of one host, every state-changing API request (`POST`, `PUT`, `DELETE`, ...) from a browser must also carry an
 `Origin` (or, without one, a `Referer`) on `PUBLIC_URL`'s origin, and a request with a body must be `Content-Type: application/json`; anything else gets `403`.
+A request with none of `Origin`, `Referer` and `Sec-Fetch-Site` is not a page in a browser (curl, a script, the CLI; every current browser sends `Origin`
+on these methods), as for the rule above, so only its body is checked: it must still be JSON, which an HTML form cannot send.
 So open the app at exactly `PUBLIC_URL` (with the default, `http://localhost:3000`, not `http://127.0.0.1:3000`), or sign-in is refused.
 
 ## API
 
 The JSON API is on the app origin under `/api`. Every path except `POST /api/session` needs a session; signed out, every `/api` path,
 known or not, answers the same `401 {"error":"unauthenticated"}`. The one exception comes first: a state-changing request
-(`POST`, `PUT`, `DELETE`, ...) without an `Origin` or `Referer` on `PUBLIC_URL`'s origin gets `403 forbidden`, signed in or not
-(see [above](#why-decks-are-on-a-separate-origin)). Errors are `{"error":"<code>"}`. The API sends no CORS headers.
+(`POST`, `PUT`, `DELETE`, ...) whose `Origin` or `Referer` is not on `PUBLIC_URL`'s origin, from a browser without either, or with a body that is not
+`Content-Type: application/json` gets `403 forbidden`, signed in or not (see [above](#why-decks-are-on-a-separate-origin)).
+A client that is not a browser (curl, a script) sends neither header and is not refused for its origin, but a request with a body must still be JSON
+(with curl, `-H 'Content-Type: application/json'` next to `-d`). Errors are `{"error":"<code>"}`. The API sends no CORS headers.
 
 | Request | Answer |
 |---|---|
-| `POST /api/session` `{"username","password"}` | `204` and the session cookie (14 days). `401 invalid_credentials` for a wrong password and an unknown user alike, `429 too_many_attempts` while the username is throttled, `403 forbidden` without a matching `Origin` or `Referer`. |
+| `POST /api/session` `{"username","password"}` | `204` and the session cookie (14 days). `401 invalid_credentials` for a wrong password and an unknown user alike, `429 too_many_attempts` while the username is throttled, `403 forbidden` from a page on another origin. |
 | `DELETE /api/session` | Ends the session, expires the cookie, `204`. |
 | `GET /api/me` | `{"id","username","role"}`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role"}]}` |

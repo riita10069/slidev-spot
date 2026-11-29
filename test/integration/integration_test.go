@@ -128,10 +128,15 @@ func TestProduct(t *testing.T) {
 	}
 
 	t.Run("signed-out pages go to the sign-in page", func(t *testing.T) {
-		for _, p := range []string{"/", "/admin", "/decks/abc", "/no/such/page"} {
+		for p, want := range map[string]string{
+			"/":             "/signin",
+			"/admin":        "/signin?next=%2Fadmin",
+			"/decks/abc":    "/signin?next=%2Fdecks%2Fabc",
+			"/no/such/page": "/signin?next=%2Fno%2Fsuch%2Fpage",
+		} {
 			res := page(t, p, "")
-			if res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/signin" {
-				t.Errorf("signed-out GET %s = %d %q, want 302 /signin", p, res.StatusCode, res.Header.Get("Location"))
+			if res.StatusCode != http.StatusFound || res.Header.Get("Location") != want {
+				t.Errorf("signed-out GET %s = %d %q, want 302 %s", p, res.StatusCode, res.Header.Get("Location"), want)
 			}
 		}
 	})

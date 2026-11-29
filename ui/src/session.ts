@@ -10,6 +10,27 @@ export const currentUser = ref<Me | null>(null)
 // other page here.
 export const signInPath = '/signin'
 
+// afterSignIn is the page to open once signed in: next, the page that sent
+// the visitor to sign in (the server gate and the router put it in
+// /signin?next=), when it is a path on this app other than the sign-in
+// page, and home otherwise. A value like //host or /\host would leave the
+// app, so it does not count.
+export function afterSignIn(next: unknown): string {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) {
+    return '/'
+  }
+  // The sign-in page itself (in any case) would leave a signed-in visitor on
+  // its form.
+  return next.toLowerCase().startsWith(signInPath) ? '/' : next
+}
+
+// signInFor is the sign-in page's location for a visitor who wanted the
+// page at fullPath.
+export function signInFor(fullPath: string) {
+  const next = afterSignIn(fullPath)
+  return next === '/' ? signInPath : { path: signInPath, query: { next } }
+}
+
 // useSignOut is the header's sign-out, the same on every signed-in page.
 export function useSignOut() {
   const router = useRouter()

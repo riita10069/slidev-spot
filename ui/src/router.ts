@@ -7,7 +7,7 @@ import {
 import { api, ApiError, setUnauthenticatedHandler } from './api/client'
 import HomePage from './pages/HomePage.vue'
 import SignInPage from './pages/SignInPage.vue'
-import { currentUser, signInPath } from './session'
+import { afterSignIn, currentUser, signInFor, signInPath } from './session'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -23,13 +23,16 @@ declare module 'vue-router' {
 let checking = false
 
 // authGuard runs before every navigation. A signed-in page waits for
-// /api/me: a 401 sends the visitor to the sign-in page, and other failures
+// /api/me: a 401 sends the visitor to the sign-in page, which goes on to
+// the page they wanted once they sign in, and other failures
 // still show the page, without the user. The sign-in page sends a known
-// user home and otherwise calls nothing. An admin page sends a user who is
+// user on (home, or its next page) and otherwise calls nothing. An admin page sends a user who is
 // not an admin home.
 export async function authGuard(to: RouteLocationNormalized) {
   if (to.meta.public) {
-    return to.path === signInPath && currentUser.value ? '/' : true
+    // The sign-in page is the only public page; the router matches it in
+    // any case (/SignIn), so the check does not look at the path.
+    return currentUser.value ? afterSignIn(to.query.next) : true
   }
   checking = true
   try {
@@ -37,7 +40,7 @@ export async function authGuard(to: RouteLocationNormalized) {
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       currentUser.value = null
-      return signInPath
+      return signInFor(to.fullPath)
     }
   } finally {
     checking = false
@@ -64,7 +67,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
   // page.
   setUnauthenticatedHandler(() => {
     currentUser.value = null
-    if (!checking && !router.currentRoute.value.meta.public) void router.replace(signInPath)
+    const here = router.currentRoute.value
+    if (!checking && !here.meta.public) void router.replace(signInFor(here.fullPath))
   })
   return router
 }

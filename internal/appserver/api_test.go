@@ -385,7 +385,7 @@ func TestWritesMustComeFromTheApp(t *testing.T) {
 		{"deck on the decks origin", "/api/admin/users", newUser, map[string]string{"Origin": "http://127.0.0.1:3001"}},
 		{"another site", "/api/admin/users", newUser, map[string]string{"Origin": "https://evil.example"}},
 		{"opaque origin", "/api/admin/users", newUser, map[string]string{"Origin": "null"}},
-		{"no Origin or Referer", "/api/admin/users", newUser, nil},
+		{"browser without Origin or Referer", "/api/admin/users", newUser, map[string]string{"Sec-Fetch-Site": "same-origin"}},
 		{"Referer from the deck", "/api/admin/users", newUser, map[string]string{"Referer": "http://127.0.0.1:3001/deck/"}},
 		{"form post from the app", "/api/admin/users", newUser, map[string]string{"Origin": appURL, "Content-Type": "application/x-www-form-urlencoded"}},
 		{"text/plain from the app", "/api/admin/users", newUser, map[string]string{"Origin": appURL, "Content-Type": "text/plain"}},
@@ -408,6 +408,32 @@ func TestWritesMustComeFromTheApp(t *testing.T) {
 	if err != nil || len(users) != 2 {
 		t.Fatalf("users = %v, %v; want only root and the eve from the app", users, err)
 	}
+}
+
+// A client that is not a page in a browser (no Origin, Referer or
+// Sec-Fetch-Site, like curl or a script) is checked like any other: signed
+// out it gets the same 401 as every /api path, and it can sign in and act
+// with its cookie. Its body must still be JSON, so a form post from a
+// browser that sent none of the headers is refused.
+func TestWritesFromNonBrowserClients(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	none := map[string]string{}
+	newUser := map[string]string{"username": "eve", "password": "eve-password"}
+	want(t, f.sendWith("POST", "/api/admin/users", newUser, "", none), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+	want(t, f.sendWith("DELETE", "/api/admin/users/1", nil, "", none), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+	want(t, f.sendWith("POST", "/api/session", map[string]string{"username": adminName, "password": "wrong-password"}, "", none),
+		http.StatusUnauthorized, `{"error":"invalid_credentials"}`)
+
+	r := f.sendWith("POST", "/api/session", map[string]string{"username": adminName, "password": adminPassword}, "", none)
+	want(t, r, http.StatusNoContent, "")
+	token := r.cookie(t).Value
+	want(t, f.sendWith("POST", "/api/admin/users", newUser, token, none), http.StatusCreated, "")
+	for _, ct := range []string{"application/x-www-form-urlencoded", "text/plain", "multipart/form-data; boundary=x"} {
+		r := f.sendWith("POST", "/api/admin/groups", map[string]string{"name": "sales"}, token, map[string]string{"Content-Type": ct})
+		want(t, r, http.StatusForbidden, `{"error":"forbidden"}`)
+	}
+	want(t, f.sendWith("DELETE", "/api/session", nil, token, none), http.StatusNoContent, "")
+	want(t, f.sendWith("GET", "/api/me", nil, token, none), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
 }
 
 // syncBuffer collects log output from concurrent handlers.

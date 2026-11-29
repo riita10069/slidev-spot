@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import { api } from './api/client'
 import App from './App.vue'
 import { createAppRouter } from './router'
-import { currentUser } from './session'
+import { afterSignIn, currentUser, signInFor } from './session'
 import { json, mockFetch } from './test/fetch'
 
 const aiko = { id: 2, username: 'aiko', role: 'user' }
@@ -41,6 +41,42 @@ describe('router guard', () => {
     expect(app.find('form').exists()).toBe(true)
   })
 
+  it('keeps the page asked for when it sends a visitor to sign in', async () => {
+    mockFetch({ 'GET /api/me': () => json(401, { error: 'unauthenticated' }) })
+    const { router } = await start('/admin?tab=groups')
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(router.currentRoute.value.query).toEqual({ next: '/admin?tab=groups' })
+  })
+
+  it('sends a known user from the sign-in page to its next page', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, { id: 1, username: 'root', role: 'admin' }),
+      'GET /api/admin/users': () => json(200, { users: [] }),
+      'GET /api/admin/groups': () => json(200, { groups: [] }),
+    })
+    const { router } = await start('/')
+    await router.push('/signin?next=%2Fadmin')
+    // The admin page's code loads lazily, which can take longer than a flush.
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin'))
+  })
+
+  it('sends a known user from the sign-in page in any case to its next page', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, { id: 1, username: 'root', role: 'admin' }),
+      'GET /api/admin/users': () => json(200, { users: [] }),
+      'GET /api/admin/groups': () => json(200, { groups: [] }),
+    })
+    const { router } = await start('/')
+    await router.push('/SignIn?next=%2Fadmin')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin'))
+  })
+
+  it('never makes the sign-in page the next page, in any case', () => {
+    expect(signInFor('/SignIn?x=1')).toBe('/signin')
+    expect(afterSignIn('/SIGNIN')).toBe('/')
+    expect(afterSignIn('/signin?next=%2Fadmin')).toBe('/')
+  })
+
   it('opens the sign-in page without calling the API', async () => {
     const calls = mockFetch({})
     const { router } = await start('/signin')
@@ -66,6 +102,7 @@ describe('router guard', () => {
     await api.me().catch(() => {})
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/signin')
+    expect(router.currentRoute.value.query).toEqual({})
     expect(currentUser.value).toBeNull()
   })
 

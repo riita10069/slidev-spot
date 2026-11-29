@@ -9,6 +9,8 @@
   --color-bg: #f6f6f7;
   --color-surface: #ffffff;
   --color-surface-raised: #efeff1;
+  /* A chosen item lifted off a raised track (a selected tab). */
+  --color-surface-selected: #ffffff;
   --color-border: #e1e1e5;
   --color-border-strong: #c6c6cd;
   --color-text-subtle: #71717a;
@@ -29,6 +31,7 @@
     --color-bg: #0e0e11;
     --color-surface: #16161a;
     --color-surface-raised: #1f1f24;
+    --color-surface-selected: #33333b;
     --color-border: #2a2a31;
     --color-border-strong: #3e3e47;
     --color-text-subtle: #8e8e99;
@@ -48,6 +51,8 @@
   --color-bg: #f6f6f7;
   --color-surface: #ffffff;
   --color-surface-raised: #efeff1;
+  /* A chosen item lifted off a raised track (a selected tab). */
+  --color-surface-selected: #ffffff;
   --color-border: #e1e1e5;
   --color-border-strong: #c6c6cd;
   --color-text-subtle: #71717a;
@@ -66,6 +71,7 @@
   --color-bg: #0e0e11;
   --color-surface: #16161a;
   --color-surface-raised: #1f1f24;
+  --color-surface-selected: #33333b;
   --color-border: #2a2a31;
   --color-border-strong: #3e3e47;
   --color-text-subtle: #8e8e99;

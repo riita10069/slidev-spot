@@ -98,18 +98,26 @@ func safeMethod(m string) bool {
 
 // writeAllowed is the CSRF check for state-changing requests. The decks
 // origin is same-site with the app when both are on one host, so SameSite
-// alone does not stop a deck from sending the viewer's cookie: the request
-// must come from a page on PUBLIC_URL's origin (Origin, or Referer when a
-// browser sends no Origin), and a body must be JSON, which a plain HTML
-// form cannot send.
+// alone does not stop a deck from sending the viewer's cookie: a request
+// from a browser page must come from PUBLIC_URL's origin (Origin, or
+// Referer when a browser sends no Origin), and a body must be JSON, which a
+// plain HTML form cannot send. A request with no Origin, no Referer and no
+// Sec-Fetch-Site does not come from a page in a browser (curl, scripts, the
+// CLI; every current browser sends Origin on these methods), the same rule
+// as http.CrossOriginProtection in isolate, so only its body is checked.
 func (a *api) writeAllowed(r *http.Request) bool {
+	if a.origin == "" {
+		return false
+	}
 	src := r.Header.Get("Origin")
 	if src == "" {
 		src = r.Header.Get("Referer")
 	}
-	got, err := config.Origin("Origin", src)
-	if err != nil || a.origin == "" || got != a.origin {
-		return false
+	if src != "" || r.Header.Get("Sec-Fetch-Site") != "" {
+		got, err := config.Origin("Origin", src)
+		if err != nil || got != a.origin {
+			return false
+		}
 	}
 	if r.ContentLength != 0 {
 		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))

@@ -137,23 +137,27 @@ func TestPageGate(t *testing.T) {
 		status                    int
 		location, body            string
 	}{
-		// Signed out, every page, missing or not, gets the same redirect.
+		// Signed out, every page, missing or not, gets the same redirect,
+		// which only names the page's own path to go on to after signing in.
 		{"root", "GET", "/", "", 302, "/signin", ""},
 		{"index.html", "GET", "/index.html", "", 302, "/signin", ""},
-		{"SPA route", "GET", "/decks/abc", "", 302, "/signin", ""},
-		{"admin", "GET", "/admin", "", 302, "/signin", ""},
-		{"query is not echoed", "GET", "/decks/abc?next=/x", "", 302, "/signin", ""},
+		{"SPA route", "GET", "/decks/abc", "", 302, "/signin?next=%2Fdecks%2Fabc", ""},
+		{"missing SPA route", "GET", "/no/such/page", "", 302, "/signin?next=%2Fno%2Fsuch%2Fpage", ""},
+		{"admin", "GET", "/admin", "", 302, "/signin?next=%2Fadmin", ""},
+		{"query is not echoed", "GET", "/decks/abc?next=//evil.example", "", 302, "/signin?next=%2Fdecks%2Fabc", ""},
 		{"missing asset", "GET", "/assets/missing.js", "", 302, "/signin", ""},
 		{"dotfile", "GET", "/.gitkeep", "", 302, "/signin", ""},
-		{"directory", "GET", "/assets/", "", 302, "/signin", ""},
-		{"HEAD page", "HEAD", "/decks/abc", "", 302, "/signin", ""},
+		{"directory", "GET", "/assets/", "", 302, "/signin?next=%2Fassets", ""},
+		{"HEAD page", "HEAD", "/decks/abc", "", 302, "/signin?next=%2Fdecks%2Fabc", ""},
 		{"unknown token", "GET", "/", "not-a-session", 302, "/signin", ""},
 		// The sign-in page and the UI's files are public.
 		{"sign-in page", "GET", "/signin", "", 200, "", index},
 		{"sign-in page with slash", "GET", "/signin/", "", 200, "", index},
+		{"sign-in page in another case", "GET", "/SignIn", "", 200, "", index},
 		{"asset", "GET", "/assets/app.js", "", 200, "", "console.log(1)"},
 		// Signed in, the sign-in page sends you home.
 		{"signed in sign-in page", "GET", "/signin", token, 302, "/", ""},
+		{"signed in sign-in page in another case", "GET", "/SIGNIN", token, 302, "/", ""},
 		{"signed in asset", "GET", "/assets/app.js", token, 200, "", "console.log(1)"},
 	}
 	for _, tt := range tests {
