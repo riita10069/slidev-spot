@@ -108,7 +108,7 @@
     {
       "name": "cli",
       "kind": "exec",
-      "command": "SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\")\" npm --prefix cli exec --no -- slidev-spot {*}",
+      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\")\" && cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300
     },
     {

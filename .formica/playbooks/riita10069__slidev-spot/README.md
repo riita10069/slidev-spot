@@ -13,6 +13,7 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 | storybook | 画面の部品の Storybook を build する |
 | test-integration | 起動した製品に、製品が支える置き場のすべての組み合わせで同じ試験を流す。PostgreSQL と S3 互換を支えるまで (#10) は、SQLite と volume の一つだけでよい。支えたあとは TEST_DATABASE_URL の PostgreSQL と TEST_S3_ENDPOINT の S3 互換 (sandbox では rclone serve s3) も使う |
 | run | 本体と資料の origin を、上の環境変数で起動する |
+| (#4 から) bin/slidev-spot token create --user <username> | make build が作るバイナリの命令。その利用者の個人の API token を作り、token だけを一行で書く |
 | image-size | 一行で `<N>MB image` か `<N>MB contents` と書く。docker で Dockerfile から image を作れたら image の大きさ、作れない sandbox では image に入る中身 (バイナリと埋め込んだ画面) の大きさを contents として書く。judge は種類の違う値どうしを比べない |
 
 | 名前 | 中身 |
@@ -28,7 +29,8 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 
 - `GET /healthz` は、起動して要求を受けられるようになったら 200 と `ok` を返す。
 - MCP は `POST /mcp` で、Streamable HTTP の JSON-RPC を受ける。名乗るのは MCP の仕様の OAuth で、`/.well-known/oauth-authorization-server` と `/.well-known/oauth-protected-resource` を出す。
-- CLI は製品のリポジトリの `cli/` にあり、`npx slidev-spot publish <dir>` で、そのディレクトリの slides.md を slidev build して、SPA と slides.md を組で上げる。`--prebuilt <dist>` を渡せば build しない。
+- CLI は製品のリポジトリの `cli/` にあり、本体が `/cli/slidev-spot.tgz` で配る。npm に出すまで (#11) は `npx <本体の URL>/cli/slidev-spot.tgz publish <dir>` で動かし、素の `npx slidev-spot` は案内しない。npm の registry の同じ名前の別物を取ってしまうから。publish は、そのディレクトリの slides.md を slidev build して、SPA と slides.md を組で上げる。`--prebuilt <dist>` を渡せば build しない。
+- 試験の token は e2e/token.mjs が取る。本体が OAuth の metadata (`/.well-known/oauth-authorization-server`) を出していれば (#7)、twin の IdP の利用者として OAuth で取る。まだ出していなければ、本体のバイナリの `bin/slidev-spot token create --user <username>` で、rig の ADMIN_USERNAME の個人の API token を作る (#4)。この命令は DATA_DIR の data に直に書き、作った token を一行だけ標準出力に書く。人がブラウザを使わずに AI の token を作るのにも使う。
 
 ## 段
 
