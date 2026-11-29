@@ -227,7 +227,7 @@ func (p *Provider) fetchKeys(ctx context.Context, force bool) ([]key, bool, erro
 	jwksURI := p.doc.JWKSURI
 	p.mu.Unlock()
 
-	// Cached inside the shared fetch, as in discover.
+	// Cached inside the one in-flight fetch, as in discover.
 	keys, err := p.jwks.do(ctx, func(ctx context.Context) ([]key, error) {
 		keys, err := p.fetchJWKS(ctx, jwksURI)
 		if err == nil {

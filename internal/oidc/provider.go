@@ -177,7 +177,7 @@ func (p *Provider) discover(ctx context.Context) (*discovery, error) {
 	if d != nil {
 		return d, nil
 	}
-	// The shared fetch fills the cache itself, before its waiters wake. A
+	// The one in-flight fetch fills the cache itself, before its waiters wake. A
 	// caller racing its end may still start one extra fetch, which is
 	// harmless.
 	got, err := p.discovery.do(ctx, func(ctx context.Context) (discovery, error) {
@@ -242,7 +242,7 @@ func (p *Provider) getJSON(ctx context.Context, u string, v any) error {
 	return nil
 }
 
-// flight shares one in-progress fetch between concurrent callers, so a slow
+// flight lets concurrent callers wait on one in-progress fetch, so a slow
 // provider costs one timeout rather than one per waiting request.
 type flight[T any] struct {
 	mu   sync.Mutex
