@@ -3,6 +3,7 @@
 package appserver
 
 import (
+	"bytes"
 	"context"
 	"io/fs"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 // New returns the app origin handler. /healthz answers 200 only while ready
 // is set and ping succeeds. Other GET and HEAD requests are served from ui;
 // paths that are not files fall back to ui's index.html so the SPA can route.
+// index.html gets <html lang> set from Accept-Language ("en" or "ja").
 func New(ui fs.FS, ready *atomic.Bool, ping func(context.Context) error) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +49,10 @@ func static(ui fs.FS) http.HandlerFunc {
 		}
 		if name != "" && name != "index.html" {
 			if fi, err := fs.Stat(ui, name); err == nil && !fi.IsDir() {
+				// Vite puts content hashes in the names under assets/.
+				if strings.HasPrefix(name, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
 				http.ServeFileFS(w, r, ui, name)
 				return
 			}
@@ -61,8 +67,12 @@ func static(ui fs.FS) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
+		// The server picks the language; the UI reads it back from <html lang>.
+		lang := pickLang(strings.Join(r.Header.Values("Accept-Language"), ","))
+		index = bytes.Replace(index, []byte(`<html lang="en"`), []byte(`<html lang="`+lang+`"`), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Vary", "Accept-Language")
 		w.Write(index)
 	}
 }

@@ -79,6 +79,25 @@ onBeforeUnmount(() => clearTimeout(timer))
 .copied {
   color: var(--color-success);
 }
+/* On a phone the command and the button do not fit on one row; wrapping the
+   command split "slidev-spot" at the hyphen. Stack them instead and keep the
+   command on one line. */
+@media (max-width: 40rem) {
+  .code-snippet {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-lg);
+  }
+  .code {
+    padding: var(--space-2) 0;
+    font-size: var(--text-md);
+    text-align: center;
+    white-space: nowrap;
+    overflow-x: auto;
+  }
+}
 .swap-enter-active,
 .swap-leave-active {
   transition:
