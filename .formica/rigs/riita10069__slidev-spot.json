@@ -193,11 +193,19 @@
       "when": "git grep -qiE 'mcp' -- '*.go' ':!*_test.go'"
     },
     {
-      "name": "design",
-      "goal": "The screens follow the design rules in the tenets: few colors, large components, rich and calm, in light and dark, in English and Japanese.",
+      "name": "design-light-en",
+      "goal": "In the light colour scheme and English (open with colorScheme light and locale en-US), the screens follow the design rules in the tenets: few colors, large components, rich and calm.",
       "start": "/",
       "file": "manual/design.md",
-      "screenshots": 4,
+      "screenshots": 3,
+      "when": "git ls-files -- '*.vue' | grep -q ."
+    },
+    {
+      "name": "design-dark-ja",
+      "goal": "In the dark colour scheme and Japanese (open with colorScheme dark and locale ja-JP), the screens follow the design rules in the tenets: few colors, large components, rich and calm, and Japanese text is never cut off.",
+      "start": "/",
+      "file": "manual/design.md",
+      "screenshots": 3,
       "when": "git ls-files -- '*.vue' | grep -q ."
     }
   ]
