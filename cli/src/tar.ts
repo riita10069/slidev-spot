@@ -11,14 +11,14 @@ const BLOCK = 512
 // (sorted) order. A symbolic link or a special file is an error: the server
 // refuses archives with them, and following a link could pack a file from
 // outside dir.
-export function tarGz(dir) {
-  const blocks = []
+export function tarGz(dir: string): Buffer {
+  const blocks: Buffer[] = []
   walk(dir, '', blocks)
   blocks.push(Buffer.alloc(BLOCK * 2))
   return gzipSync(Buffer.concat(blocks))
 }
 
-function walk(root, rel, blocks) {
+function walk(root: string, rel: string, blocks: Buffer[]): void {
   for (const name of readdirSync(join(root, rel)).sort()) {
     const path = rel === '' ? name : `${rel}/${name}`
     const st = lstatSync(join(root, path))
@@ -37,7 +37,7 @@ function walk(root, rel, blocks) {
 // entry is the header of one member. A path that does not fit the ustar name
 // field goes before it in a PAX extended header, which also keeps paths that
 // are not ASCII intact.
-function entry(path, type, mode, size, mtime) {
+function entry(path: string, type: string, mode: number, size: number, mtime: Date): Buffer[] {
   const name = Buffer.from(path)
   if (name.length <= 100) return [header(name, type, mode, size, mtime)]
   const record = paxRecord('path', path)
@@ -50,7 +50,7 @@ function entry(path, type, mode, size, mtime) {
 }
 
 // paxRecord is "<length> <key>=<value>\n", where length counts itself.
-function paxRecord(key, value) {
+function paxRecord(key: string, value: string): Buffer {
   const rest = ` ${key}=${value}\n`
   const restLen = Buffer.byteLength(rest)
   let len = restLen + 1
@@ -58,7 +58,7 @@ function paxRecord(key, value) {
   return Buffer.from(`${len}${rest}`)
 }
 
-function header(name, type, mode, size, mtime) {
+function header(name: Buffer, type: string, mode: number, size: number, mtime: Date): Buffer {
   const h = Buffer.alloc(BLOCK)
   name.copy(h, 0, 0, Math.min(name.length, 100))
   octal(h, 100, 8, mode)
@@ -75,10 +75,10 @@ function header(name, type, mode, size, mtime) {
   return h
 }
 
-function octal(h, at, width, n) {
+function octal(h: Buffer, at: number, width: number, n: number): void {
   h.write(`${n.toString(8).padStart(width - 1, '0')}\u0000`, at, 'ascii')
 }
 
-function padding(len) {
+function padding(len: number): Buffer {
   return Buffer.alloc((BLOCK - (len % BLOCK)) % BLOCK)
 }

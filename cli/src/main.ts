@@ -7,7 +7,26 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { tarGz } from './tar.mjs'
+import { tarGz } from './tar.ts'
+
+// IO is what main reads and writes instead of the process's own, so tests can
+// run it in-process.
+export interface IO {
+  env: Record<string, string | undefined>
+  cwd: string
+  stdout: { write(text: string): unknown }
+  stderr: { write(text: string | Uint8Array): unknown }
+}
+
+type Fail = (code: number, message: string) => number
+
+// Fields is a JSON object from the server, read one field at a time; an
+// answer that is not an object reads as one without fields.
+type Fields = { readonly [key: string]: unknown }
+
+// Answer is the server's reply to one request, or the line to show when the
+// server could not be reached.
+type Answer = { unreachable: string } | { unreachable?: undefined; response: Response; body: Fields }
 
 export const usage = `Usage: slidev-spot publish [<dir>] [--prebuilt <dist>] [--name <name>] [--token <token>]
        slidev-spot search [<words>...] [--tag <tag>] [--token <token>]
@@ -38,8 +57,8 @@ Environment:
 // main runs the command line args and returns the exit code: 0 when it
 // worked, 1 when it failed, 2 for a wrong command line. The result goes to
 // io.stdout, everything else (the build's output too) to io.stderr.
-export async function main(args, io) {
-  const fail = (code, message) => {
+export async function main(args: string[], io: IO): Promise<number> {
+  const fail: Fail = (code, message) => {
     io.stderr.write(`slidev-spot: ${message}\n`)
     return code
   }
@@ -57,7 +76,7 @@ export async function main(args, io) {
       },
     })
   } catch (err) {
-    io.stderr.write(`slidev-spot: ${err.message}\n\n${usage}`)
+    io.stderr.write(`slidev-spot: ${message(err)}\n\n${usage}`)
     return 2
   }
   const [command, ...rest] = parsed.positionals
@@ -69,7 +88,7 @@ export async function main(args, io) {
     io.stderr.write(`${command === undefined ? '' : `slidev-spot: unknown command: ${command}\n\n`}${usage}`)
     return 2
   }
-  const misplaced = command === 'publish' ? ['tag'] : ['prebuilt', 'name']
+  const misplaced: ('tag' | 'prebuilt' | 'name')[] = command === 'publish' ? ['tag'] : ['prebuilt', 'name']
   const wrong = misplaced.find((o) => parsed.values[o] !== undefined)
   if (wrong !== undefined || (command === 'publish' && rest.length > 1)) {
     const why = wrong === undefined ? '' : `slidev-spot: ${command} takes no --${wrong}\n\n`
@@ -91,7 +110,7 @@ export async function main(args, io) {
   try {
     slides = readFileSync(slidesPath)
   } catch (err) {
-    return fail(1, `cannot read ${slidesPath}: ${err.message}`)
+    return fail(1, `cannot read ${slidesPath}: ${message(err)}`)
   }
 
   let dist = prebuilt
@@ -106,7 +125,7 @@ export async function main(args, io) {
   try {
     archive = tarGz(dist)
   } catch (err) {
-    return fail(1, `cannot pack ${dist}: ${err.message}`)
+    return fail(1, `cannot pack ${dist}: ${message(err)}`)
   }
   const form = new FormData()
   form.append('name', name)
@@ -117,10 +136,9 @@ export async function main(args, io) {
   if (answer.unreachable !== undefined) return fail(1, answer.unreachable)
   const { response, body } = answer
   if (!response.ok) return fail(1, `${server} did not publish ${name}: ${detail(answer)}`)
-  if (typeof body?.url !== 'string') return fail(1, `${server} answered ${response.status} without a deck`)
+  if (typeof body.url !== 'string') return fail(1, `${server} answered ${response.status} without a deck`)
   const verb = response.status === 201 ? 'Published' : 'Replaced'
-  const tags = Array.isArray(body.tags) && body.tags.length > 0 ? ` [${body.tags.join(', ')}]` : ''
-  io.stdout.write(`${verb} "${body.title}" as ${body.name}${tags}\n${body.url}\n`)
+  io.stdout.write(`${verb} "${String(body.title)}" as ${String(body.name)}${tagsOf(body)}\n${body.url}\n`)
   return 0
 }
 
@@ -129,7 +147,7 @@ export async function main(args, io) {
 // its tags in brackets), the address of its page and, when the server gave
 // one, the snippet, indented; a blank line between decks. No decks prints
 // nothing on stdout and a line on stderr, and is still a success.
-async function search(server, token, words, tag, io, fail) {
+async function search(server: string, token: string, words: string, tag: string, io: IO, fail: Fail): Promise<number> {
   const query = new URLSearchParams()
   if (words.trim() !== '') query.set('q', words)
   if (tag.trim() !== '') query.set('tag', tag)
@@ -138,14 +156,17 @@ async function search(server, token, words, tag, io, fail) {
   if (answer.unreachable !== undefined) return fail(1, answer.unreachable)
   const { response, body } = answer
   if (!response.ok) return fail(1, `${server} did not search: ${detail(answer)}`)
-  if (!Array.isArray(body?.decks)) return fail(1, `${server} answered ${response.status} without decks`)
-  if (body.decks.length === 0) {
+  const decks: unknown = body.decks
+  if (!Array.isArray(decks) || decks.some((d) => typeof d !== 'object' || d === null)) {
+    return fail(1, `${server} answered ${response.status} without decks`)
+  }
+  if (decks.length === 0) {
     io.stderr.write(`slidev-spot: ${query.size === 0 ? 'no decks yet' : 'no decks match'}\n`)
     return 0
   }
-  const blocks = body.decks.map((d) => {
-    const tags = Array.isArray(d.tags) && d.tags.length > 0 ? ` [${d.tags.join(', ')}]` : ''
-    const lines = [`${d.title}${tags}`, `  ${d.url}`]
+  const blocks = decks.map((item: unknown) => {
+    const d = fieldsOf(item)
+    const lines = [`${String(d.title)}${tagsOf(d)}`, `  ${String(d.url)}`]
     if (typeof d.snippet === 'string' && d.snippet !== '') lines.push(...d.snippet.split('\n').map((l) => `  ${l}`.trimEnd()))
     return lines.join('\n')
   })
@@ -154,39 +175,55 @@ async function search(server, token, words, tag, io, fail) {
 }
 
 // call sends one request with the token and reads the JSON answer:
-// {response, body} (body undefined when it is not JSON), or {unreachable}
-// with the line to show when the server cannot be reached.
-async function call(server, token, path, init) {
-  let response
+// {response, body} (body without fields when it is not a JSON object), or
+// {unreachable} with the line to show when the server cannot be reached.
+async function call(server: string, token: string, path: string, init: RequestInit): Promise<Answer> {
+  let response: Response
   try {
     response = await fetch(`${server}${path}`, { ...init, headers: { authorization: `Bearer ${token}` } })
   } catch (err) {
-    return { unreachable: `cannot reach ${server}: ${err.cause?.message ?? err.message}` }
+    const why = err instanceof Error ? fieldsOf(err.cause).message : undefined
+    return { unreachable: `cannot reach ${server}: ${typeof why === 'string' ? why : message(err)}` }
   }
   const text = await response.text()
-  let body
+  let body: unknown
   try {
     body = JSON.parse(text)
   } catch {
     body = undefined
   }
-  return { response, body }
+  return { response, body: fieldsOf(body) }
 }
 
 // detail is the server's error message and code, or the HTTP status.
-function detail({ response, body }) {
-  const error = body?.error
-  return error?.message === undefined ? `HTTP ${response.status}` : `${error.message} (${response.status} ${error.code})`
+function detail({ response, body }: { response: Response; body: Fields }): string {
+  const error = fieldsOf(body.error)
+  return error.message === undefined ? `HTTP ${response.status}` : `${String(error.message)} (${response.status} ${String(error.code)})`
+}
+
+// tagsOf is a deck's tags as " [a, b]", or "" when it has none.
+function tagsOf(deck: Fields): string {
+  return Array.isArray(deck.tags) && deck.tags.length > 0 ? ` [${deck.tags.join(', ')}]` : ''
+}
+
+function fieldsOf(value: unknown): Fields {
+  return typeof value === 'object' && value !== null ? (value as Fields) : {}
+}
+
+function message(err: unknown): string {
+  if (err instanceof Error) return err.message
+  const m = fieldsOf(err).message
+  return typeof m === 'string' ? m : String(err)
 }
 
 // build runs `slidev build` in dir into dir/dist and returns why it failed,
 // or undefined. It uses the deck's own Slidev (node_modules/.bin in dir or
 // above), else a slidev on PATH, else `npx @slidev/cli`. The build runs the
 // deck's and its theme's code, so it gets the environment without the token.
-function build(dir, io) {
+function build(dir: string, io: IO): string | undefined {
   const { SLIDEV_SPOT_TOKEN: _token, ...env } = io.env
   const bin = findSlidev(dir, io.env)
-  const [command, ...pre] = bin ?? ['npx', '--yes', '@slidev/cli']
+  const [command, ...pre]: [string, ...string[]] = bin ?? ['npx', '--yes', '@slidev/cli']
   io.stderr.write(`slidev-spot: building ${dir} with ${[command, ...pre].join(' ')} build\n`)
   const inherit = io.stderr === process.stderr
   const run = spawnSync(command, [...pre, 'build', 'slides.md', '--out', 'dist'], {
@@ -202,7 +239,7 @@ function build(dir, io) {
   return undefined
 }
 
-function findSlidev(dir, env) {
+function findSlidev(dir: string, env: IO['env']): [string] | undefined {
   const exe = process.platform === 'win32' ? 'slidev.cmd' : 'slidev'
   for (let d = dir; ; d = dirname(d)) {
     const local = join(d, 'node_modules', '.bin', exe)
@@ -215,7 +252,7 @@ function findSlidev(dir, env) {
   return undefined
 }
 
-function isFile(path) {
+function isFile(path: string): boolean {
   try {
     return statSync(path).isFile()
   } catch {

@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type IncomingHttpHeaders } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { after, test } from 'node:test'
-import { main } from '../src/main.mjs'
+import { main } from '../src/main.ts'
 
 const slides = '---\ntitle: Lumen Analytics\ntags: [sales]\n---\n\n# Lumen Analytics\n'
 
 // A fake server: every request is recorded and answered with the next reply.
-const requests = []
-let reply = { status: 201, body: {} }
+interface Recorded {
+  method: string | undefined
+  url: string | undefined
+  headers: IncomingHttpHeaders
+  form: FormData | undefined
+}
+const requests: Recorded[] = []
+let reply: { status: number; body: unknown } = { status: 201, body: {} }
 const server = createServer(async (req, res) => {
-  const chunks = []
+  const chunks: Buffer[] = []
   for await (const c of req) chunks.push(c)
   const raw = Buffer.concat(chunks)
   const form = await new Response(raw, { headers: { 'content-type': req.headers['content-type'] ?? '' } }).formData().catch(() => undefined)
@@ -21,9 +28,9 @@ const server = createServer(async (req, res) => {
   res.writeHead(reply.status, { 'content-type': 'application/json' })
   res.end(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body))
 })
-await new Promise((r) => server.listen(0, '127.0.0.1', r))
+await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
 after(() => server.close())
-const base = `http://127.0.0.1:${server.address().port}`
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 const root = mkdtempSync(join(tmpdir(), 'spot-cli-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -39,20 +46,34 @@ function deckDir(name = 'sales-pitch', { built = true } = {}) {
   return dir
 }
 
-async function run(args, { env = {}, cwd = root } = {}) {
+// request is the i-th recorded request.
+function request(i: number): Recorded {
+  const r = requests[i]
+  assert.ok(r, `no request ${i}`)
+  return r
+}
+
+// file is the file the request's form sent as key.
+function file(r: Recorded, key: string): File {
+  const f = r.form?.get(key)
+  assert.ok(f instanceof File, `no file ${key}`)
+  return f
+}
+
+async function run(args: string[], { env = {}, cwd = root }: { env?: Record<string, string>; cwd?: string } = {}) {
   let out = ''
   let err = ''
   const code = await main(args, {
     env: { SLIDEV_SPOT_URL: `${base}/`, SLIDEV_SPOT_TOKEN: 'ssp_test', PATH: '', ...env },
     cwd,
-    stdout: { write: (s) => (out += s) },
-    stderr: { write: (s) => (err += s) },
+    stdout: { write: (s: string) => (out += s) },
+    stderr: { write: (s: string | Uint8Array) => (err += typeof s === 'string' ? s : Buffer.from(s).toString()) },
   })
   return { code, out, err }
 }
 
 // slidev writes a stand-in for slidev into a new directory and returns it.
-function slidev(script) {
+function slidev(script: string): string {
   const bin = mkdtempSync(join(root, 'bin-'))
   writeFileSync(join(bin, 'slidev'), script)
   chmodSync(join(bin, 'slidev'), 0o755)
@@ -62,9 +83,9 @@ function slidev(script) {
 const deck = { id: 'd1', name: 'sales-pitch', title: 'Lumen Analytics', tags: ['sales'], url: 'http://spot/decks/d1', updatedAt: '2026-12-01T00:00:00Z' }
 
 // names lists the members of a ustar archive (without PAX headers).
-function names(tgz) {
+function names(tgz: Buffer): string[] {
   const tar = gunzipSync(tgz)
-  const list = []
+  const list: string[] = []
   for (let at = 0; at + 512 <= tar.length && tar[at] !== 0; ) {
     const name = tar.subarray(at, at + 100).toString().replace(/\0.*$/s, '')
     const size = parseInt(tar.subarray(at + 124, at + 136).toString(), 8)
@@ -83,14 +104,14 @@ test('publish --prebuilt uploads the build and slides.md with the token', async 
   assert.equal(code, 0)
   assert.equal(out, 'Published "Lumen Analytics" as sales-pitch [sales]\nhttp://spot/decks/d1\n')
   assert.equal(requests.length, 1)
-  const [r] = requests
+  const r = request(0)
   assert.equal(r.method, 'POST')
   assert.equal(r.url, '/api/decks')
   assert.equal(r.headers.authorization, 'Bearer ssp_test')
-  assert.equal(r.form.get('name'), 'sales-pitch')
-  assert.equal(await r.form.get('slides').text(), slides)
-  assert.equal(r.form.get('slides').name, 'slides.md')
-  const dist = Buffer.from(await r.form.get('dist').arrayBuffer())
+  assert.equal(r.form?.get('name'), 'sales-pitch')
+  assert.equal(await file(r, 'slides').text(), slides)
+  assert.equal(file(r, 'slides').name, 'slides.md')
+  const dist = Buffer.from(await file(r, 'dist').arrayBuffer())
   assert.deepEqual(names(dist), ['assets/', 'assets/app.js', 'index.html'])
 })
 
@@ -101,7 +122,7 @@ test('publish takes the directory and a name, relative to the working directory'
   const { code, out } = await run(['publish', 'talk', '--prebuilt', 'talk/dist', '--name', 'my-talk'], { cwd: join(dir, '..') })
   assert.equal(code, 0)
   assert.equal(out, 'Replaced "Lumen Analytics" as my-talk\nhttp://spot/decks/d1\n')
-  assert.equal(requests[0].form.get('name'), 'my-talk')
+  assert.equal(request(0).form?.get('name'), 'my-talk')
 })
 
 test('publish without --prebuilt builds with the slidev on PATH, without the token', async () => {
@@ -118,8 +139,8 @@ test('publish without --prebuilt builds with the slidev on PATH, without the tok
   // The deck's build never sees the token.
   assert.equal(readFileSync(join(dir, 'env.txt'), 'utf8'), `token= url=${base}/\n`)
   assert.match(err, /building/)
-  assert.equal(requests[0].form.get('name'), 'built-here')
-  assert.deepEqual(names(Buffer.from(await requests[0].form.get('dist').arrayBuffer())), ['index.html'])
+  assert.equal(request(0).form?.get('name'), 'built-here')
+  assert.deepEqual(names(Buffer.from(await file(request(0), 'dist').arrayBuffer())), ['index.html'])
 })
 
 test('a failed build publishes nothing', async () => {
@@ -228,9 +249,9 @@ test('search sends the words and the tag and prints each deck', async () => {
   assert.equal(r.code, 0, r.err)
   assert.equal(r.err, '')
   assert.equal(requests.length, 1)
-  assert.equal(requests[0].method, 'GET')
-  assert.equal(requests[0].headers.authorization, 'Bearer ssp_test')
-  const url = new URL(requests[0].url, base)
+  assert.equal(request(0).method, 'GET')
+  assert.equal(request(0).headers.authorization, 'Bearer ssp_test')
+  const url = new URL(request(0).url ?? '', base)
   assert.equal(url.pathname, '/api/decks')
   assert.equal(url.searchParams.get('q'), '導入 Lumen')
   assert.equal(url.searchParams.get('tag'), 'sales')
@@ -247,9 +268,9 @@ test('search with no words or tag lists every deck; none is not a failure', asyn
   assert.equal(r.code, 0)
   assert.equal(r.out, '')
   assert.equal(r.err, 'slidev-spot: no decks yet\n')
-  assert.equal(requests[0].url, '/api/decks')
+  assert.equal(request(0).url, '/api/decks')
   r = await run(['search', '  ', '--tag', ' '])
-  assert.equal(requests[1].url, '/api/decks')
+  assert.equal(request(1).url, '/api/decks')
   r = await run(['search', 'nothing'])
   assert.equal(r.code, 0)
   assert.equal(r.err, 'slidev-spot: no decks match\n')
@@ -264,6 +285,11 @@ test("search reports the server's error", async () => {
   reply = { status: 200, body: '<html>' }
   r = await run(['search'])
   assert.equal(r.code, 1)
+  assert.match(r.err, /answered 200 without decks/)
+  reply = { status: 200, body: { decks: [deck, null] } }
+  r = await run(['search'])
+  assert.equal(r.code, 1)
+  assert.equal(r.out, '')
   assert.match(r.err, /answered 200 without decks/)
   r = await run(['search'], { env: { SLIDEV_SPOT_URL: 'http://127.0.0.1:9' } })
   assert.equal(r.code, 1)

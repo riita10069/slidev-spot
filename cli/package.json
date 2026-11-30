@@ -5,16 +5,21 @@
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
-    "slidev-spot": "bin/slidev-spot.mjs"
+    "slidev-spot": "dist/bin.js"
   },
   "files": [
-    "bin",
-    "src"
+    "dist"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
   }
 }

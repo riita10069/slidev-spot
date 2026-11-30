@@ -14,9 +14,13 @@ COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY ui/ ./
 RUN npm run build
-# The CLI, packed next to the UI; the app serves it as /cli/slidev-spot.tgz.
+# The CLI, compiled from TypeScript and packed next to the UI; the app serves
+# it as /cli/slidev-spot.tgz.
+COPY cli/package.json cli/package-lock.json /src/cli/
+RUN npm ci --prefix ../cli --no-audit --no-fund
 COPY cli/ /src/cli/
-RUN mkdir -p ../internal/web/dist/cli \
+RUN npm --prefix ../cli run build \
+ && mkdir -p ../internal/web/dist/cli \
  && npm pack ../cli --pack-destination ../internal/web/dist/cli --silent >/dev/null \
  && mv ../internal/web/dist/cli/slidev-spot-*.tgz ../internal/web/dist/cli/slidev-spot.tgz
 

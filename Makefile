@@ -22,11 +22,13 @@ deps:
 	fi
 	go mod download
 	npm ci --prefix ui
+	npm ci --prefix cli
 
 test:
 	go test ./...
 	npm --prefix ui run typecheck
 	npm --prefix ui run test
+	npm --prefix cli run typecheck
 	npm --prefix cli test
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
@@ -42,10 +44,12 @@ storybook:
 # Built with the Dockerfile's flags, so the size of $(BIN) approximates what
 # the image adds to its distroless base (only the VCS stamp differs: the image
 # is built without .git in its context).
-# The CLI is packed after the UI, whose build empties internal/web/dist, and
-# is served from there as /cli/slidev-spot.tgz (see internal/appserver).
+# The CLI (TypeScript, compiled by tsc into cli/dist) is packed after the UI,
+# whose build empties internal/web/dist, and is served from there as
+# /cli/slidev-spot.tgz (see internal/appserver).
 build:
 	npm --prefix ui run build
+	npm --prefix cli run build
 	mkdir -p $(CLI_TGZ_DIR)
 	npm pack ./cli --pack-destination $(CLI_TGZ_DIR) --silent >/dev/null
 	mv $(CLI_TGZ_DIR)/slidev-spot-*.tgz $(CLI_TGZ_DIR)/slidev-spot.tgz

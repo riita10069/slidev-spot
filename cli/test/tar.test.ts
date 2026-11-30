@@ -4,12 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { tarGz } from '../src/tar.mjs'
+import { tarGz } from '../src/tar.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'spot-tar-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
-function tree(files) {
+function tree(files: Record<string, string>): string {
   const dir = mkdtempSync(join(root, 'tree-'))
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(join(dir, path, '..'), { recursive: true })
@@ -19,7 +19,7 @@ function tree(files) {
 }
 
 // unpack extracts the archive with the system tar and returns its file list.
-function unpack(archive) {
+function unpack(archive: Buffer): { out: string; list: string[] } {
   const out = mkdtempSync(join(root, 'out-'))
   const file = `${out}.tgz`
   writeFileSync(file, archive)
