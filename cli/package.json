@@ -1,7 +1,7 @@
 {
   "name": "slidev-spot",
   "version": "0.1.0",
-  "description": "Publish a Slidev deck (its built SPA and slides.md) to a slidev-spot server.",
+  "description": "Publish Slidev decks (the built SPA and slides.md) to a slidev-spot server and search them.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {

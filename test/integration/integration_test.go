@@ -811,17 +811,21 @@ func TestProduct(t *testing.T) {
 			t.Fatalf("token create: %v", err)
 		}
 		token := strings.TrimSpace(string(tok))
-		publish := func() string {
+		run := func(envToken string, args ...string) string {
 			t.Helper()
-			cmd := exec.Command("node", filepath.Join(cli, meta.Bin["slidev-spot"]), "publish", "--prebuilt", filepath.Join(deck, "dist"))
+			cmd := exec.Command("node", append([]string{filepath.Join(cli, meta.Bin["slidev-spot"])}, args...)...)
 			cmd.Dir = t.TempDir()
-			cmd.Env = append(os.Environ(), "SLIDEV_SPOT_URL="+app, "SLIDEV_SPOT_TOKEN="+token)
+			cmd.Env = append(os.Environ(), "SLIDEV_SPOT_URL="+app, "SLIDEV_SPOT_TOKEN="+envToken)
 			var out, errOut bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &errOut
 			if err := cmd.Run(); err != nil {
-				t.Fatalf("slidev-spot publish: %v\n%s", err, errOut.String())
+				t.Fatalf("slidev-spot %v: %v\n%s", args, err, errOut.String())
 			}
 			return out.String()
+		}
+		publish := func() string {
+			t.Helper()
+			return run(token, "publish", "--prebuilt", filepath.Join(deck, "dist"))
 		}
 		out := publish()
 		m := regexp.MustCompile(`^Published "Made with the CLI" as cli-talk \[cli-made\]\n` + regexp.QuoteMeta(app) + `/decks/([^/\n]+)\n$`).FindStringSubmatch(out)
@@ -835,6 +839,11 @@ func TestProduct(t *testing.T) {
 		res, body := get(t, client, app+"/api/decks?q="+url.QueryEscape("振り返り"), bearer)
 		if res.StatusCode != http.StatusOK || !strings.Contains(body, `"id":"`+m[1]+`"`) || !strings.Contains(body, "振り返りの資料です。") {
 			t.Errorf("searching for the CLI's deck = %d %s", res.StatusCode, body)
+		}
+		// The CLI finds it too, with --token winning over a wrong variable.
+		want := "Made with the CLI [cli-made]\n  " + app + "/decks/" + m[1] + "\n  Hello 振り返りの資料です。\n"
+		if out := run("ssp_wrong", "search", "振り返り", "--tag", "cli-made", "--token", token); out != want {
+			t.Errorf("slidev-spot search printed %q, want %q", out, want)
 		}
 	})
 

@@ -245,6 +245,9 @@ the deck's name, by default the name of `<dir>`. Publishing a name again replace
 `Published "<title>" as <name>` (or `Replaced ...`), with the deck's tags in brackets when it has any, and the address of the deck's page; the build's output and every error go to standard error.
 The exit code is `0` when the deck is published, `1` when the build, the upload or the server fails (with the server's error `code`), and `2` for a wrong
 command line or a missing `SLIDEV_SPOT_URL` or `SLIDEV_SPOT_TOKEN`.
+`--token <token>` uses that token instead of `SLIDEV_SPOT_TOKEN`, for every command: an agent whose environment already holds one account's token
+can act as another account (say, publish as the person who signed in on the web and created a token in Settings). The environment variable is
+the safer place, since an option shows in the process list and the shell history.
 
 The CLI sends the same request you can send yourself. A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
 in any order: `name` (1-64 characters, no control characters; one deck per name for each user), `slides` (the `slides.md` file, up to 10 MiB)
@@ -280,6 +283,16 @@ Decks whose title matches come first, then the latest updated. A result whose sl
 as a reader sees it: slide separators, code fences, Slidev slot lines, HTML and Vue tags, the heading, list and quote markers, link and image addresses, `**`, `__` and backticks are left out (single `*` and `_` stay), while the words of headings, lists, code and speaker notes stay.
 A deck found only by its title, its tags or a word in that markup (a class name, say) shows none.
 The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only their own results.
+
+The CLI searches the same way, with the same `SLIDEV_SPOT_URL` and token as `publish`:
+
+```sh
+npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
+```
+
+`search [<words>...] [--tag <tag>]` prints, for each deck found, its title with its tags in brackets, then indented the address of its page and
+the snippet, with a blank line between decks; with no words and no tag it lists all your decks, the latest updated first. When nothing matches,
+standard output stays empty, standard error says `no decks match` (or `no decks yet`) and the exit code is still `0`; a failure is `1`, as for `publish`.
 
 Tags come from the `tags:` list of the headmatter, written either way YAML allows:
 

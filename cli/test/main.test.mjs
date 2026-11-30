@@ -203,3 +203,82 @@ test('help, unknown commands and options', async () => {
   r = await run(['publish', 'a', 'b'])
   assert.equal(r.code, 2)
 })
+
+test('--token is used instead of SLIDEV_SPOT_TOKEN', async () => {
+  const dir = deckDir()
+  requests.length = 0
+  reply = { status: 201, body: deck }
+  let r = await run(['publish', '--prebuilt', join(dir, 'dist'), '--token', 'ssp_aiko'])
+  assert.equal(r.code, 0, r.err)
+  r = await run(['search', '--token', ' ssp_aiko '], { env: { SLIDEV_SPOT_TOKEN: '' } })
+  assert.equal(r.code, 1)
+  assert.deepEqual(requests.map((x) => x.headers.authorization), ['Bearer ssp_aiko', 'Bearer ssp_aiko'])
+})
+
+test('search sends the words and the tag and prints each deck', async () => {
+  requests.length = 0
+  const found = {
+    decks: [
+      { ...deck, title: 'Lumen Analytics — 導入のご提案', tags: ['sales', '営業'], snippet: '…Lumen の導入で\n月次の集計が' },
+      { ...deck, id: 'd2', title: 'Untagged', tags: [], url: 'http://spot/decks/d2' },
+    ],
+  }
+  reply = { status: 200, body: found }
+  const r = await run(['search', '導入', 'Lumen', '--tag', 'sales'])
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.err, '')
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].method, 'GET')
+  assert.equal(requests[0].headers.authorization, 'Bearer ssp_test')
+  const url = new URL(requests[0].url, base)
+  assert.equal(url.pathname, '/api/decks')
+  assert.equal(url.searchParams.get('q'), '導入 Lumen')
+  assert.equal(url.searchParams.get('tag'), 'sales')
+  assert.equal(
+    r.out,
+    'Lumen Analytics — 導入のご提案 [sales, 営業]\n  http://spot/decks/d1\n  …Lumen の導入で\n  月次の集計が\n\nUntagged\n  http://spot/decks/d2\n',
+  )
+})
+
+test('search with no words or tag lists every deck; none is not a failure', async () => {
+  requests.length = 0
+  reply = { status: 200, body: { decks: [] } }
+  let r = await run(['search'])
+  assert.equal(r.code, 0)
+  assert.equal(r.out, '')
+  assert.equal(r.err, 'slidev-spot: no decks yet\n')
+  assert.equal(requests[0].url, '/api/decks')
+  r = await run(['search', '  ', '--tag', ' '])
+  assert.equal(requests[1].url, '/api/decks')
+  r = await run(['search', 'nothing'])
+  assert.equal(r.code, 0)
+  assert.equal(r.err, 'slidev-spot: no decks match\n')
+})
+
+test("search reports the server's error", async () => {
+  reply = { status: 400, body: { error: { code: 'invalid_request', message: 'The search is too long.' } } }
+  let r = await run(['search', 'x'])
+  assert.equal(r.code, 1)
+  assert.equal(r.out, '')
+  assert.equal(r.err, `slidev-spot: ${base} did not search: The search is too long. (400 invalid_request)\n`)
+  reply = { status: 200, body: '<html>' }
+  r = await run(['search'])
+  assert.equal(r.code, 1)
+  assert.match(r.err, /answered 200 without decks/)
+  r = await run(['search'], { env: { SLIDEV_SPOT_URL: 'http://127.0.0.1:9' } })
+  assert.equal(r.code, 1)
+  assert.match(r.err, /cannot reach http:\/\/127\.0\.0\.1:9/)
+})
+
+test("options of the other command are refused", async () => {
+  requests.length = 0
+  let r = await run(['search', '--prebuilt', 'dist'])
+  assert.equal(r.code, 2)
+  assert.match(r.err, /^slidev-spot: search takes no --prebuilt/)
+  r = await run(['search', '--name', 'x'])
+  assert.equal(r.code, 2)
+  r = await run(['publish', '--tag', 'sales'])
+  assert.equal(r.code, 2)
+  assert.match(r.err, /^slidev-spot: publish takes no --tag/)
+  assert.equal(requests.length, 0)
+})
