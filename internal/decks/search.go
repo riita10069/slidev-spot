@@ -69,8 +69,7 @@ func Tags(slidesMD []byte) []string {
 			items = flowList(strings.Join(append([]string{v[1:]}, head[i+1:]...), "\n"))
 		}
 		for _, item := range items {
-			t := cutRunes(FoldASCII(strings.TrimSpace(item)), maxTagLen)
-			t = strings.TrimSpace(t)
+			t := normalizeTag(item)
 			if t == "" || contains(tags, t) {
 				continue
 			}
@@ -82,6 +81,12 @@ func Tags(slidesMD []byte) []string {
 		break
 	}
 	return tags
+}
+
+// normalizeTag trims s, folds its ASCII letters to lower case and cuts it
+// to 64 characters, as Tags does to each tag.
+func normalizeTag(s string) string {
+	return strings.TrimSpace(cutRunes(FoldASCII(strings.TrimSpace(s)), maxTagLen))
 }
 
 // blockList reads the `- item` lines that follow a `tags:` line, skipping

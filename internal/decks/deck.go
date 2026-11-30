@@ -25,6 +25,8 @@ type Deck struct {
 	Name string
 	// Title is read from slides.md (see Title).
 	Title string
+	// Tags are read from slides.md (see Tags); never nil.
+	Tags []string
 	// ContentID names the directory of the current files; every publish
 	// gets a new one.
 	ContentID string

@@ -124,6 +124,18 @@ var migrations = []string{
 		name  TEXT PRIMARY KEY,
 		value BLOB NOT NULL
 	);`,
+
+	// 5: the search index of the decks. tags is a JSON array of the
+	// normalized tags. deck_search holds one row per deck: its title, its
+	// slides.md without the headmatter, and its tags joined by spaces. The
+	// trigram tokenizer lets LIKE '%term%' use the index for terms of three
+	// characters or more. A deck that goes, also by the cascade when its
+	// owner is deleted, leaves the index through the trigger.
+	`ALTER TABLE decks ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+	CREATE VIRTUAL TABLE deck_search USING fts5(deck_id UNINDEXED, title, body, tags, tokenize='trigram');
+	CREATE TRIGGER decks_search_ad AFTER DELETE ON decks BEGIN
+		DELETE FROM deck_search WHERE deck_id = old.id;
+	END;`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

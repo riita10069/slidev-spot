@@ -3,7 +3,10 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	sqlitelib "modernc.org/sqlite/lib"
 
@@ -11,18 +14,38 @@ import (
 	"github.com/riita10069/slidev-spot/internal/decks"
 )
 
-const deckColumns = `id, owner_id, name, title, content_id, created_at, updated_at`
+const deckColumns = `id, owner_id, name, title, tags, content_id, created_at, updated_at`
 
-func scanDeck(row scanner) (decks.Deck, error) {
+// deckColumnsOf is deckColumns qualified by the table alias d.
+const deckColumnsOf = `d.id, d.owner_id, d.name, d.title, d.tags, d.content_id, d.created_at, d.updated_at`
+
+// scanDeck reads the deckColumns of row and then the extra columns.
+func scanDeck(row scanner, extra ...any) (decks.Deck, error) {
 	var (
 		d                decks.Deck
+		tags             string
 		created, updated int64
 	)
-	if err := row.Scan(&d.ID, &d.OwnerID, &d.Name, &d.Title, &d.ContentID, &created, &updated); err != nil {
+	dest := append([]any{&d.ID, &d.OwnerID, &d.Name, &d.Title, &tags, &d.ContentID, &created, &updated}, extra...)
+	if err := row.Scan(dest...); err != nil {
 		return decks.Deck{}, err
+	}
+	if err := json.Unmarshal([]byte(tags), &d.Tags); err != nil {
+		return decks.Deck{}, fmt.Errorf("deck %s: tags: %w", d.ID, err)
+	}
+	if d.Tags == nil {
+		d.Tags = []string{}
 	}
 	d.CreatedAt, d.UpdatedAt = fromMillis(created), fromMillis(updated)
 	return d, nil
+}
+
+// visibleTo returns the SQL predicate, on the decks row of the alias, that
+// holds for the decks the viewer may see, and its arguments. Every query
+// that lists or searches decks puts it in its WHERE, so no row of a deck the
+// viewer may not see is ever read.
+func visibleTo(alias string, viewerID int64) (string, []any) {
+	return alias + `.owner_id = ?`, []any{viewerID}
 }
 
 func (s *Store) getDeck(ctx context.Context, where string, args ...any) (decks.Deck, error) {
@@ -33,9 +56,18 @@ func (s *Store) getDeck(ctx context.Context, where string, args ...any) (decks.D
 	return d, err
 }
 
-// UpsertDeck implements decks.Repository. The read of the old content ID
-// and the write run in one transaction.
-func (s *Store) UpsertDeck(ctx context.Context, d decks.Deck) (stored decks.Deck, prevContentID string, err error) {
+// UpsertDeck implements decks.Repository. The read of the old content ID,
+// the write of the row and the replacement of the deck's search row run in
+// one transaction.
+func (s *Store) UpsertDeck(ctx context.Context, d decks.Deck, body string) (stored decks.Deck, prevContentID string, err error) {
+	tags := d.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return decks.Deck{}, "", err
+	}
 	err = s.InTx(ctx, func(r auth.Repository) error {
 		tx := r.(*Store)
 		err := tx.db.QueryRowContext(ctx,
@@ -44,14 +76,23 @@ func (s *Store) UpsertDeck(ctx context.Context, d decks.Deck) (stored decks.Deck
 			return err
 		}
 		stored, err = scanDeck(tx.db.QueryRowContext(ctx,
-			`INSERT INTO decks (`+deckColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO decks (`+deckColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (owner_id, name) DO UPDATE SET
-				title = excluded.title, content_id = excluded.content_id, updated_at = excluded.updated_at
+				title = excluded.title, tags = excluded.tags, content_id = excluded.content_id,
+				updated_at = excluded.updated_at
 			RETURNING `+deckColumns,
-			d.ID, d.OwnerID, d.Name, d.Title, d.ContentID, millis(d.CreatedAt), millis(d.UpdatedAt)))
+			d.ID, d.OwnerID, d.Name, d.Title, string(tagsJSON), d.ContentID, millis(d.CreatedAt), millis(d.UpdatedAt)))
 		if errorCode(err) == sqlitelib.SQLITE_CONSTRAINT_FOREIGNKEY {
 			return decks.ErrNotFound
 		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.db.ExecContext(ctx, `DELETE FROM deck_search WHERE deck_id = ?`, stored.ID); err != nil {
+			return err
+		}
+		_, err = tx.db.ExecContext(ctx, `INSERT INTO deck_search (deck_id, title, body, tags) VALUES (?, ?, ?, ?)`,
+			stored.ID, stored.Title, body, strings.Join(stored.Tags, " "))
 		return err
 	})
 	if err != nil {
@@ -70,10 +111,11 @@ func (s *Store) GetDeckByName(ctx context.Context, ownerID int64, name string) (
 	return s.getDeck(ctx, `owner_id = ? AND name = ?`, ownerID, name)
 }
 
-// ListDecksByOwner implements decks.Repository.
-func (s *Store) ListDecksByOwner(ctx context.Context, ownerID int64) ([]decks.Deck, error) {
+// ListVisibleDecks implements decks.Repository.
+func (s *Store) ListVisibleDecks(ctx context.Context, viewerID int64) ([]decks.Deck, error) {
+	visible, args := visibleTo("d", viewerID)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+deckColumns+` FROM decks WHERE owner_id = ? ORDER BY updated_at DESC, id`, ownerID)
+		`SELECT `+deckColumnsOf+` FROM decks d WHERE `+visible+` ORDER BY d.updated_at DESC, d.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +129,116 @@ func (s *Store) ListDecksByOwner(ctx context.Context, ownerID int64) ([]decks.De
 		list = append(list, d)
 	}
 	return list, rows.Err()
+}
+
+// SearchDecks implements decks.Repository. Each term must occur in the
+// title, the body or the tags; LIKE lets the trigram index narrow the rows
+// (SQLite plans the ORs of one term as one index scan per column; it cannot
+// use the index when the pattern needs an ESCAPE), and instr on the lower-cased
+// column then matches the term literally, so % and _ are plain characters.
+// SQLite's lower() and LIKE fold ASCII letters only. Without terms the
+// index is not read, so decks without a search row are listed too.
+func (s *Store) SearchDecks(ctx context.Context, viewerID int64, terms []string, tag string) ([]decks.SearchHit, error) {
+	query, args := searchQuery(viewerID, terms, tag)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	hits := []decks.SearchHit{}
+	for rows.Next() {
+		var h decks.SearchHit
+		if h.Deck, err = scanDeck(rows, &h.Body); err != nil {
+			return nil, err
+		}
+		hits = append(hits, h)
+	}
+	return hits, rows.Err()
+}
+
+// searchQuery builds the SELECT of SearchDecks and its arguments.
+func searchQuery(viewerID int64, terms []string, tag string) (string, []any) {
+	visible, args := visibleTo("d", viewerID)
+	from, body := `decks d`, `''`
+	where := []string{visible}
+	var titleMatch []string
+	var titleArgs []any
+	if len(terms) > 0 {
+		// CROSS JOIN keeps deck_search the outer loop: decks is looked up
+		// by its primary key, while deck_search has no index on deck_id.
+		from, body = `deck_search s CROSS JOIN decks d ON d.id = s.deck_id`, `s.body`
+		match := func(col string) string {
+			return `(` + col + ` LIKE ? AND instr(lower(` + col + `), ?) > 0)`
+		}
+		for _, t := range terms {
+			like, folded := "%"+t+"%", decks.FoldASCII(t)
+			where = append(where, `(`+match("s.title")+` OR `+match("s.body")+` OR `+match("s.tags")+`)`)
+			args = append(args, like, folded, like, folded, like, folded)
+			titleMatch = append(titleMatch, match("s.title"))
+			titleArgs = append(titleArgs, like, folded)
+		}
+	}
+	if tag != "" {
+		where = append(where, `EXISTS (SELECT 1 FROM json_each(d.tags) WHERE value = ?)`)
+		args = append(args, tag)
+	}
+	order := `d.updated_at DESC, d.id`
+	if len(titleMatch) > 0 {
+		order = `(` + strings.Join(titleMatch, ` OR `) + `) DESC, ` + order
+		args = append(args, titleArgs...)
+	}
+	return `SELECT ` + deckColumnsOf + `, ` + body + ` FROM ` + from +
+		` WHERE ` + strings.Join(where, ` AND `) + ` ORDER BY ` + order, args
+}
+
+// UnindexedDecks implements decks.Repository.
+func (s *Store) UnindexedDecks(ctx context.Context) ([]decks.Deck, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+deckColumnsOf+` FROM decks d
+		WHERE d.id NOT IN (SELECT deck_id FROM deck_search) ORDER BY d.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []decks.Deck{}
+	for rows.Next() {
+		d, err := scanDeck(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, d)
+	}
+	return list, rows.Err()
+}
+
+// IndexDeck implements decks.Repository. The check of the content ID and
+// the writes run in one transaction.
+func (s *Store) IndexDeck(ctx context.Context, id, contentID string, tags []string, body string) error {
+	if tags == nil {
+		tags = []string{}
+	}
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return err
+	}
+	return s.InTx(ctx, func(r auth.Repository) error {
+		tx := r.(*Store)
+		var title string
+		err := tx.db.QueryRowContext(ctx,
+			`UPDATE decks SET tags = ? WHERE id = ? AND content_id = ? RETURNING title`,
+			string(tagsJSON), id, contentID).Scan(&title)
+		if errors.Is(err, sql.ErrNoRows) {
+			return decks.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.db.ExecContext(ctx, `DELETE FROM deck_search WHERE deck_id = ?`, id); err != nil {
+			return err
+		}
+		_, err = tx.db.ExecContext(ctx, `INSERT INTO deck_search (deck_id, title, body, tags) VALUES (?, ?, ?, ?)`,
+			id, title, body, strings.Join(tags, " "))
+		return err
+	})
 }
 
 // ContentIDs implements decks.Repository.
