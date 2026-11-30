@@ -4,6 +4,7 @@ import { api, ApiError, tokenErrorKey, type ApiToken, type CreatedApiToken } fro
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
 import StatusMessage from '../components/atoms/StatusMessage.vue'
+import PublishCommands from '../components/molecules/PublishCommands.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import TokenCreateForm from '../components/organisms/TokenCreateForm.vue'
@@ -13,8 +14,10 @@ import { useI18n } from '../i18n'
 import { currentUser, useSignOut } from '../session'
 
 // The signed-in user's own settings: the personal API tokens that the CLI
-// and AI agents use. A new token is shown once; the list never has it.
+// and AI agents use, and the lines that publish with one. A new token is
+// shown once, in its callout and in those lines; the list never has it.
 const { t } = useI18n()
+const origin = window.location.origin
 const { signingOut, signOutFailed, signOut } = useSignOut()
 
 const tokens = ref<ApiToken[]>([])
@@ -142,6 +145,15 @@ async function revoke(token: ApiToken) {
         </div>
       </div>
     </section>
+    <section class="section publish" aria-labelledby="settings-publish-title">
+      <AppHeading id="settings-publish-title" :level="2" size="xl" class="section-title">
+        {{ t('settings.publish.title') }}
+      </AppHeading>
+      <p class="lead">{{ t('settings.publish.lead') }}</p>
+      <div class="card commands">
+        <PublishCommands :origin="origin" :token="created?.token" />
+      </div>
+    </section>
   </PageLayout>
 </template>
 
@@ -165,6 +177,12 @@ async function revoke(token: ApiToken) {
 }
 .loading {
   color: var(--color-text-subtle);
+}
+.publish {
+  margin-top: var(--space-8);
+}
+.publish .lead {
+  margin-bottom: var(--space-5);
 }
 /* The list is the main thing; the form sits beside it on wide screens and
    above it on narrow ones. */

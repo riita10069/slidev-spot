@@ -35,6 +35,9 @@ export const JapaneseDark: Story = { globals: { locale: 'ja', theme: 'dark' } }
 
 export const JapaneseMobile: Story = { globals: { locale: 'ja', viewport: { value: 'mobile1' } } }
 
+// The publish lines below the tokens wrap on a phone instead of scrolling.
+export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }
+
 // A first visit: no tokens yet.
 export const NoTokens: Story = { decorators: [withAPI(aiko, [])] }
 

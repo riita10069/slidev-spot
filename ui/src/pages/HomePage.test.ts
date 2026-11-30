@@ -37,28 +37,31 @@ describe('HomePage', () => {
     expect(app.find('header').text()).toContain('Sign out')
     expect(app.find('h1').text()).toBe('Decks')
     expect(app.find('h2').text()).toBe('No decks yet')
-    expect(app.text()).toContain('publish it with a personal API token')
+    expect(app.text()).toContain("run these lines in your Slidev deck's folder")
     expect(app.find('.deck-grid').exists()).toBe(false)
   })
 
-  it('shows a curl publish to this origin, and never npx slidev-spot', async () => {
+  it('shows the CLI publish lines for this origin, and never npx slidev-spot', async () => {
     mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
     const { app } = await home()
-    expect(app.findAll('code .text').map((c) => c.text())).toEqual([
-      'tar -czf dist.tgz -C dist .',
-      `curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz ${window.location.origin}/api/decks`,
+    expect(window.location.origin).toBe('http://localhost:3000')
+    expect(app.findAll('.empty-state code .text').map((c) => c.text())).toEqual([
+      'export SLIDEV_SPOT_URL=http://localhost:3000',
+      'export SLIDEV_SPOT_TOKEN=<token>',
+      'npx http://localhost:3000/cli/slidev-spot.tgz publish .',
     ])
     expect(app.html()).not.toContain('npx slidev-spot')
+    expect(app.html()).not.toContain('curl')
   })
 
-  it('links the empty state to Settings and to the publish API docs', async () => {
+  it('links the empty state to Settings and to the CLI docs', async () => {
     document.documentElement.lang = 'en'
     mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
     const { app } = await home()
     expect(app.get('.empty-state a[href="/settings"]').text()).toBe('Create a token in Settings')
     const docs = app.get('.empty-state a.docs-link')
     expect(docs.text()).toBe('How publishing works')
-    expect(docs.attributes('href')).toBe('https://github.com/riita10069/slidev-spot#publishing-decks')
+    expect(docs.attributes('href')).toBe('https://github.com/riita10069/slidev-spot#publishing-with-the-cli')
     expect(docs.attributes('rel')).toBe('noopener')
   })
 
@@ -69,7 +72,7 @@ describe('HomePage', () => {
     expect(app.find('header').text()).toContain('ログアウト')
     expect(app.find('h1').text()).toBe('資料')
     expect(app.find('h2').text()).toBe('まだ資料がありません')
-    expect(app.text()).toContain('個人の API トークンで置く')
+    expect(app.text()).toContain('Slidev の資料のフォルダでこの 3 行を実行します')
     expect(app.get('.empty-state a[href="/settings"]').text()).toBe('設定でトークンを作る')
     expect(app.get('.empty-state a.docs-link').text()).toBe('置き方の説明')
   })
@@ -103,6 +106,7 @@ describe('HomePage', () => {
     )
     expect(app.findAll('.deck-card .title').map((x) => x.text())).toEqual(sampleDecks.map((d) => d.title))
     expect(app.find('iframe').exists()).toBe(false)
+    expect(app.find('.publish-commands').exists()).toBe(false)
   })
 
   it('offers a retry when the list fails, and never the empty state', async () => {

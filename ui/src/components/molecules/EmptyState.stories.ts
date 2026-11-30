@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { useI18n } from '../../i18n'
+import PublishCommands from './PublishCommands.vue'
 import EmptyState from './EmptyState.vue'
 
 // The texts come from the messages of the current locale, so the same story
@@ -8,12 +9,9 @@ import EmptyState from './EmptyState.vue'
 const meta = {
   title: 'Molecules/EmptyState',
   component: EmptyState,
-  args: { title: '', description: '', commands: [
-      'tar -czf dist.tgz -C dist .',
-      'curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz https://spot.example.com/api/decks',
-    ] },
+  args: { title: '', description: '' },
   render: (args) => ({
-    components: { EmptyState },
+    components: { EmptyState, PublishCommands },
     setup() {
       const { t } = useI18n()
       return {
@@ -22,7 +20,9 @@ const meta = {
         description: args.description || t('home.empty.description'),
       }
     },
-    template: `<EmptyState v-bind="args" :title="title" :description="description" />`,
+    template: `<EmptyState v-bind="args" :title="title" :description="description">
+      <template #commands><PublishCommands origin="https://spot.example.com" /></template>
+    </EmptyState>`,
   }),
 } satisfies Meta<typeof EmptyState>
 
@@ -34,5 +34,7 @@ export const Default: Story = {}
 export const English: Story = { globals: { locale: 'en' } }
 
 export const Japanese: Story = { globals: { locale: 'ja' } }
+
+export const JapaneseDark: Story = { globals: { locale: 'ja', theme: 'dark' } }
 
 export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }

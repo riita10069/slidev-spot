@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { api, type Deck } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
 import EmptyState from '../components/molecules/EmptyState.vue'
+import PublishCommands from '../components/molecules/PublishCommands.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckGrid from '../components/organisms/DeckGrid.vue'
@@ -12,8 +13,9 @@ import PageLayout from '../components/templates/PageLayout.vue'
 import { useI18n } from '../i18n'
 import { currentUser, useSignOut } from '../session'
 
-// The README section that explains the publish API.
-const publishDocs = 'https://github.com/riita10069/slidev-spot#publishing-decks'
+// The README section that explains the CLI.
+const publishDocs = 'https://github.com/riita10069/slidev-spot#publishing-with-the-cli'
+const origin = window.location.origin
 
 const { t } = useI18n()
 const { signingOut, signOutFailed, signOut } = useSignOut()
@@ -34,12 +36,6 @@ async function load() {
 }
 
 onMounted(load)
-
-// How to publish a first deck to this server.
-const commands = computed(() => [
-  'tar -czf dist.tgz -C dist .',
-  `curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz ${window.location.origin}/api/decks`,
-])
 </script>
 
 <template>
@@ -75,8 +71,10 @@ const commands = computed(() => [
       v-else-if="decks.length === 0"
       :title="t('home.empty.title')"
       :description="t('home.empty.description')"
-      :commands="commands"
     >
+      <template #commands>
+        <PublishCommands :origin="origin" />
+      </template>
       <AppButton to="/settings" class="token-link">{{ t('home.empty.token') }}</AppButton>
       <AppButton :href="publishDocs" variant="secondary" class="docs-link" target="_blank" rel="noopener">
         {{ t('home.empty.docs') }}

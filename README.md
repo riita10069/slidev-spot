@@ -225,6 +225,20 @@ Every request checks again that the deck still belongs to that user and that the
 Anything refused, whether missing, another user's, forged, or an expired grant whose deck has no live entry in the cookie, gets the same `404` with no cookie. Responses carry
 `Content-Security-Policy: frame-ancestors` with `PUBLIC_URL`, so only the app can frame a deck, and `Cache-Control: private, no-cache` with an `ETag`.
 
+### Publishing with the CLI
+
+The server hands out its own CLI at `/cli/slidev-spot.tgz` (no sign-in), so `npx` runs it straight from there. In your deck's folder, with a
+token from Settings:
+
+```sh
+export SLIDEV_SPOT_URL=http://localhost:3000
+export SLIDEV_SPOT_TOKEN=<token>
+npx http://localhost:3000/cli/slidev-spot.tgz publish .
+```
+
+`publish` runs the deck's own `slidev build` and uploads `dist` with `slides.md`; `--prebuilt <dist>` skips the build. Run it with `--help`
+for the other options.
+
 ### Publishing decks
 
 A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
@@ -244,7 +258,7 @@ With the session cookie instead of a token, the request must carry an `Origin` (
 Your decks show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
-With no decks yet, the home page shows the two commands to publish one (pack the `dist`, then `curl` it to this server with a token), with links to Settings for a token and to this section.
+With no decks yet, the home page shows the three lines that publish one with the CLI (see [Publishing with the CLI](#publishing-with-the-cli)), with links to Settings for a token and to that section; Settings shows the same lines under **Publish from your terminal**.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),

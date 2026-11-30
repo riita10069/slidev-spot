@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import AppHeading from '../atoms/AppHeading.vue'
-import CodeSnippet from '../atoms/CodeSnippet.vue'
 
-// commands are shell lines to copy, one snippet each; the default slot
-// holds links under them.
+// The commands slot holds what to run, such as the shell lines to copy; the
+// default slot holds links under it.
 defineProps<{
   title: string
   description: string
-  commands: string[]
 }>()
 </script>
 
@@ -24,8 +22,8 @@ defineProps<{
     </svg>
     <AppHeading id="empty-state-title" :level="2" size="2xl">{{ title }}</AppHeading>
     <p class="description">{{ description }}</p>
-    <div class="commands">
-      <CodeSnippet v-for="command in commands" :key="command" :code="command" />
+    <div v-if="$slots.commands" class="commands">
+      <slot name="commands" />
     </div>
     <div v-if="$slots.default" class="links">
       <slot />
@@ -86,11 +84,6 @@ defineProps<{
   margin-top: var(--space-3);
   width: min(100%, 52rem);
   text-align: left;
-}
-/* A long command wraps to several lines, which a pill-shaped snippet
-   squeezes at its rounded ends. */
-.commands :deep(.code-snippet) {
-  border-radius: var(--radius-md);
 }
 .links {
   display: flex;

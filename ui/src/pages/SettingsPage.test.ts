@@ -25,6 +25,12 @@ async function settings(routes: Parameters<typeof mockFetch>[0]) {
 }
 
 const names = (app: VueWrapper) => app.findAll('.token-list .name').map((n) => n.text())
+const publishLines = (app: VueWrapper) => app.findAll('.publish-commands code .text').map((c) => c.text())
+const linesFor = (token: string) => [
+  'export SLIDEV_SPOT_URL=http://localhost:3000',
+  `export SLIDEV_SPOT_TOKEN=${token}`,
+  'npx http://localhost:3000/cli/slidev-spot.tgz publish .',
+]
 
 function row(app: VueWrapper, name: string) {
   const r = app.findAll('li.row').find((li) => li.get('.name').text() === name)
@@ -56,6 +62,23 @@ describe('SettingsPage', () => {
     expect(row(app, 'laptop').get('button.ask').text()).toBe('Revoke')
     expect(row(app, 'laptop').get('button.ask').attributes('aria-label')).toBe('Revoke the token laptop')
     expect(app.find('.callout').exists()).toBe(false)
+  })
+
+  it('shows how to publish from the terminal with this origin, and never npx slidev-spot', async () => {
+    ;({ app } = await settings({ 'GET /api/tokens': () => json(200, { tokens: [laptop] }) }))
+    expect(window.location.origin).toBe('http://localhost:3000')
+    expect(app.get('#settings-publish-title').text()).toBe('Publish from your terminal')
+    expect(app.get('.publish .lead').text()).toContain("Run these lines in your Slidev deck's folder")
+    expect(publishLines(app)).toEqual(linesFor('<token>'))
+    expect(app.html()).not.toContain('npx slidev-spot')
+  })
+
+  it('shows the publish section in Japanese', async () => {
+    document.documentElement.lang = 'ja'
+    ;({ app } = await settings({ 'GET /api/tokens': () => json(200, { tokens: [] }) }))
+    expect(app.get('#settings-publish-title').text()).toBe('ターミナルから置く')
+    expect(app.get('.publish .lead').text()).toContain('2 行目にあなたのトークンを入れて実行します')
+    expect(publishLines(app)).toEqual(linesFor('<token>'))
   })
 
   it('says so when there are no tokens', async () => {
@@ -91,13 +114,16 @@ describe('SettingsPage', () => {
     expect(callout.get('button.copy').attributes('aria-label')).toBe('Copy the token')
     expect(document.activeElement?.id).toBe('new-token-title')
     expect((app.get('#new-token-name').element as HTMLInputElement).value).toBe('')
-    // The list row has the name, not the token.
+    // The list row has the name, not the token; the publish lines carry it
+    // while the callout shows it.
     expect(app.get('.token-list').text()).not.toContain(raw)
+    expect(publishLines(app)).toEqual(linesFor(raw))
 
     await callout.get('button.dismiss').trigger('click')
     await flushPromises()
     expect(app.find('.callout').exists()).toBe(false)
     expect(app.html()).not.toContain(raw)
+    expect(publishLines(app)).toEqual(linesFor('<token>'))
     expect(document.activeElement?.id).toBe('new-token-name')
   })
 
@@ -165,6 +191,7 @@ describe('SettingsPage', () => {
     await flushPromises()
     expect(app.find('.callout').exists()).toBe(false)
     expect(app.find('.token-list .empty').exists()).toBe(true)
+    expect(publishLines(app)).toEqual(linesFor('<token>'))
   })
 
   it('reloads the list when the token is already gone', async () => {
