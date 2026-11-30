@@ -134,3 +134,18 @@ func TestLoad(t *testing.T) {
 		})
 	}
 }
+
+// DataDir works where Load fails: the token command reads only DATA_DIR.
+func TestDataDir(t *testing.T) {
+	broken := map[string]string{"PORT": "nope", "OIDC_ISSUER": "http://idp"}
+	if _, err := Load(env(broken)); err == nil {
+		t.Fatal("Load accepted a bad PORT and a partial OIDC")
+	}
+	if got := DataDir(env(broken)); got != "./data" {
+		t.Errorf("DataDir without DATA_DIR = %q, want ./data", got)
+	}
+	broken["DATA_DIR"] = "/var/lib/slidev-spot"
+	if got := DataDir(env(broken)); got != "/var/lib/slidev-spot" {
+		t.Errorf("DataDir = %q, want /var/lib/slidev-spot", got)
+	}
+}

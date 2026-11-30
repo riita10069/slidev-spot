@@ -1,18 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/appserver"
+	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decksorigin"
+	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 )
 
@@ -108,5 +114,165 @@ func TestServeStopsAllWhenOneFails(t *testing.T) {
 	}
 	if _, err := http.Get("http://" + good.Addr().String() + "/"); err == nil {
 		t.Error("the healthy origin still accepts requests")
+	}
+}
+
+// tokenFixture is a data directory with a local admin "admin", an SSO
+// account also named "admin" and an SSO account "aiko@example.com", held
+// open the way a running server holds it.
+type tokenFixture struct {
+	dir                  string
+	users                *auth.Service
+	admin, ssoAdmin, sso identity.User
+}
+
+func newTokenFixture(t *testing.T) tokenFixture {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	store, err := sqlite.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	users, err := auth.New(store, identity.MinCost, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"ADMIN_USERNAME": "admin", "ADMIN_PASSWORD": "token-test-admin-pw"}
+	admin, _, err := users.Bootstrap(ctx, func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	sso := func(sub, name string) identity.User {
+		in, err := users.SignInExternal(ctx, auth.ExternalIdentity{Issuer: "http://idp.test", Subject: sub, Username: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in.User
+	}
+	return tokenFixture{dir: dir, users: users, admin: admin, ssoAdmin: sso("u-admin", "admin"), sso: sso("u-aiko", "aiko@example.com")}
+}
+
+// run runs the token command with DATA_DIR set to the fixture's directory
+// plus extra variables.
+func (f tokenFixture) run(t *testing.T, extra map[string]string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	env := map[string]string{"DATA_DIR": f.dir}
+	for k, v := range extra {
+		env[k] = v
+	}
+	var out, errOut bytes.Buffer
+	code = runToken(context.Background(), args, func(k string) string { return env[k] }, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// tokenFor checks a successful run and returns the user its token signs in as.
+func (f tokenFixture) tokenFor(t *testing.T, code int, stdout, stderr string) identity.User {
+	t.Helper()
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	raw, ok := strings.CutSuffix(stdout, "\n")
+	if !ok || strings.Contains(raw, "\n") || !strings.HasPrefix(raw, identity.APITokenPrefix) {
+		t.Fatalf("stdout %q, want one line with the token", stdout)
+	}
+	u, err := f.users.AuthenticateToken(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("the token does not sign in: %v", err)
+	}
+	return u
+}
+
+// oneLine checks that a failed run wrote nothing on stdout and exactly one
+// line, mentioning want, on stderr.
+func oneLine(t *testing.T, code, wantCode int, stdout, stderr, want string) {
+	t.Helper()
+	if code != wantCode {
+		t.Errorf("exit %d, want %d (stderr %q)", code, wantCode, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout %q, want nothing", stdout)
+	}
+	if strings.Count(stderr, "\n") != 1 || !strings.HasSuffix(stderr, "\n") || !strings.HasPrefix(stderr, "slidev-spot token") {
+		t.Errorf("stderr %q, want one slidev-spot token line", stderr)
+	}
+	if !strings.Contains(stderr, want) {
+		t.Errorf("stderr %q does not mention %q", stderr, want)
+	}
+}
+
+func TestTokenCreate(t *testing.T) {
+	f := newTokenFixture(t)
+	// The other variables don't matter, even ones the server refuses.
+	broken := map[string]string{"PORT": "nope", "OIDC_ISSUER": "http://idp.test"}
+	code, out, errOut := f.run(t, broken, "create", "--user", "aiko@example.com", "--name", "formica-playbook")
+	if u := f.tokenFor(t, code, out, errOut); u.ID != f.sso.ID {
+		t.Errorf("token signs in as %q (%d), want the SSO account %d", u.Username, u.ID, f.sso.ID)
+	}
+	tokens, err := f.users.ListTokens(context.Background(), f.sso)
+	if err != nil || len(tokens) != 1 || tokens[0].Name != "formica-playbook" {
+		t.Errorf("tokens = %+v, %v; want one named formica-playbook", tokens, err)
+	}
+	// -h is not an error.
+	if code, out, errOut := f.run(t, nil, "create", "-h"); code != 0 || !strings.HasPrefix(out, "usage:") || errOut != "" {
+		t.Errorf("-h = %d %q %q", code, out, errOut)
+	}
+}
+
+func TestTokenCreateAmbiguous(t *testing.T) {
+	f := newTokenFixture(t)
+	code, out, errOut := f.run(t, nil, "create", "--user", "admin", "--name", "cli")
+	oneLine(t, code, 1, out, errOut, "--local or --sso")
+	code, out, errOut = f.run(t, nil, "create", "--user", "admin", "--name", "cli", "--local")
+	if u := f.tokenFor(t, code, out, errOut); u.ID != f.admin.ID {
+		t.Errorf("--local token signs in as %d, want the local admin %d", u.ID, f.admin.ID)
+	}
+	code, out, errOut = f.run(t, nil, "create", "--sso", "--user", "admin", "--name", "cli")
+	if u := f.tokenFor(t, code, out, errOut); u.ID != f.ssoAdmin.ID {
+		t.Errorf("--sso token signs in as %d, want the SSO admin %d", u.ID, f.ssoAdmin.ID)
+	}
+}
+
+func TestTokenCreateFailures(t *testing.T) {
+	f := newTokenFixture(t)
+	missing := filepath.Join(t.TempDir(), "nowhere")
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+		args []string
+		code int
+		want string
+	}{
+		{"unknown user", nil, []string{"create", "--user", "nobody", "--name", "cli"}, 1, "first sign-in"},
+		{"local only", nil, []string{"create", "--user", "aiko@example.com", "--name", "cli", "--local"}, 1, `no local account is named "aiko@example.com"`},
+		{"invalid name", nil, []string{"create", "--user", "admin", "--local", "--name", "  "}, 1, "--name must be"},
+		{"long name", nil, []string{"create", "--user", "admin", "--local", "--name", strings.Repeat("x", 65)}, 1, "--name must be"},
+		{"no database", map[string]string{"DATA_DIR": missing}, []string{"create", "--user", "admin", "--name", "cli"}, 1, "no database at"},
+		{"no --user", nil, []string{"create", "--name", "cli"}, 2, "--user is required"},
+		{"no --name", nil, []string{"create", "--user", "admin"}, 2, "--name is required"},
+		{"no flags", nil, []string{"create"}, 2, "--user is required"},
+		{"both sources", nil, []string{"create", "--user", "admin", "--name", "cli", "--local", "--sso"}, 2, "together"},
+		{"extra argument", nil, []string{"create", "--user", "admin", "--name", "cli", "more"}, 2, `unexpected argument "more"`},
+		{"unknown flag", nil, []string{"create", "--user", "admin", "--name", "cli", "--admin"}, 2, "not defined: -admin"},
+		{"flag without value", nil, []string{"create", "--user"}, 2, "needs an argument"},
+		{"unknown subcommand", nil, []string{"list"}, 2, `unknown subcommand "list"`},
+		{"no subcommand", nil, nil, 2, "missing subcommand"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, out, errOut := f.run(t, c.env, c.args...)
+			oneLine(t, code, c.code, out, errOut, c.want)
+			if c.code == 2 && !strings.Contains(errOut, "usage:") {
+				t.Errorf("usage error %q does not show the usage", errOut)
+			}
+		})
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("the missing DATA_DIR was created: %v", err)
+	}
+	for _, u := range []identity.User{f.admin, f.ssoAdmin, f.sso} {
+		if tokens, err := f.users.ListTokens(context.Background(), u); err != nil || len(tokens) != 0 {
+			t.Errorf("%s has tokens %+v, %v after failures only", u.Username, tokens, err)
+		}
 	}
 }

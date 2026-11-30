@@ -172,6 +172,22 @@ A failed SSO sign-in logs one more line, `sso sign-in failed` with its `stage` a
 and an unexpected failure (category `internal`, such as a database error) logs the error on a line of its own before it;
 the authorization code, the ID token and the client secret are never logged.
 
+### Tokens from the command line
+
+The binary also makes a personal API token without a browser, for a script or an AI agent. It writes to the database in `DATA_DIR`
+(default `./data`) directly, while the server keeps running, and reads no other variable. In the container:
+
+```sh
+docker exec <container> /slidev-spot token create --user admin --name my-agent
+```
+
+From a source checkout, after `make build`: `DATA_DIR=./data bin/slidev-spot token create --user admin --name my-agent`.
+
+Standard output is the token and a newline, nothing else, so `T=$(...)` captures it; the token is shown only there and never logged.
+`--name` labels it in `GET /api/tokens`, where the user can revoke it. A local account and an SSO account can have the same name: then add
+`--local` or `--sso`. An SSO account exists only after its first sign-in. Every failure is one line on standard error, with exit code `2` for
+a wrong command line and `1` otherwise (no such account, an invalid `--name`, no database in `DATA_DIR`).
+
 ## Development
 
 Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and vitest accept (22.22.2+ also works). The image builds the UI with Node 26 LTS.

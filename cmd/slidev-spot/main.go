@@ -34,6 +34,10 @@ const shutdownTimeout = 8 * time.Second
 
 func main() {
 	start := time.Now()
+	// `slidev-spot token ...` works on the data and exits; it never serves.
+	if len(os.Args) > 1 && os.Args[1] == "token" {
+		os.Exit(runToken(context.Background(), os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(start, log); err != nil {
 		log.Error("slidev-spot stopped", "err", err)

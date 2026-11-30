@@ -300,6 +300,105 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	// The operator's command writes to the data the running server uses.
+	t.Run("token command", func(t *testing.T) {
+		token := func(args ...string) (code int, stdout, stderr string) {
+			t.Helper()
+			cmd := exec.Command(bin, append([]string{"token", "create"}, args...)...)
+			// A PORT the server would refuse: the command reads only DATA_DIR.
+			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir, "PORT=not-a-port")
+			var out, errOut bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &errOut
+			err := cmd.Run()
+			var exit *exec.ExitError
+			if err != nil && !errors.As(err, &exit) {
+				t.Fatal(err)
+			}
+			return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
+		}
+		code, out, errOut := token("--user", "admin", "--name", "formica-playbook")
+		raw, ok := strings.CutSuffix(out, "\n")
+		if code != 0 || errOut != "" || !ok || strings.Contains(raw, "\n") || !strings.HasPrefix(raw, "ssp_") {
+			t.Fatalf("token create = exit %d, stdout %q, stderr %q; want one line with the token", code, out, errOut)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + raw}
+		if res, body := get(t, client, app+"/api/me", bearer); res.StatusCode != http.StatusOK || !strings.Contains(body, `"username":"admin"`) {
+			t.Fatalf("GET /api/me with the command's token = %d %s", res.StatusCode, body)
+		}
+
+		// The admin sees the token in their list and revokes it there.
+		call := func(method, path, body, session string) (*http.Response, string) {
+			t.Helper()
+			req, err := http.NewRequest(method, app+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Origin", app)
+			if body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if session != "" {
+				req.AddCookie(&http.Cookie{Name: "slidev_spot_session", Value: session})
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+		res, body := call("POST", "/api/session", `{"username":"admin","password":"`+adminPassword+`"}`, "")
+		var session string
+		for _, c := range res.Cookies() {
+			if c.Name == "slidev_spot_session" {
+				session = c.Value
+			}
+		}
+		if res.StatusCode != http.StatusNoContent || session == "" {
+			t.Fatalf("sign in = %d %s", res.StatusCode, body)
+		}
+		res, body = call("GET", "/api/tokens", "", session)
+		var list struct {
+			Tokens []struct {
+				ID   int64  `json:"id"`
+				Name string `json:"name"`
+			} `json:"tokens"`
+		}
+		if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
+			t.Fatalf("GET /api/tokens = %d %s", res.StatusCode, body)
+		}
+		var id int64
+		for _, tok := range list.Tokens {
+			if tok.Name == "formica-playbook" {
+				id = tok.ID
+			}
+		}
+		if id == 0 || strings.Contains(body, raw) {
+			t.Fatalf("GET /api/tokens = %s, want formica-playbook listed without the raw token", body)
+		}
+		if res, body := call("DELETE", "/api/tokens/"+strconv.FormatInt(id, 10), "", session); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("DELETE /api/tokens/%d = %d %s", id, res.StatusCode, body)
+		}
+		if res, body := get(t, client, app+"/api/me", bearer); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "invalid_token") {
+			t.Errorf("GET /api/me with the revoked token = %d %s, want 401 invalid_token", res.StatusCode, body)
+		}
+
+		// SC-002: a mistake is one line on stderr and a non-zero exit.
+		for _, args := range [][]string{
+			{"--user", "nobody", "--name", "formica-playbook"},
+			{"--user", "admin"},
+		} {
+			code, out, errOut := token(args...)
+			if code == 0 || out != "" || strings.Count(errOut, "\n") != 1 || !strings.HasSuffix(errOut, "\n") {
+				t.Errorf("token create %q = exit %d, stdout %q, stderr %q; want a failure with one stderr line", args, code, out, errOut)
+			}
+		}
+		if out := logs.String(); strings.Contains(out, raw) {
+			t.Errorf("the server log shows the command's token:\n%s", out)
+		}
+	})
+
 	t.Run("SIGTERM", func(t *testing.T) {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)

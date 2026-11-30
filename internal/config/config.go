@@ -45,7 +45,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Port:      port,
 		DecksPort: decksPort,
-		DataDir:   orDefault(getenv("DATA_DIR"), "./data"),
+		DataDir:   DataDir(getenv),
 		PublicURL: orDefault(getenv("PUBLIC_URL"), fmt.Sprintf("http://localhost:%d", port)),
 		DecksURL:  orDefault(getenv("DECKS_URL"), fmt.Sprintf("http://localhost:%d", decksPort)),
 	}
@@ -66,6 +66,12 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// DataDir returns DATA_DIR, or ./data when it is empty. It reads nothing
+// else, so the token command works whatever the other variables hold.
+func DataDir(getenv func(string) string) string {
+	return orDefault(getenv("DATA_DIR"), "./data")
 }
 
 // loadOIDC reads the three OIDC variables. Its errors never contain the
