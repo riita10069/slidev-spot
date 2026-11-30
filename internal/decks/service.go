@@ -56,38 +56,70 @@ func New(repo Repository, storage *Storage, now func() time.Time, log *slog.Logg
 	return &Service{repo: repo, storage: storage, now: now, log: log}
 }
 
-// Publish stores slides.md and the gzip tar of the built SPA (see Extract)
-// as the actor's deck of the name. A first publish creates the deck
-// (created is true); a later one keeps its ID and replaces its files, which
-// are removed once the deck points at the new ones. slides.md is kept byte
-// for byte. A nil slides gives ErrMissingSlides and a nil dist
-// ErrMissingIndex. Nothing is kept on an error.
-func (s *Service) Publish(ctx context.Context, actor identity.User, name string, slides, dist io.Reader) (Deck, bool, error) {
+// Upload is one publish being received: slides.md and the dist are written
+// into a staging directory as they arrive, in either order, and Commit
+// makes them the deck's files. Close removes whatever Commit did not take.
+type Upload struct {
+	s      *Service
+	stage  string
+	md     []byte // slides.md, once written
+	slides bool
+	dist   bool
+}
+
+// NewUpload starts an upload in a fresh staging directory.
+func (s *Service) NewUpload() (*Upload, error) {
+	stage, err := s.storage.newStage()
+	if err != nil {
+		return nil, err
+	}
+	return &Upload{s: s, stage: stage}, nil
+}
+
+// Slides writes slides.md from r, up to its size limit (ErrTooLarge).
+func (u *Upload) Slides(r io.Reader) error {
+	if u.slides {
+		return errors.New("decks: slides.md given twice")
+	}
+	md, err := writeSlides(filepath.Join(u.stage, "slides.md"), r)
+	if err != nil {
+		return err
+	}
+	u.md, u.slides = md, true
+	return nil
+}
+
+// Dist unpacks the gzip tar of the built SPA from r (see Extract).
+func (u *Upload) Dist(r io.Reader) error {
+	if u.dist {
+		return errors.New("decks: dist given twice")
+	}
+	if err := Extract(r, filepath.Join(u.stage, "dist")); err != nil {
+		return err
+	}
+	u.dist = true
+	return nil
+}
+
+// Commit publishes the upload as the actor's deck of the name. A first
+// publish creates the deck (created is true); a later one keeps its ID and
+// replaces its files, which are removed once the deck points at the new
+// ones. slides.md is kept byte for byte. Without slides.md it gives
+// ErrMissingSlides and without a dist ErrMissingIndex; nothing is kept on
+// an error once Close runs. Call it at most once.
+func (u *Upload) Commit(ctx context.Context, actor identity.User, name string) (Deck, bool, error) {
 	name, err := NormalizeDeckName(name)
 	if err != nil {
 		return Deck{}, false, err
 	}
-	if slides == nil {
+	if !u.slides {
 		return Deck{}, false, ErrMissingSlides
 	}
-	if dist == nil {
+	if !u.dist {
 		return Deck{}, false, ErrMissingIndex
 	}
 
-	stage, err := s.storage.newStage()
-	if err != nil {
-		return Deck{}, false, err
-	}
-	// After install the stage is gone and this does nothing.
-	defer os.RemoveAll(stage)
-	md, err := writeSlides(filepath.Join(stage, "slides.md"), slides)
-	if err != nil {
-		return Deck{}, false, err
-	}
-	if err := Extract(dist, filepath.Join(stage, "dist")); err != nil {
-		return Deck{}, false, err
-	}
-
+	s := u.s
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
 	now := s.now()
@@ -95,7 +127,7 @@ func (s *Service) Publish(ctx context.Context, actor identity.User, name string,
 		ID:        newID(),
 		OwnerID:   actor.ID,
 		Name:      name,
-		Title:     Title(md, name),
+		Title:     Title(u.md, name),
 		ContentID: newID(),
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -107,7 +139,7 @@ func (s *Service) Publish(ctx context.Context, actor identity.User, name string,
 	case !errors.Is(err, ErrNotFound):
 		return Deck{}, false, err
 	}
-	if err := s.storage.install(stage, d.ID, d.ContentID); err != nil {
+	if err := s.storage.install(u.stage, d.ID, d.ContentID); err != nil {
 		return Deck{}, false, err
 	}
 	stored, prev, err := s.repo.UpsertDeck(ctx, d)
@@ -121,6 +153,12 @@ func (s *Service) Publish(ctx context.Context, actor identity.User, name string,
 		}
 	}
 	return stored, prev == "", nil
+}
+
+// Close removes the staging directory; after a Commit it is already gone
+// and this does nothing.
+func (u *Upload) Close() error {
+	return os.RemoveAll(u.stage)
 }
 
 // writeSlides copies slides into the new file at path, up to

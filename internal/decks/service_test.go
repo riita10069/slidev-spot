@@ -51,6 +51,26 @@ func (f *fixture) user(t *testing.T, name string) identity.User {
 	return u
 }
 
+// publish runs one whole upload, skipping a nil slides or dist.
+func publish(ctx context.Context, svc *decks.Service, actor identity.User, name string, slides, dist io.Reader) (decks.Deck, bool, error) {
+	u, err := svc.NewUpload()
+	if err != nil {
+		return decks.Deck{}, false, err
+	}
+	defer u.Close()
+	if slides != nil {
+		if err := u.Slides(slides); err != nil {
+			return decks.Deck{}, false, err
+		}
+	}
+	if dist != nil {
+		if err := u.Dist(dist); err != nil {
+			return decks.Deck{}, false, err
+		}
+	}
+	return u.Commit(ctx, actor, name)
+}
+
 func dist(t *testing.T, files ...decks.Entry) io.Reader {
 	return bytes.NewReader(decks.TGZ(t, files...))
 }
@@ -60,7 +80,7 @@ func (f *fixture) publish(t *testing.T, u identity.User, name, slides string, fi
 	if len(files) == 0 {
 		files = []decks.Entry{{Name: "index.html", Body: "<p>" + name}}
 	}
-	d, created, err := f.svc.Publish(f.ctx, u, name, strings.NewReader(slides), dist(t, files...))
+	d, created, err := publish(f.ctx, f.svc, u, name, strings.NewReader(slides), dist(t, files...))
 	if err != nil {
 		t.Fatalf("Publish(%q) error = %v", name, err)
 	}
@@ -183,7 +203,7 @@ func TestPublishRefuses(t *testing.T) {
 		{"unsafe dist", "a", strings.NewReader("# x"), dist(t, decks.Entry{Name: "index.html"}, decks.Entry{Name: "../x"}), decks.ErrInvalidArchive},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, _, err := f.svc.Publish(f.ctx, alice, tt.deckName, tt.slides, tt.dist); !errors.Is(err, tt.want) {
+			if _, _, err := publish(f.ctx, f.svc, alice, tt.deckName, tt.slides, tt.dist); !errors.Is(err, tt.want) {
 				t.Fatalf("Publish() error = %v, want %v", err, tt.want)
 			}
 		})
@@ -200,7 +220,7 @@ func TestPublishRefuses(t *testing.T) {
 	}
 
 	// slides.md exactly at the limit is fine.
-	if _, _, err := f.svc.Publish(f.ctx, alice, "a", strings.NewReader(strings.Repeat("x", 100)), good()); err != nil {
+	if _, _, err := publish(f.ctx, f.svc, alice, "a", strings.NewReader(strings.Repeat("x", 100)), good()); err != nil {
 		t.Errorf("Publish() at the limit error = %v", err)
 	}
 }
@@ -208,7 +228,7 @@ func TestPublishRefuses(t *testing.T) {
 func TestPublishDeletedUser(t *testing.T) {
 	f := setup(t)
 	gone := identity.User{ID: 999, Username: "gone"}
-	if _, _, err := f.svc.Publish(f.ctx, gone, "a", strings.NewReader("# x"), dist(t, decks.Entry{Name: "index.html"})); !errors.Is(err, decks.ErrNotFound) {
+	if _, _, err := publish(f.ctx, f.svc, gone, "a", strings.NewReader("# x"), dist(t, decks.Entry{Name: "index.html"})); !errors.Is(err, decks.ErrNotFound) {
 		t.Fatalf("Publish() error = %v, want ErrNotFound", err)
 	}
 	for _, p := range f.tree(t) {
@@ -304,5 +324,57 @@ func TestSweepWithoutDecksDir(t *testing.T) {
 	f := setup(t)
 	if n, err := f.svc.Sweep(f.ctx); err != nil || n != 0 {
 		t.Errorf("Sweep() = %d, %v", n, err)
+	}
+}
+
+// An upload takes the dist before slides.md, and Close removes what an
+// upload that is never committed wrote.
+func TestUpload(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	stages := func() int {
+		s, _ := os.ReadDir(filepath.Join(f.dir, "decks", ".staging"))
+		return len(s)
+	}
+
+	u, err := f.svc.NewUpload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Dist(dist(t, decks.Entry{Name: "index.html", Body: "<p>"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Dist(dist(t, decks.Entry{Name: "index.html"})); err == nil {
+		t.Error("a second Dist() succeeded")
+	}
+	if err := u.Slides(strings.NewReader("# Dist first")); err != nil {
+		t.Fatal(err)
+	}
+	d, created, err := u.Commit(f.ctx, alice, "a")
+	if err != nil || !created || d.Title != "Dist first" {
+		t.Fatalf("Commit() = %+v, %v, %v", d, created, err)
+	}
+	if err := u.Close(); err != nil || stages() != 0 {
+		t.Errorf("Close() after Commit = %v, %d stages", err, stages())
+	}
+
+	u, err = f.svc.NewUpload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Slides(strings.NewReader("# Abandoned")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := u.Commit(f.ctx, alice, "b"); !errors.Is(err, decks.ErrMissingIndex) {
+		t.Errorf("Commit() without a dist = %v, want ErrMissingIndex", err)
+	}
+	if stages() != 1 {
+		t.Fatalf("%d stages while the upload is open, want 1", stages())
+	}
+	if err := u.Close(); err != nil || stages() != 0 {
+		t.Errorf("Close() = %v, %d stages", err, stages())
+	}
+	if list, _ := f.svc.List(f.ctx, alice); len(list) != 1 {
+		t.Errorf("decks = %v, want only a", list)
 	}
 }

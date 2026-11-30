@@ -13,6 +13,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/config"
+	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
 )
 
@@ -33,17 +34,27 @@ const maxBody = 64 << 10
 // for the sign-in, the session check before routing, so a signed-out client
 // gets the same 401 for every path and cannot learn which ones exist.
 type api struct {
-	users  *auth.Service
-	origin string // PUBLIC_URL as scheme://host:port; "" refuses every write
-	secure bool   // PUBLIC_URL is https, so the cookie is Secure
-	cookie string // SessionCookie, or secureSessionCookie when secure
-	log    *slog.Logger
-	mux    *http.ServeMux
+	users     *auth.Service
+	decks     *decks.Service
+	origin    string // PUBLIC_URL as scheme://host:port; "" refuses every write
+	publicURL string // PUBLIC_URL without a trailing slash, for deck URLs
+	secure    bool   // PUBLIC_URL is https, so the cookie is Secure
+	cookie    string // SessionCookie, or secureSessionCookie when secure
+	log       *slog.Logger
+	mux       *http.ServeMux
 }
 
-func newAPI(users *auth.Service, publicURL string, log *slog.Logger) *api {
+func newAPI(users *auth.Service, deckService *decks.Service, publicURL string, log *slog.Logger) *api {
 	origin, _ := config.Origin("PUBLIC_URL", publicURL) // config.Load validated it
-	a := &api{users: users, origin: origin, secure: strings.HasPrefix(origin, "https://"), cookie: SessionCookie, log: log}
+	a := &api{
+		users:     users,
+		decks:     deckService,
+		origin:    origin,
+		publicURL: strings.TrimRight(publicURL, "/"),
+		secure:    strings.HasPrefix(origin, "https://"),
+		cookie:    SessionCookie,
+		log:       log,
+	}
 	if a.secure {
 		a.cookie = secureSessionCookie
 	}
@@ -54,6 +65,9 @@ func newAPI(users *auth.Service, publicURL string, log *slog.Logger) *api {
 	m.HandleFunc("GET /api/tokens", a.listTokens)
 	m.HandleFunc("POST /api/tokens", a.createToken)
 	m.HandleFunc("DELETE /api/tokens/{id}", a.revokeToken)
+	m.HandleFunc("GET /api/decks", a.listDecks)
+	m.HandleFunc("POST /api/decks", a.publishDeck)
+	m.HandleFunc("GET /api/decks/{id}", a.getDeck)
 	m.HandleFunc("GET /api/admin/users", a.listUsers)
 	m.HandleFunc("POST /api/admin/users", a.createUser)
 	m.HandleFunc("DELETE /api/admin/users/{id}", a.deleteUser)
@@ -121,6 +135,9 @@ func safeMethod(m string) bool {
 // Sec-Fetch-Site does not come from a page in a browser (curl, scripts, the
 // CLI; every current browser sends Origin on these methods), the same rule
 // as http.CrossOriginProtection in isolate, so only its body is checked.
+// The one exception is a multipart publish (POST /api/decks), which a
+// plain HTML form can send: with the cookie it passes only when its Origin
+// or Referer is PUBLIC_URL's origin.
 func (a *api) writeAllowed(r *http.Request) bool {
 	if a.origin == "" {
 		return false
@@ -129,13 +146,14 @@ func (a *api) writeAllowed(r *http.Request) bool {
 	if src == "" {
 		src = r.Header.Get("Referer")
 	}
-	if src != "" || r.Header.Get("Sec-Fetch-Site") != "" {
+	publish := multipartPublish(r)
+	if src != "" || r.Header.Get("Sec-Fetch-Site") != "" || publish {
 		got, err := config.Origin("Origin", src)
 		if err != nil || got != a.origin {
 			return false
 		}
 	}
-	if r.ContentLength != 0 {
+	if r.ContentLength != 0 && !publish {
 		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mt != "application/json" {
 			return false
@@ -466,6 +484,8 @@ func domainStatus(e *identity.Error) int {
 	switch e {
 	case identity.ErrNotFound:
 		return http.StatusNotFound
+	case decks.ErrTooLarge:
+		return http.StatusRequestEntityTooLarge
 	case identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrLastAdmin, identity.ErrIdPGroup:
 		return http.StatusConflict
 	}
@@ -492,6 +512,11 @@ var errorMessages = map[string]string{
 	"idp_group":           "Groups from single sign-on are managed by the identity provider.",
 	"invalid_token":       "The API token is not valid.",
 	"invalid_token_name":  "Use 1 to 64 characters without control characters for the token name.",
+	"invalid_name":        "Use 1 to 64 characters without control characters for the deck name.",
+	"missing_slides":      "Send slides.md in the slides field.",
+	"missing_index":       "The dist archive needs index.html at its root.",
+	"invalid_archive":     "The dist must be a gzip-compressed tar of plain files and directories with safe paths.",
+	"too_large":           "The upload is too large.",
 }
 
 // genericErrorMessage is sent with a code that has no sentence of its own.

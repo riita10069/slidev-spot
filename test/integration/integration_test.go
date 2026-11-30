@@ -6,11 +6,16 @@
 package integration
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -399,6 +404,90 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	// SC-004: a deck published with a token from the operator's command
+	// is kept under DATA_DIR byte for byte.
+	t.Run("publish a deck", func(t *testing.T) {
+		cmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "publish")
+		cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("token create: %v", err)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(out))}
+
+		blob := make([]byte, 300_000)
+		rand.Read(blob)
+		files := map[string][]byte{
+			"index.html":       []byte("<!doctype html><title>Deck</title>"),
+			"assets/index.js":  []byte("console.log('deck')"),
+			"assets/photo.bin": blob,
+			"日本語/ページ.html":     []byte("<p>こんにちは"),
+		}
+		slides := []byte("---\ntitle: 統合テスト\n---\n\n# One\n\n---\n\n# Two\n")
+		publish := func() (int, string) {
+			t.Helper()
+			body, ct := deckForm(t, "integration", slides, files)
+			req, err := http.NewRequest("POST", app+"/api/decks", bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", ct)
+			req.Header.Set("Authorization", bearer["Authorization"])
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(b)
+		}
+		status, body := publish()
+		var d struct{ ID, Name, Title, URL string }
+		if status != http.StatusCreated || json.Unmarshal([]byte(body), &d) != nil ||
+			d.Name != "integration" || d.Title != "統合テスト" || d.URL != app+"/decks/"+d.ID {
+			t.Fatalf("POST /api/decks = %d %s", status, body)
+		}
+		if status, body := publish(); status != http.StatusOK || !strings.Contains(body, `"id":"`+d.ID+`"`) {
+			t.Fatalf("republish = %d %s, want 200 with id %s", status, body, d.ID)
+		}
+
+		res, body := get(t, client, app+"/api/decks", bearer)
+		var list struct{ Decks []struct{ ID, Title string } }
+		if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil ||
+			len(list.Decks) != 1 || list.Decks[0].ID != d.ID || list.Decks[0].Title != "統合テスト" {
+			t.Fatalf("GET /api/decks = %d %s", res.StatusCode, body)
+		}
+		if res, body := get(t, client, app+"/api/decks/"+d.ID, nil); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "unauthenticated") {
+			t.Errorf("signed-out GET /api/decks/%s = %d %s", d.ID, res.StatusCode, body)
+		}
+
+		// One content directory: the republish removed the first.
+		contents, err := filepath.Glob(filepath.Join(dataDir, "decks", d.ID, "*"))
+		if err != nil || len(contents) != 1 {
+			t.Fatalf("content dirs of the deck = %v, %v; want one", contents, err)
+		}
+		dir := contents[0]
+		if got, err := os.ReadFile(filepath.Join(dir, "slides.md")); err != nil || !bytes.Equal(got, slides) {
+			t.Errorf("slides.md = %q, %v", got, err)
+		}
+		var stored []string
+		filepath.WalkDir(filepath.Join(dir, "dist"), func(p string, e fs.DirEntry, err error) error {
+			if err == nil && e.Type().IsRegular() {
+				rel, _ := filepath.Rel(filepath.Join(dir, "dist"), p)
+				stored = append(stored, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if len(stored) != len(files) {
+			t.Errorf("stored files = %q, want %d", stored, len(files))
+		}
+		for name, want := range files {
+			if got, err := os.ReadFile(filepath.Join(dir, "dist", filepath.FromSlash(name))); err != nil || !bytes.Equal(got, want) {
+				t.Errorf("dist/%s differs: %v", name, err)
+			}
+		}
+	})
+
 	t.Run("SIGTERM", func(t *testing.T) {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)
@@ -562,4 +651,32 @@ func isAPIError(body, code string) bool {
 		} `json:"error"`
 	}
 	return json.Unmarshal([]byte(body), &e) == nil && e.Error != nil && e.Error.Code == code && e.Error.Message != ""
+}
+
+// deckForm is the multipart body of a publish: the name, slides.md and a
+// gzip tar of the files.
+func deckForm(t *testing.T, name string, slides []byte, files map[string][]byte) ([]byte, string) {
+	t.Helper()
+	var dist bytes.Buffer
+	zw := gzip.NewWriter(&dist)
+	tw := tar.NewWriter(zw)
+	for p, b := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: p, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(b))}); err != nil {
+			t.Fatal(err)
+		}
+		tw.Write(b)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zw.Close()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("name", name)
+	w, _ := mw.CreateFormFile("slides", "slides.md")
+	w.Write(slides)
+	w, _ = mw.CreateFormFile("dist", "dist.tgz")
+	w.Write(dist.Bytes())
+	mw.Close()
+	return body.Bytes(), mw.FormDataContentType()
 }

@@ -117,6 +117,7 @@ func run(start time.Time, log *slog.Logger) error {
 			Ready:     &ready,
 			Ping:      store.Ping,
 			Users:     users,
+			Decks:     deckService,
 			PublicURL: cfg.PublicURL,
 			OIDC:      provider,
 			Log:       log,

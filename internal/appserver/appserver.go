@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/auth"
+	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 )
 
@@ -26,6 +27,7 @@ type Options struct {
 	Ready     *atomic.Bool                // /healthz answers 200 only while set
 	Ping      func(context.Context) error // and while this succeeds
 	Users     *auth.Service               // sign-in and administration for /api
+	Decks     *decks.Service              // publishing and finding decks for /api
 	PublicURL string                      // the app origin; writes to /api must come from it
 	OIDC      *oidc.Provider              // single sign-on; nil when it is off
 	Log       *slog.Logger                // nil discards
@@ -61,7 +63,7 @@ func New(o Options) http.Handler {
 		}
 		w.Write([]byte("ok"))
 	})
-	api := newAPI(o.Users, o.PublicURL, log)
+	api := newAPI(o.Users, o.Decks, o.PublicURL, log)
 	if o.OIDC != nil {
 		s := newSSO(o.OIDC, api, o.PublicURL, log)
 		mux.HandleFunc("GET "+ssoStartPath, s.start)

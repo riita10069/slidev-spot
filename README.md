@@ -133,6 +133,7 @@ The JSON API is on the app origin under `/api`. Every path except `POST /api/ses
 known or not, answers the same `401 {"error":{"code":"unauthenticated","message":"Sign in to continue."}}`. The one exception comes first: a state-changing request
 (`POST`, `PUT`, `DELETE`, ...) whose `Origin` or `Referer` is not on `PUBLIC_URL`'s origin, from a browser without either, or with a body that is not
 `Content-Type: application/json` gets `403 forbidden`, signed in or not (see [above](#why-decks-are-on-a-separate-origin)).
+A multipart publish (`POST /api/decks`) is the one body that is not JSON; with the cookie it needs an `Origin` or `Referer` on `PUBLIC_URL`'s origin, even from curl.
 A client that is not a browser (curl, a script) sends neither header and is not refused for its origin, but a request with a body must still be JSON
 (with curl, `-H 'Content-Type: application/json'` next to `-d`). The API sends no CORS headers.
 
@@ -154,6 +155,9 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","url","updatedAt"}`. |
+| `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","url","updatedAt"}]}`. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `GET /api/decks/{id}` | The deck, with the same fields. Another user's deck and a missing one are the same `404 not_found`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -188,6 +192,25 @@ Standard output is the token and a newline, nothing else, so `T=$(...)` captures
 `--name` labels it in `GET /api/tokens` and on the Settings screen, where the user can revoke it. A local account and an SSO account can have the same name: then add
 `--local` or `--sso`. An SSO account exists only after its first sign-in. Every failure is one line on standard error, with exit code `2` for
 a wrong command line and `1` otherwise (no such account, an invalid `--name`, no database in `DATA_DIR`).
+
+### Publishing decks
+
+A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
+in any order: `name` (1-64 characters, no control characters; one deck per name for each user), `slides` (the `slides.md` file, up to 10 MiB)
+and `dist` (a gzip-compressed tar of the build output with `index.html` at its root; plain files and directories only). With a token:
+
+```sh
+tar -czf dist.tgz -C dist .
+curl -H "Authorization: Bearer $T" -F name=my-talk -F slides=@slides.md -F dist=@dist.tgz http://localhost:3000/api/decks
+```
+
+The title is the `title:` in the headmatter of `slides.md`, else its first `#` heading, else the name. Publishing the same name again keeps the
+deck's `id` and replaces its files. The `dist` streams into `DATA_DIR/decks` as it arrives, and `slides.md` is read into memory (it is at most 10 MiB) for its title and written there too; both are kept byte for byte, and nothing goes to `/tmp`.
+With the session cookie instead of a token, the request must carry an `Origin` (or `Referer`) on `PUBLIC_URL`'s origin, else `403 forbidden`.
+
+Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
+`400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
+and `413 too_large` (a body over 200 MB, `slides.md` over 10 MiB, or a `dist` that unpacks to more than 200 MB or 50,000 entries).
 
 ## Development
 

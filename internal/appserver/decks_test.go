@@ -1,0 +1,336 @@
+package appserver
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/identity"
+)
+
+// tgz builds a gzip-compressed tar of the files, path -> body, in the
+// given order of names.
+func tgz(t *testing.T, files ...string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for i := 0; i+1 < len(files); i += 2 {
+		name, body := files[i], files[i+1]
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		tw.Write([]byte(body))
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zw.Close()
+	return buf.Bytes()
+}
+
+// part is one multipart field; a file when filename is set.
+type part struct {
+	name, filename string
+	body           []byte
+}
+
+func field(name, value string) part { return part{name: name, body: []byte(value)} }
+func file(name, filename string, body []byte) part {
+	return part{name: name, filename: filename, body: body}
+}
+
+// form encodes the parts as multipart/form-data.
+func form(t *testing.T, parts ...part) ([]byte, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, p := range parts {
+		var w io.Writer
+		var err error
+		if p.filename != "" {
+			w, err = mw.CreateFormFile(p.name, p.filename)
+		} else {
+			w, err = mw.CreateFormField(p.name)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write(p.body)
+	}
+	mw.Close()
+	return buf.Bytes(), mw.FormDataContentType()
+}
+
+// raw sends body as it is, with the headers and, when session is set, the
+// session cookie.
+func (f *apiFixture) raw(method, path string, body []byte, headers map[string]string, session string) reply {
+	f.t.Helper()
+	req := httptest.NewRequest(method, f.base+path, bytes.NewReader(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	if session != "" {
+		req.AddCookie(&http.Cookie{Name: f.cookie, Value: session})
+	}
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	return reply{rec.Code, rec.Result().Header, rec.Body.String()}
+}
+
+// publish posts the parts as the CLI does: with the API token and no
+// Origin, Referer or cookie.
+func (f *apiFixture) publish(token string, parts ...part) reply {
+	f.t.Helper()
+	body, ct := form(f.t, parts...)
+	return f.raw("POST", "/api/decks", body, map[string]string{"Authorization": "Bearer " + token, "Content-Type": ct}, "")
+}
+
+// deckForm is a complete publish of the name.
+func deckForm(t *testing.T, name, slides string) []part {
+	return []part{
+		field("name", name),
+		file("slides", "slides.md", []byte(slides)),
+		file("dist", "dist.tgz", tgz(t, "index.html", "<p>"+name, "assets/app.js", "console.log(1)")),
+	}
+}
+
+type deckReply struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+func decodeDeck(t *testing.T, r reply) deckReply {
+	t.Helper()
+	var d deckReply
+	if err := json.Unmarshal([]byte(r.body), &d); err != nil {
+		t.Fatalf("body %s: %v", r.body, err)
+	}
+	return d
+}
+
+// usersWithTokens makes alice and bob, and API tokens for them.
+func (f *apiFixture) usersWithTokens() (alice, bob string, aliceSession string) {
+	f.t.Helper()
+	admin := f.signIn(adminName, adminPassword)
+	f.createUser(admin, "alice", "alice-password", "user")
+	f.createUser(admin, "bob", "bob-password", "user")
+	aliceSession = f.signIn("alice", "alice-password")
+	return f.createToken(aliceSession, "cli").Token, f.createToken(f.signIn("bob", "bob-password"), "cli").Token, aliceSession
+}
+
+// noStage fails the test when an upload's staging directory is left.
+func (f *apiFixture) noStage() {
+	f.t.Helper()
+	if stages, _ := os.ReadDir(filepath.Join(f.dir, "decks", ".staging")); len(stages) != 0 {
+		f.t.Errorf("staging holds %v", stages)
+	}
+}
+
+func TestPublishWithToken(t *testing.T) {
+	f := newAPIFixture(t, appURL+"/", nil)
+	f.base = appURL
+	alice, _, _ := f.usersWithTokens()
+
+	r := f.publish(alice, deckForm(t, " sales-pitch ", "---\ntitle: Sales pitch\n---\n# One")...)
+	want(t, r, http.StatusCreated, "")
+	first := decodeDeck(t, r)
+	if len(first.ID) != 16 || first.Name != "sales-pitch" || first.Title != "Sales pitch" ||
+		first.URL != appURL+"/decks/"+first.ID || first.UpdatedAt == "" {
+		t.Fatalf("POST /api/decks = %s", r.body)
+	}
+
+	// Parts in another order; the same name replaces the files.
+	r = f.publish(alice,
+		file("dist", "dist.tgz", tgz(t, "index.html", "<p>v2")),
+		file("slides", "slides.md", []byte("# Sales pitch v2")),
+		field("other", "ignored"),
+		field("name", "sales-pitch"),
+	)
+	want(t, r, http.StatusOK, "")
+	second := decodeDeck(t, r)
+	if second.ID != first.ID || second.Title != "Sales pitch v2" {
+		t.Fatalf("republish = %s, want the same id %s", r.body, first.ID)
+	}
+	d, err := f.decks.Get(t.Context(), mustUser(t, f, "alice"), first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := decks.NewStorage(f.dir).ContentDir(d.ID, d.ContentID)
+	if b, _ := os.ReadFile(filepath.Join(dir, "dist", "index.html")); string(b) != "<p>v2" {
+		t.Errorf("index.html = %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dist", "assets")); !os.IsNotExist(err) {
+		t.Errorf("the old files are still there: %v", err)
+	}
+	f.noStage()
+
+	// Times are kept in milliseconds; a later one puts team-theme first.
+	time.Sleep(2 * time.Millisecond)
+	want(t, f.publish(alice, deckForm(t, "team-theme", "# Team")...), http.StatusCreated, "")
+	r = f.bearer("GET", "/api/decks", nil, alice)
+	want(t, r, http.StatusOK, "")
+	var list struct{ Decks []deckReply }
+	if err := json.Unmarshal([]byte(r.body), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Decks) != 2 || list.Decks[0].Name != "team-theme" || list.Decks[1].ID != first.ID || list.Decks[1].URL != first.URL {
+		t.Errorf("GET /api/decks = %s, want team-theme then sales-pitch", r.body)
+	}
+	r = f.bearer("GET", "/api/decks/"+first.ID, nil, alice)
+	want(t, r, http.StatusOK, "")
+	if got := decodeDeck(t, r); got != second {
+		t.Errorf("GET /api/decks/%s = %+v, want %+v", first.ID, got, second)
+	}
+}
+
+func TestPublishWithCookie(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	_, _, session := f.usersWithTokens()
+	body, ct := form(t, deckForm(t, "a", "# A")...)
+	for _, tt := range []struct {
+		name    string
+		headers map[string]string
+	}{
+		{"another site", map[string]string{"Origin": "https://evil.example"}},
+		{"the decks origin", map[string]string{"Origin": "http://127.0.0.1:3001"}},
+		{"Referer from the deck", map[string]string{"Referer": "http://127.0.0.1:3001/deck/"}},
+		{"opaque origin", map[string]string{"Origin": "null"}},
+		{"no Origin or Referer", map[string]string{}},
+		{"browser without Origin or Referer", map[string]string{"Sec-Fetch-Site": "same-origin"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.headers["Content-Type"] = ct
+			r := f.raw("POST", "/api/decks", body, tt.headers, session)
+			want(t, r, http.StatusForbidden, "")
+		})
+	}
+	if list, _ := f.decks.List(t.Context(), mustUser(t, f, "alice")); len(list) != 0 {
+		t.Fatalf("decks = %v, want none", list)
+	}
+	// Multipart elsewhere is still refused.
+	want(t, f.raw("POST", "/api/tokens", body, map[string]string{"Origin": appURL, "Content-Type": ct}, session), http.StatusForbidden, errBody("forbidden"))
+
+	want(t, f.raw("POST", "/api/decks", body, map[string]string{"Origin": appURL, "Content-Type": ct}, session), http.StatusCreated, "")
+	want(t, f.raw("POST", "/api/decks", body, map[string]string{"Referer": appURL + "/settings", "Content-Type": ct}, session), http.StatusOK, "")
+}
+
+func TestDecksAreTheOwners(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, bob, _ := f.usersWithTokens()
+	d := decodeDeck(t, f.publish(alice, deckForm(t, "secret", "# Secret plans")...))
+
+	missing := f.bearer("GET", "/api/decks/0123456789abcdef", nil, bob)
+	want(t, missing, http.StatusNotFound, errBody("not_found"))
+	want(t, f.bearer("GET", "/api/decks/"+d.ID, nil, bob), http.StatusNotFound, errBody("not_found"))
+	want(t, f.bearer("GET", "/api/decks", nil, bob), http.StatusOK, `{"decks":[]}`)
+	// Bob's deck of the same name is his own.
+	other := decodeDeck(t, f.publish(bob, deckForm(t, "secret", "# Bob")...))
+	if other.ID == d.ID {
+		t.Fatal("bob's publish replaced alice's deck")
+	}
+	if got := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)); got.Title != "Secret plans" {
+		t.Errorf("alice's deck = %+v", got)
+	}
+
+	body, ct := form(t, deckForm(t, "x", "# X")...)
+	for _, r := range []reply{
+		f.sendWith("GET", "/api/decks", nil, "", nil),
+		f.sendWith("GET", "/api/decks/"+d.ID, nil, "", nil),
+		f.raw("POST", "/api/decks", body, map[string]string{"Content-Type": ct, "Origin": appURL}, ""),
+	} {
+		want(t, r, http.StatusUnauthorized, errBody("unauthenticated"))
+	}
+	// Without a token a multipart publish must come from the app.
+	want(t, f.raw("POST", "/api/decks", body, map[string]string{"Content-Type": ct}, ""), http.StatusForbidden, errBody("forbidden"))
+	wantInvalidToken(t, f.publish("ssp_not-a-token", deckForm(t, "x", "# X")...))
+	wantInvalidToken(t, f.bearer("GET", "/api/decks", nil, "ssp_not-a-token"))
+}
+
+func TestPublishRefuses(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, _, _ := f.usersWithTokens()
+	slides := file("slides", "slides.md", []byte("# A"))
+	dist := file("dist", "dist.tgz", tgz(t, "index.html", "<p>"))
+	name := field("name", "a")
+	for _, tt := range []struct {
+		name   string
+		parts  []part
+		status int
+		code   string
+	}{
+		{"no name", []part{slides, dist}, 400, "invalid_request"},
+		{"two names", []part{name, slides, dist, field("name", "b")}, 400, "invalid_request"},
+		{"two dists", []part{name, dist, slides, dist}, 400, "invalid_request"},
+		{"bad name", []part{field("name", " \t"), slides, dist}, 400, "invalid_name"},
+		{"long name", []part{field("name", strings.Repeat("x", 2000)), slides, dist}, 400, "invalid_name"},
+		{"no slides", []part{name, dist}, 400, "missing_slides"},
+		{"no dist", []part{name, slides}, 400, "missing_index"},
+		{"no index.html", []part{name, slides, file("dist", "d.tgz", tgz(t, "other.html", "<p>"))}, 400, "missing_index"},
+		{"not gzip", []part{name, slides, file("dist", "d.tgz", []byte("PK\x03\x04 a zip"))}, 400, "invalid_archive"},
+		{"unsafe path", []part{name, slides, file("dist", "d.tgz", tgz(t, "index.html", "<p>", "../evil", "x"))}, 400, "invalid_archive"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			want(t, f.publish(alice, tt.parts...), tt.status, errBody(tt.code))
+			f.noStage()
+		})
+	}
+
+	auth := map[string]string{"Authorization": "Bearer " + alice}
+	t.Run("not multipart", func(t *testing.T) {
+		want(t, f.bearer("POST", "/api/decks", map[string]string{"name": "a"}, alice), 400, errBody("invalid_request"))
+		auth["Content-Type"] = "multipart/form-data"
+		want(t, f.raw("POST", "/api/decks", []byte("x"), auth, ""), 400, errBody("invalid_request"))
+	})
+	body, ct := form(t, name, slides, dist)
+	auth["Content-Type"] = ct
+	t.Run("cut off", func(t *testing.T) {
+		for _, n := range []int{len(body) - 10, len(body) / 2, 100} {
+			want(t, f.raw("POST", "/api/decks", body[:n], auth, ""), 400, errBody("invalid_request"))
+			f.noStage()
+		}
+	})
+	t.Run("too large", func(t *testing.T) {
+		old := maxPublishBytes
+		// Cut inside the closing boundary; the reader stops right after it.
+		maxPublishBytes = int64(len(body) - 10)
+		t.Cleanup(func() { maxPublishBytes = old })
+		big := tgz(t, "index.html", strings.Repeat("x", 1000))
+		for _, parts := range [][]part{
+			{name, slides, dist},
+			{name, slides, file("dist", "d.tgz", big)},
+			{file("slides", "slides.md", bytes.Repeat([]byte("x"), len(body))), name, dist},
+		} {
+			want(t, f.publish(alice, parts...), http.StatusRequestEntityTooLarge, errBody("too_large"))
+			f.noStage()
+		}
+		maxPublishBytes = int64(len(body))
+		want(t, f.raw("POST", "/api/decks", body, auth, ""), http.StatusCreated, "")
+	})
+	if list, _ := f.decks.List(t.Context(), mustUser(t, f, "alice")); len(list) != 1 {
+		t.Errorf("decks = %v, want only the one at the limit", list)
+	}
+}
+
+func mustUser(t *testing.T, f *apiFixture, username string) identity.User {
+	t.Helper()
+	u, err := f.store.GetUserByUsername(t.Context(), username)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}

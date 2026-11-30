@@ -1,0 +1,207 @@
+package appserver
+
+import (
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/riita10069/slidev-spot/internal/decks"
+)
+
+// maxPublishBytes caps the whole multipart body of a publish; a variable so
+// tests can lower it.
+var maxPublishBytes int64 = 200_000_000
+
+// maxNameField caps the name field; a valid name (64 characters) is far
+// shorter, so anything longer is refused as invalid_name.
+const maxNameField = 1024
+
+// deckJSON is a deck as the API shows it. URL is the deck's page in the
+// app (/decks/<id> on PUBLIC_URL), never an address on the decks origin.
+type deckJSON struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	URL       string `json:"url"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+func (a *api) toDeckJSON(d decks.Deck) deckJSON {
+	return deckJSON{
+		ID:        d.ID,
+		Name:      d.Name,
+		Title:     d.Title,
+		URL:       a.publicURL + "/decks/" + d.ID,
+		UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func (a *api) listDecks(w http.ResponseWriter, r *http.Request) {
+	list, err := a.decks.List(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	out := make([]deckJSON, len(list))
+	for i, d := range list {
+		out[i] = a.toDeckJSON(d)
+	}
+	writeJSON(w, http.StatusOK, map[string][]deckJSON{"decks": out})
+}
+
+func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
+	d, err := a.decks.Get(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.toDeckJSON(d))
+}
+
+// publishDeck takes a multipart/form-data body with the fields name, slides
+// (slides.md) and dist (the gzip tar of the built SPA), in any order. The
+// dist streams into the upload's staging directory under DATA_DIR, and
+// slides.md (at most 10 MiB) is read for its title and written there; the
+// body is never buffered as a whole nor written to /tmp. Other fields are
+// ignored. It answers 201 for a new deck and 200 when it replaced the
+// files of the actor's deck of that name.
+func (a *api) publishDeck(w http.ResponseWriter, r *http.Request) {
+	body := &limitHit{r: http.MaxBytesReader(w, r.Body, maxPublishBytes)}
+	r.Body = body
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	up, err := a.decks.NewUpload()
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	defer up.Close()
+
+	// readErr is set when reading the body itself failed (a cut-off or
+	// malformed form), which the services would otherwise report as a bad
+	// file.
+	var readErr error
+	failed := func(err error) {
+		switch {
+		case body.hit:
+			writeError(w, http.StatusRequestEntityTooLarge, "too_large")
+		case readErr != nil:
+			writeError(w, http.StatusBadRequest, "invalid_request")
+		default:
+			a.fail(w, r, err)
+		}
+	}
+	var name string
+	seen := map[string]bool{}
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			readErr = err
+			failed(err)
+			return
+		}
+		field := part.FormName()
+		if field != "name" && field != "slides" && field != "dist" {
+			if _, err := io.Copy(io.Discard, part); err != nil {
+				readErr = err
+				failed(err)
+				return
+			}
+			continue
+		}
+		if seen[field] {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		seen[field] = true
+		pr := &partReader{p: part, err: &readErr}
+		switch field {
+		case "name":
+			b, rerr := io.ReadAll(io.LimitReader(pr, maxNameField+1))
+			switch {
+			case rerr != nil:
+				err = rerr
+			case len(b) > maxNameField:
+				err = decks.ErrInvalidName
+			default:
+				name = string(b)
+			}
+		case "slides":
+			err = up.Slides(pr)
+		case "dist":
+			err = up.Dist(pr)
+		}
+		if err == nil && readErr == nil {
+			// The service may stop before the end of a part (a tar
+			// has trailing padding); the rest must still be well formed.
+			_, err = io.Copy(io.Discard, pr)
+		}
+		if err != nil || readErr != nil {
+			failed(err)
+			return
+		}
+	}
+	if !seen["name"] {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	d, created, err := up.Commit(r.Context(), actor(r), name)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, a.toDeckJSON(d))
+}
+
+// multipartPublish reports whether r is a publish with a multipart body,
+// the one write a cookie request may send without a JSON body.
+func multipartPublish(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == "/api/decks" &&
+		strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/form-data")
+}
+
+// limitHit notes when the body went over its http.MaxBytesReader limit,
+// whatever error the multipart reader then makes of it.
+type limitHit struct {
+	r   io.ReadCloser
+	hit bool
+}
+
+func (l *limitHit) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		l.hit = true
+	}
+	return n, err
+}
+
+func (l *limitHit) Close() error { return l.r.Close() }
+
+// partReader reads a part and keeps the first read error other than EOF
+// in err.
+type partReader struct {
+	p   *multipart.Part
+	err *error
+}
+
+func (pr *partReader) Read(b []byte) (int, error) {
+	n, err := pr.p.Read(b)
+	if err != nil && !errors.Is(err, io.EOF) && *pr.err == nil {
+		*pr.err = err
+	}
+	return n, err
+}

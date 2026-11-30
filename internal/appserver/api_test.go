@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/auth"
+	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
@@ -32,6 +33,7 @@ type apiFixture struct {
 	store  *sqlite.Store
 	dir    string // DATA_DIR of the store
 	users  *auth.Service
+	decks  *decks.Service
 	base   string // PUBLIC_URL; requests go to it
 	cookie string // the session cookie's name
 }
@@ -68,12 +70,13 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oi
 	if _, _, err := users.Bootstrap(ctx, func(k string) string { return env[k] }); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, PublicURL: publicURL, OIDC: p, Log: log})
+	deckService := decks.New(store, decks.NewStorage(dir), time.Now, slog.New(slog.DiscardHandler))
+	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService, PublicURL: publicURL, OIDC: p, Log: log})
 	cookie := SessionCookie
 	if strings.HasPrefix(publicURL, "https:") {
 		cookie = "__Host-" + SessionCookie
 	}
-	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, base: publicURL, cookie: cookie}
+	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, decks: deckService, base: publicURL, cookie: cookie}
 }
 
 type reply struct {
@@ -200,6 +203,7 @@ func TestErrorShape(t *testing.T) {
 		identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrInvalidGroupName,
 		identity.ErrLastAdmin, identity.ErrNotFound, identity.ErrIdPGroup,
 		identity.ErrInvalidTokenName,
+		decks.ErrInvalidName, decks.ErrMissingSlides, decks.ErrMissingIndex, decks.ErrInvalidArchive, decks.ErrTooLarge,
 	} {
 		codes = append(codes, e.Code())
 	}
@@ -608,6 +612,8 @@ func TestDomainStatus(t *testing.T) {
 		identity.ErrNotFound:         http.StatusNotFound,
 		identity.ErrIdPGroup:         http.StatusConflict,
 		identity.ErrInvalidTokenName: http.StatusBadRequest,
+		decks.ErrInvalidArchive:      http.StatusBadRequest,
+		decks.ErrTooLarge:            http.StatusRequestEntityTooLarge,
 	} {
 		if got := domainStatus(e); got != want {
 			t.Errorf("domainStatus(%s) = %d, want %d", e.Code(), got, want)
