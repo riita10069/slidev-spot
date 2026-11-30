@@ -1,8 +1,10 @@
 // Uploading a deck: check the deck and the built SPA on disk, pack the SPA
 // into a gzip tar in a temporary directory, and POST both to the server's
 // /api/decks as multipart/form-data with the token as a Bearer header.
-// Without --prebuilt the deck is first built with its own slidev, as
-// `slidev build` in the deck's directory, and <dir>/dist is uploaded.
+// Without --prebuilt the deck is first built with `slidev build` in the
+// deck's directory, and <dir>/dist is uploaded: with the deck's own slidev
+// when it has one, else (a bare slides.md, as Slidev's global install allows)
+// with @slidev/cli and the deck's theme and addons fetched by npx.
 
 import { spawn } from "node:child_process";
 import { createWriteStream, openAsBlob } from "node:fs";
@@ -18,9 +20,12 @@ import type { PublishRequest } from "./run.js";
 import { ChangedWhileReading, collect, tarStream, UnsupportedEntry, type Entry } from "./tar.js";
 
 // Where the build runs: the environment it inherits and where its output goes.
+// json: the CLI prints nothing of its own on stderr, not even the note that
+// npx fetches slidev.
 export interface BuildIO {
   env: NodeJS.ProcessEnv;
   stderr: Sink;
+  json: boolean;
 }
 
 export async function publish(req: PublishRequest, t: Translate, io: BuildIO): Promise<Published> {
@@ -28,9 +33,10 @@ export async function publish(req: PublishRequest, t: Translate, io: BuildIO): P
   if (!(await isFile(slidesPath, t))) {
     throw new CliError("missing_slides", t("local_missing_slides", { dir: req.dir }), 1);
   }
+  const slides = await readOrFail(slidesPath, t);
   let dist: string;
   if (req.prebuilt === undefined) {
-    await build(req.dir, t, io);
+    await build(req.dir, slides.toString("utf8"), t, io);
     dist = join(req.dir, "dist");
     if (!(await isFile(join(dist, "index.html"), t))) {
       throw new CliError("missing_index", t("build_missing_index", { dist }), 1);
@@ -42,7 +48,6 @@ export async function publish(req: PublishRequest, t: Translate, io: BuildIO): P
     }
   }
   const entries = await listDist(dist, t);
-  const slides = await readOrFail(slidesPath, t);
 
   let tmp: string;
   try {
@@ -63,24 +68,41 @@ export async function publish(req: PublishRequest, t: Translate, io: BuildIO): P
   }
 }
 
-// build runs the deck's own slidev as `slidev build` in dir, with no other
-// flags, so the deck builds exactly as it does by hand. Everything it prints
-// goes to stderr: stdout carries only the result. The token is left out of
-// its environment; the build has no use for it.
-async function build(dir: string, t: Translate, io: BuildIO): Promise<void> {
+// build runs `slidev build` in dir, with no other flags, so the deck builds
+// exactly as it does by hand. The deck's own slidev comes first. A deck with
+// none and no package.json is a bare slides.md, which Slidev builds with its
+// global install; npx stands in for that install, with the theme and addons
+// the headmatter names. A package.json means the deck pins its own packages,
+// so it is not built with others: it needs npm install. Everything the build
+// prints goes to stderr: stdout carries only the result. The token is left
+// out of its environment; the build has no use for it.
+async function build(dir: string, slides: string, t: Translate, io: BuildIO): Promise<void> {
   const win = process.platform === "win32";
-  const bin = join(dir, "node_modules", ".bin", win ? "slidev.cmd" : "slidev");
-  if (!(await isFile(bin, t))) {
+  const local = join(dir, "node_modules", ".bin", win ? "slidev.cmd" : "slidev");
+  let command: string;
+  let args: string[];
+  let notRun: (reason: string) => string;
+  if (await isFile(local, t)) {
+    // Node runs a .cmd only through the shell, which joins the command line
+    // as given, so the path is quoted there.
+    command = win ? `"${local}"` : local;
+    args = ["build"];
+    notRun = (reason) => t("build_not_run", { path: local, reason });
+  } else if (await isFile(join(dir, "package.json"), t)) {
     throw new CliError("slidev_not_installed", t("slidev_not_installed", { dir }), 1);
+  } else {
+    const packages = ["@slidev/cli", ...slidevPackages(slides)];
+    // The names are npm package names (checked in packageOf), so the
+    // shell that runs npx.cmd on Windows sees no quotes or spaces.
+    command = win ? "npx.cmd" : "npx";
+    args = ["--yes", ...packages.flatMap((p) => ["--package", p]), "--", "slidev", "build"];
+    notRun = (reason) => t("npx_not_run", { dir, reason });
+    if (!io.json) io.stderr.write(`slidev-spot: ${t("building_with_npx", { dir, packages: packages.join(" ") })}\n`);
   }
   const env = { ...io.env };
   delete env.SLIDEV_SPOT_TOKEN;
   const result = await new Promise<{ status: number | null; signal: string | null } | { error: unknown }>((resolve) => {
-    // Node runs a .cmd only through the shell, which joins the command line
-    // as given, so the path is quoted there.
-    const child = win
-      ? spawn(`"${bin}"`, ["build"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], shell: true })
-      : spawn(bin, ["build"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], shell: win });
     for (const out of [child.stdout, child.stderr]) {
       out.setEncoding("utf8");
       out.on("data", (chunk: string) => io.stderr.write(chunk));
@@ -90,12 +112,62 @@ async function build(dir: string, t: Translate, io: BuildIO): Promise<void> {
     child.on("close", (status, signal) => resolve({ status, signal }));
   });
   if ("error" in result) {
-    throw new CliError("build_failed", t("build_not_run", { path: bin, reason: errorCode(result.error) }), 1);
+    throw new CliError("build_failed", notRun(errorCode(result.error)), 1);
   }
   if (result.status !== 0) {
     const status = result.status === null ? String(result.signal) : String(result.status);
     throw new CliError("build_failed", t("build_failed", { dir, status }), 1);
   }
+}
+
+// The npm packages slidev needs for the deck besides @slidev/cli: its theme
+// (default when the headmatter names none) and its addons, read from the
+// headmatter's top-level theme: and addons: (inline [a, b] or a - list).
+// Names become packages the way slidev resolves them; local paths need none.
+export function slidevPackages(slides: string): string[] {
+  const head = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(slides)?.[1] ?? "";
+  const lines = head.split(/\r?\n/);
+  const scalar = (v: string) => v.replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  let theme = "default";
+  const addons: string[] = [];
+  lines.forEach((line, i) => {
+    const m = /^(theme|addons):(.*)$/.exec(line);
+    if (m === null) return;
+    const value = scalar(m[2]!);
+    if (m[1] === "theme") {
+      if (value !== "") theme = value;
+    } else if (value.startsWith("[")) {
+      addons.push(...value.replace(/^\[|\]$/g, "").split(",").map(scalar));
+    } else {
+      // The - items, at any indentation, past blank and comment lines.
+      for (const item of lines.slice(i + 1)) {
+        if (/^\s*(#.*)?$/.test(item)) continue;
+        if (!/^\s*-/.test(item)) break;
+        addons.push(scalar(item.replace(/^\s*-/, "")));
+      }
+    }
+  });
+  const packages = [packageOf("theme", theme), ...addons.map((a) => packageOf("addon", a))];
+  return [...new Set(packages.filter((p): p is string => p !== undefined))];
+}
+
+const officialThemes: Record<string, string> = {
+  default: "@slidev/theme-default",
+  seriph: "@slidev/theme-seriph",
+  "apple-basic": "@slidev/theme-apple-basic",
+  shibainu: "@slidev/theme-shibainu",
+  bricks: "@slidev/theme-bricks",
+};
+
+const npmName = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
+
+function packageOf(type: "theme" | "addon", name: string): string | undefined {
+  if (name === "" || name === "none") return undefined;
+  // A path: the deck carries it.
+  if (name.startsWith("/") || name.startsWith(".") || (!name.startsWith("@") && name.includes("/"))) return undefined;
+  const official = type === "theme" && Object.hasOwn(officialThemes, name) ? officialThemes[name] : undefined;
+  const pkg = official ?? (name.startsWith("@") || name.startsWith(`slidev-${type}-`) ? name : `slidev-${type}-${name}`);
+  return npmName.test(pkg) ? pkg : undefined;
 }
 
 function errorCode(err: unknown): string {

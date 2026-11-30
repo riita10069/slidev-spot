@@ -10,7 +10,7 @@ import { after, before, describe, it } from "node:test";
 import { gunzipSync } from "node:zlib";
 import { translator } from "../src/i18n.js";
 import type { CliError } from "../src/output.js";
-import { pack } from "../src/publish.js";
+import { pack, slidevPackages } from "../src/publish.js";
 import { run } from "../src/run.js";
 import { collect } from "../src/tar.js";
 
@@ -357,10 +357,10 @@ describe("publish --prebuilt", () => {
 
 // A deck with slides.md and, unless script is null, a stand-in for its
 // node_modules/.bin/slidev: a shell script with the given body.
-function makeUnbuiltDeck(script: string | null): { dir: string; slides: Buffer } {
+function makeUnbuiltDeck(script: string | null, head = "title: Talk"): { dir: string; slides: Buffer } {
   const dir = join(mkdtempSync(join(root, "unbuilt-")), "talk");
   mkdirSync(dir);
-  const slides = Buffer.from("---\ntitle: Talk\n---\n\n# 話\n", "utf8");
+  const slides = Buffer.from(`---\n${head}\n---\n\n# 話\n`, "utf8");
   writeFileSync(join(dir, "slides.md"), slides);
   if (script !== null) {
     mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
@@ -370,6 +370,49 @@ function makeUnbuiltDeck(script: string | null): { dir: string; slides: Buffer }
   }
   return { dir, slides };
 }
+
+// A PATH with a stand-in npx that "builds" dist/index.html.
+function fakeNpx(): string {
+  const bin = mkdtempSync(join(root, "npx-"));
+  writeFileSync(
+    join(bin, "npx"),
+    [
+      "#!/bin/sh",
+      'echo "npx args=[$*] cwd=$(pwd) token=${SLIDEV_SPOT_TOKEN-unset}"',
+      "mkdir -p dist && printf '<!doctype html>' > dist/index.html",
+      'echo "npx progress" >&2',
+    ].join("\n") + "\n",
+  );
+  chmodSync(join(bin, "npx"), 0o755);
+  // First on PATH, so it is the npx found; the rest is for its mkdir.
+  return `${bin}:${process.env.PATH ?? ""}`;
+}
+
+describe("slidevPackages", () => {
+  const cases: [string, string, string[]][] = [
+    ["no headmatter: the default theme", "# Just a slide\n", ["@slidev/theme-default"]],
+    ["no theme: the default theme", "---\ntitle: x\n---\n", ["@slidev/theme-default"]],
+    ["an official theme", "---\ntheme: seriph\n---\n", ["@slidev/theme-seriph"]],
+    ["quoted, with a comment, CRLF", "---\r\ntheme: 'apple-basic' # nice\r\n---\r\n", ["@slidev/theme-apple-basic"]],
+    ["a community short name", "---\ntheme: penguin\n---\n", ["slidev-theme-penguin"]],
+    ["a full name", "---\ntheme: slidev-theme-penguin\n---\n", ["slidev-theme-penguin"]],
+    ["a scoped name", '---\ntheme: "@acme/slidev-theme-brand"\n---\n', ["@acme/slidev-theme-brand"]],
+    ["none", "---\ntheme: none\n---\n", []],
+    ["a local theme", "---\ntheme: ./theme\n---\n", []],
+    ["a nested local theme", "---\ntheme: themes/acme\n---\n", []],
+    ["an absolute path", "---\ntheme: /opt/theme\n---\n", []],
+    ["inline addons", "---\ntheme: ./t\naddons: [qrcode, '@acme/addon-x', ./local]\n---\n", ["slidev-addon-qrcode", "@acme/addon-x"]],
+    ["listed addons", "---\naddons:\n  - qrcode\n  - slidev-addon-qrcode\ntheme: seriph\n---\n", ["@slidev/theme-seriph", "slidev-addon-qrcode"]],
+    ["a list at column 0", "---\naddons:\n- qrcode\ntheme: ./t\n---\n", ["slidev-addon-qrcode"]],
+    ["a list past a comment and a blank line", "---\naddons:\n  # the QR code\n  - qrcode\n\n  - '@acme/addon-x' # ours\ntitle: x\n---\n", ["@slidev/theme-default", "slidev-addon-qrcode", "@acme/addon-x"]],
+    ["not a package name", "---\ntheme: Bad Name; rm -rf\naddons: [\"a b\"]\n---\n", []],
+    ["only the headmatter counts", "---\ntitle: x\n---\n\n---\ntheme: seriph\n---\n", ["@slidev/theme-default"]],
+    ["indented keys are not top level", "---\ninfo:\n  theme: seriph\n---\n", ["@slidev/theme-default"]],
+  ];
+  for (const [name, slides, want] of cases) {
+    it(name, () => assert.deepEqual(slidevPackages(slides), want));
+  }
+});
 
 const standIn = [
   'echo "stand-in args=[$*] cwd=$(pwd) token=${SLIDEV_SPOT_TOKEN-unset}"',
@@ -461,17 +504,20 @@ describe("publish without --prebuilt", () => {
     }
   });
 
-  it("tells the user to run npm install when the deck has no slidev, with no request", async () => {
+  it("tells the user to run npm install when the deck has a package.json but no slidev, with no request", async () => {
     const server = await fakeServer();
     try {
       const deck = makeUnbuiltDeck(null);
-      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      writeFileSync(join(deck.dir, "package.json"), '{"dependencies":{"@slidev/cli":"^52.0.0"}}');
+      // An npx that would build: it must not be used for a deck with its own packages.
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token, PATH: fakeNpx() };
       const text = await cli(["publish", deck.dir], env);
       assert.equal(text.status, 1);
       assert.equal(text.stdout, "");
       assert.deepEqual(lines(text.stderr), [
-        `slidev-spot: ${deck.dir} has no node_modules/.bin/slidev: run npm install in ${deck.dir}, or pass --prebuilt <dist>`,
+        `slidev-spot: ${deck.dir} has a package.json but no node_modules/.bin/slidev: run npm install in ${deck.dir}, or pass --prebuilt <dist>`,
       ]);
+      assert.ok(!existsSync(join(deck.dir, "dist")));
       const json = await cli(["publish", deck.dir, "--json"], env);
       assert.equal(json.status, 1);
       assert.equal(jsonError(json).code, "slidev_not_installed");
@@ -482,6 +528,59 @@ describe("publish without --prebuilt", () => {
     } finally {
       await server.close();
     }
+  });
+
+  it("builds a bare slides.md with npx, @slidev/cli and the headmatter's theme, then uploads its dist", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeUnbuiltDeck(null, "theme: seriph\naddons: [slidev-addon-qrcode]\ntitle: Talk");
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token, PATH: fakeNpx() };
+      const text = await cli(["publish", deck.dir], env);
+      assert.equal(text.status, 0, text.stderr);
+      assert.equal(text.stdout, "http://spot.example.com/decks/d-1\n");
+      const got = lines(text.stderr);
+      assert.equal(
+        got[0],
+        `slidev-spot: ${deck.dir} has no slidev of its own; building it with npx and @slidev/cli @slidev/theme-seriph slidev-addon-qrcode from the npm registry`,
+      );
+      assert.deepEqual(got.slice(1).sort(), [
+        `npx args=[--yes --package @slidev/cli --package @slidev/theme-seriph --package slidev-addon-qrcode -- slidev build] cwd=${deck.dir} token=unset`,
+        "npx progress",
+      ]);
+      const form = await formOf(server.received[0]!);
+      assert.deepEqual(Buffer.from(await (form.get("slides") as File).arrayBuffer()), deck.slides);
+      const tar = join(root, `npx-${Date.now()}.tar`);
+      writeFileSync(tar, gunzipSync(Buffer.from(await (form.get("dist") as File).arrayBuffer())));
+      const out = mkdtempSync(join(root, "unpacked-"));
+      execFileSync("tar", ["-xf", tar, "-C", out]);
+      assert.deepEqual([...tree(out).keys()], ["index.html"]);
+
+      // --json: no note of the CLI's own on stderr, only npx's output.
+      const json = await cli(["publish", deck.dir, "--json"], env);
+      assert.equal(json.status, 0, json.stderr);
+      assert.equal(lines(json.stdout).length, 1, json.stdout);
+      assert.deepEqual(lines(json.stderr).map((l) => l.split(" ")[0]).sort(), ["npx", "npx"]);
+
+      const ja = await cli(["publish", deck.dir], { ...env, LANG: "ja_JP.UTF-8" });
+      assert.match(lines(ja.stderr)[0] ?? "", /には slidev が入っていないので、npm の registry の @slidev\/cli @slidev\/theme-seriph slidev-addon-qrcode を npx で使って build します$/);
+      assert.equal(server.received.length, 3);
+      noToken(text);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says build_failed, naming npx, when a bare slides.md needs npx and there is none", async () => {
+    const deck = makeUnbuiltDeck(null);
+    const empty = mkdtempSync(join(root, "no-npx-"));
+    const r = await cli(["publish", deck.dir, "--json"], { SLIDEV_SPOT_URL: "http://127.0.0.1:1", SLIDEV_SPOT_TOKEN: token, PATH: empty });
+    assert.equal(r.status, 1);
+    const error = jsonError(r);
+    assert.equal(error.code, "build_failed");
+    assert.equal(
+      error.message,
+      `cannot run npx (ENOENT) to build ${deck.dir}: install Node.js with npm, run npm install in ${deck.dir}, or pass --prebuilt <dist>`,
+    );
   });
 
   it("says build_failed when the deck's slidev cannot be run", { skip: process.getuid?.() === 0 }, async () => {

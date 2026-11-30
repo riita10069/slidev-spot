@@ -237,13 +237,23 @@ npx http://localhost:3000/cli/slidev-spot.tgz publish .
 ```
 
 It prints the deck's page in the app (`http://localhost:3000/decks/<id>`). The CLI itself needs only Node.js 22 or later: it has no
-runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs the deck installed, see below). Do not run plain `npx slidev-spot`: the CLI is not on npm yet (#11), and `npx` would
+runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs Slidev, see below). Do not run plain `npx slidev-spot`: the CLI is not on npm yet (#11), and `npx` would
 fetch and run whatever package has that name on the npm registry. `npx` caches the tarball by its URL; after upgrading the server,
 run `npm cache npx rm` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
 
-`publish <dir>` runs the deck's own `slidev build` in `<dir>` (`<dir>/node_modules/.bin/slidev`, so run `npm install` there first) and uploads
-`<dir>/dist` with `<dir>/slides.md` (see [Publishing decks](#publishing-decks)). The build's output, both of its streams, goes to standard error,
-and it does not get `SLIDEV_SPOT_TOKEN` in its environment. Options:
+`publish <dir>` runs `slidev build` in `<dir>` and uploads `<dir>/dist` with `<dir>/slides.md` (see [Publishing decks](#publishing-decks)).
+Which `slidev` builds it:
+
+- The deck's own, `<dir>/node_modules/.bin/slidev`, when there is one.
+- Otherwise, when `<dir>` has no `package.json` (a bare `slides.md`, which Slidev builds with its global install), the latest `@slidev/cli` and the
+  packages of the theme and addons the headmatter names (`theme:`, default `default`; `addons:`), fetched from the npm registry with
+  `npx --yes --package @slidev/cli --package <theme> ... -- slidev build`. The names map to packages as Slidev maps them (`seriph` is
+  `@slidev/theme-seriph`, `penguin` is `slidev-theme-penguin`); a local theme such as `./theme` needs none. The first build fetches them (a minute
+  or two); npx caches them after that. Without `--json` the CLI says so on standard error first.
+- A `<dir>` with a `package.json` but no `node_modules/.bin/slidev` pins its own packages, so it is not built with others: run `npm install` there
+  first (`slidev_not_installed`).
+
+The build's output, both of its streams, goes to standard error, and it does not get `SLIDEV_SPOT_TOKEN` in its environment. Options:
 
 | Option | Meaning |
 |---|---|
@@ -270,8 +280,8 @@ The exit code is `0` on success, `2` for a command line it cannot run, and `1` f
 | 2 | `missing_url`, `invalid_url` | No server URL, or one that is not `http://` or `https://`. |
 | 2 | `missing_token` | No token. |
 | 1 | `missing_slides` | `<dir>` has no `slides.md`. |
-| 1 | `slidev_not_installed` | No `<dir>/node_modules/.bin/slidev` (and no `--prebuilt`). |
-| 1 | `build_failed` | `slidev build` could not start or exited with an error; its output is above. |
+| 1 | `slidev_not_installed` | `<dir>` has a `package.json` but no `node_modules/.bin/slidev` (and no `--prebuilt`). |
+| 1 | `build_failed` | `slidev build` (or `npx` for a bare `slides.md`) could not start or exited with an error; its output is above. |
 | 1 | `missing_index` | The dist has no `index.html` at its root (also the server's code for that). |
 | 1 | `invalid_archive` | The dist holds a symbolic link or a special file (also the server's code for an archive it refuses). |
 | 1 | `dist_changed` | A file in the dist changed while it was being packed. |

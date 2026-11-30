@@ -155,7 +155,7 @@ export async function run(argv: readonly string[], io: IO): Promise<number> {
       return 0;
     }
     secrets.push(given(command.token));
-    const deck = await publish(resolvePublish(command, io.env, io.cwd, t), t, io);
+    const deck = await publish(resolvePublish(command, io.env, io.cwd, t), t, { env: io.env, stderr: io.stderr, json });
     // The server echoes the name, which could be a token typed as --name.
     const masked = (s: string) => mask(s, secrets);
     printPublished(io, json, { id: masked(deck.id), name: masked(deck.name), title: masked(deck.title), url: masked(deck.url) });
