@@ -100,6 +100,15 @@ publish u-ben team-theme ben-theme
 - 資料は $DECKS の sales-pitch、design-review、team-theme のどれか。名を変えれば、同じ資料を別の資料として何度でも上げられる。
 - 同じ人が同じ名で上げ直すと、中身を置き換える (200)。新しく作ったときは 201。答えは本体の資料の JSON で、id と url を含む。
 
+応答の速さを確かめるときは、timed の probe で、名乗った利用者として GET の時間を測る。一度目は捨て、残りの中央値と最大を出す。
+
+```
+timed <利用者> <path> [回数]
+timed u-aiko "/api/decks?q=導入" 10
+```
+
+一行目は `TIMED status=200 median_ms=1.2 max_ms=1.7 n=10` の形。二行目に最後の答えの本文の頭が出るので、資料が見つかったうえでの時間かを確かめる。publish と timed の名乗り方は e2e/session.mjs にまとめてある。
+
 ## 更新の決まり
 
 機能が増えたら、その機能を確かめる段を rig の playbook と explore に足す。足すのは人で、formica の Issue か PR のレビューで頼まれたら、同じ週のうちに足す。確かめ方が書かれていない機能は、まだ出来ていないものとして扱う。
