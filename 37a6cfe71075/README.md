@@ -1,0 +1,175 @@
+# Evidence for 37a6cfe71075de3b9d24944cd6a6512ab29dc93c
+
+- [charter design-light-en 1](7-charter-design-light-en-1.png) (image)
+- [charter design-light-en 2](7-charter-design-light-en-2.png) (image)
+- [charter design-light-en 3](7-charter-design-light-en-3.png) (image)
+- [charter design-light-en 4](7-charter-design-light-en-4.png) (image)
+- [charter design-light-en 5](7-charter-design-light-en-5.png) (image)
+- [charter design-light-en 6](7-charter-design-light-en-6.png) (image)
+- [charter design-light-en 7](7-charter-design-light-en-7.png) (image)
+- [charter design-light-en 8](7-charter-design-light-en-8.png) (image)
+- [charter design-light-en 9](7-charter-design-light-en-9.png) (image)
+- [charter design-light-en 10](7-charter-design-light-en-10.png) (image)
+- [charter design-light-en 11](7-charter-design-light-en-11.png) (image)
+- [charter design-light-en 12](7-charter-design-light-en-12.png) (image)
+- [charter design-light-en 13](7-charter-design-light-en-13.png) (image)
+- [charter design-light-en 14](7-charter-design-light-en-14.png) (image)
+- [charter design-light-en 15](7-charter-design-light-en-15.png) (image)
+- [charter design-light-en 16](7-charter-design-light-en-16.png) (image)
+- [charter design-light-en 17](7-charter-design-light-en-17.png) (image)
+- [charter design-dark-ja 1](7-charter-design-dark-ja-1.png) (image)
+- [charter design-dark-ja 2](7-charter-design-dark-ja-2.png) (image)
+- [charter design-dark-ja 3](7-charter-design-dark-ja-3.png) (image)
+- [browser session 1](7-session-1.webm) (video)
+- [product log](product.log) (log)
+- [service-oidc log](service-oidc.log) (log)
+- [service-postgres log](service-postgres.log) (log)
+- [service-s3 log](service-s3.log) (log)
+- [check unit](check-unit.log) (log)
+- [check storybook](check-storybook.log) (log)
+- [check backends](check-backends.log) (log)
+- [browser session 1](6-session-1.webm) (video)
+
+Left out:
+- charter design-dark-ja 4: over the 20 screenshot limit
+- charter design-dark-ja 5: over the 20 screenshot limit
+- charter design-dark-ja 6: over the 20 screenshot limit
+- charter design-dark-ja 7: over the 20 screenshot limit
+- charter design-dark-ja 8: over the 20 screenshot limit
+- charter design-dark-ja 9: over the 20 screenshot limit
+- charter design-dark-ja 10: over the 20 screenshot limit
+- charter design-dark-ja 11: over the 20 screenshot limit
+- charter design-dark-ja 12: over the 20 screenshot limit
+- charter design-dark-ja 13: over the 20 screenshot limit
+- charter design-dark-ja 14: over the 20 screenshot limit
+- charter design-dark-ja 15: over the 20 screenshot limit
+- charter design-dark-ja 16: over the 20 screenshot limit
+- playbook home-loads: over the 20 screenshot limit
+- charter design-dark-ja 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-signin.png
+- charter design-dark-ja 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-home-admin.png
+- charter design-dark-ja 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-deck.png
+- charter design-dark-ja 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-settings.png
+- charter design-dark-ja 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-settings-token.png
+- charter design-dark-ja 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-admin.png
+- charter design-dark-ja 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-admin-groups2.png
+- charter design-dark-ja 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-signin-error2.png
+- charter design-dark-ja 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c6607/shots/dj-home-empty-bob.png
+- charter design-light-en 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-signin.png
+- charter design-light-en 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-signin-error.png
+- charter design-light-en 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-home.png
+- charter design-light-en 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-home-hover.png
+- charter design-light-en 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-deck.png
+- charter design-light-en 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-settings-before.png
+- charter design-light-en 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-settings-token.png
+- charter design-light-en 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-admin-users.png
+- charter design-light-en 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-admin-groups.png
+- charter design-light-en 10: could not read /tmp/formica-browser/c52ddf65534b7b46-c6382/shots/light-en-home-empty.png
+- playbook home-loads: over the image limit
+- charter design-light-en 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-signin.png
+- charter design-light-en 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-signin-error.png
+- charter design-light-en 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-list.png
+- charter design-light-en 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-list-hover.png
+- charter design-light-en 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-deck.png
+- charter design-light-en 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-deck-full.png
+- charter design-light-en 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-deck-sales.png
+- charter design-light-en 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-settings.png
+- charter design-light-en 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-settings-state.png
+- charter design-light-en 10: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-settings-newtoken.png
+- charter design-light-en 11: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-admin.png
+- charter design-light-en 12: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-admin-groups.png
+- charter design-light-en 13: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-admin-group-added.png
+- charter design-light-en 14: could not read /tmp/formica-browser/c52ddf65534b7b46-c5278/shots/light-en-signed-out.png
+- charter design-dark-ja 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-signin.png
+- charter design-dark-ja 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-list.png
+- charter design-dark-ja 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-deck.png
+- charter design-dark-ja 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-deck-full.png
+- charter design-dark-ja 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-deck-sales.png
+- charter design-dark-ja 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-settings.png
+- charter design-dark-ja 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-settings-error2.png
+- charter design-dark-ja 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-settings-created.png
+- charter design-dark-ja 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-settings-revoke.png
+- charter design-dark-ja 10: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-admin.png
+- charter design-dark-ja 11: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-admin-groups.png
+- charter design-dark-ja 12: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-admin-group-delete.png
+- charter design-dark-ja 13: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-signedout.png
+- charter design-dark-ja 14: could not read /tmp/formica-browser/c52ddf65534b7b46-c5286/shots/dj-signin-error2.png
+- playbook home-loads: over the image limit
+- browser session 1: over the video limit
+- charter design-dark-ja 10: over the 20 screenshot limit
+- charter design-dark-ja 11: over the 20 screenshot limit
+- charter design-dark-ja 12: over the 20 screenshot limit
+- playbook home-loads: over the 20 screenshot limit
+- charter design-light-en 1: over the image limit
+- charter design-light-en 2: over the image limit
+- charter design-light-en 3: over the image limit
+- charter design-light-en 4: over the image limit
+- charter design-light-en 5: over the image limit
+- charter design-light-en 6: over the image limit
+- charter design-light-en 7: over the image limit
+- charter design-light-en 8: over the image limit
+- charter design-light-en 9: over the image limit
+- charter design-light-en 10: over the image limit
+- charter design-light-en 11: over the image limit
+- charter design-dark-ja 1: over the image limit
+- charter design-dark-ja 2: over the image limit
+- charter design-dark-ja 3: over the image limit
+- charter design-dark-ja 4: over the image limit
+- charter design-dark-ja 5: over the image limit
+- charter design-dark-ja 6: over the image limit
+- charter design-dark-ja 7: over the image limit
+- charter design-dark-ja 8: over the image limit
+- charter design-dark-ja 9: over the image limit
+- browser session 1: over the video limit
+- charter design-dark-ja 1: over the image limit
+- charter design-dark-ja 2: over the image limit
+- charter design-dark-ja 3: over the image limit
+- charter design-dark-ja 4: over the image limit
+- charter design-light-en 1: over the image limit
+- charter design-light-en 2: over the image limit
+- charter design-light-en 3: over the image limit
+- charter design-light-en 4: over the image limit
+- playbook home-loads: over the image limit
+- browser session 1: over the video limit
+- charter design-dark-ja 7: over the 20 screenshot limit
+- charter design-dark-ja 8: over the 20 screenshot limit
+- charter design-dark-ja 9: over the 20 screenshot limit
+- charter design-dark-ja 10: over the 20 screenshot limit
+- charter design-dark-ja 11: over the 20 screenshot limit
+- charter design-dark-ja 12: over the 20 screenshot limit
+- playbook home-loads: over the 20 screenshot limit
+- charter design-light-en 1: over the image limit
+- charter design-light-en 2: over the image limit
+- charter design-light-en 3: over the image limit
+- charter design-light-en 4: over the image limit
+- charter design-light-en 5: over the image limit
+- charter design-light-en 6: over the image limit
+- charter design-light-en 7: over the image limit
+- charter design-light-en 8: over the image limit
+- charter design-light-en 9: over the image limit
+- charter design-light-en 10: over the image limit
+- charter design-light-en 11: over the image limit
+- charter design-light-en 12: over the image limit
+- charter design-light-en 13: over the image limit
+- charter design-light-en 14: over the image limit
+- charter design-dark-ja 1: over the image limit
+- charter design-dark-ja 2: over the image limit
+- charter design-dark-ja 3: over the image limit
+- charter design-dark-ja 4: over the image limit
+- charter design-dark-ja 5: over the image limit
+- charter design-dark-ja 6: over the image limit
+- browser session 1: over the video limit
+- charter design-light-en 1: over the image limit
+- charter design-light-en 2: over the image limit
+- charter design-light-en 3: over the image limit
+- charter design-light-en 4: over the image limit
+- charter design-light-en 5: over the image limit
+- charter design-light-en 6: over the image limit
+- charter design-light-en 7: over the image limit
+- charter design-dark-ja 1: over the image limit
+- charter design-dark-ja 2: over the image limit
+- charter design-dark-ja 3: over the image limit
+- charter design-dark-ja 4: over the image limit
+- charter design-dark-ja 5: over the image limit
+- charter design-dark-ja 6: over the image limit
+- playbook home-loads: over the image limit
+- browser session 1: over the video limit
