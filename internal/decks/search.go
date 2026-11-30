@@ -273,9 +273,10 @@ func FoldASCII(s string) string {
 // Snippet returns the text around the first place in body where one of
 // terms occurs, ASCII case ignored: about 40 characters before it and 100
 // from it on (all of the match at least), with runs of whitespace as one
-// space and … where the text goes on. It gives "" when no term occurs.
+// space and … where the text goes on. It reads body as plainText, without
+// the Markdown and HTML markup, so it gives "" when no term occurs there.
 func Snippet(body string, terms []string) string {
-	body = strings.ToValidUTF8(body, "\uFFFD")
+	body = plainText(strings.ToValidUTF8(body, "\uFFFD"))
 	fb := FoldASCII(body)
 	start, end := -1, -1
 	for _, t := range terms {

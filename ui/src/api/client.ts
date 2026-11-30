@@ -48,7 +48,7 @@ export interface CreatedApiToken extends ApiToken {
 // A deck as the API shows it. updatedAt is an RFC 3339 time in UTC; the
 // list comes newest first, and search results in the server's order. tags
 // come from the slides' headmatter (never null). snippet, only in search
-// results, is the text around the first match. frameUrl, only from getDeck,
+// results, is the slides' plain text (markup left out) around the first match. frameUrl, only from getDeck,
 // opens the deck's SPA on the decks origin with a grant that lasts a
 // minute, so every visit to a deck page asks for a new one.
 export interface Deck {

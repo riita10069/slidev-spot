@@ -27,8 +27,8 @@ const maxQueryBytes = 1024
 // deckJSON is a deck as the API shows it. Tags is always an array. URL is
 // the deck's page in the app (/decks/<id> on PUBLIC_URL). FrameURL, only
 // on GET /api/decks/{id}, opens the deck's SPA on the decks origin with a
-// fresh grant. Snippet, only on a list with q, is the slides.md text
-// around the first match.
+// fresh grant. Snippet, only on a list with q, is the slides.md text a
+// reader sees (the markup left out) around the first match.
 type deckJSON struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`

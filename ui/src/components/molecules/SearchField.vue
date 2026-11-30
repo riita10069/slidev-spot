@@ -45,7 +45,7 @@ defineExpose({ focus })
 </script>
 
 <template>
-  <div class="search-field" role="search">
+  <div class="search-field" :class="{ 'has-clear': model }" role="search">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <circle cx="11" cy="11" r="6.5" />
       <path d="m16 16 4.5 4.5" />
@@ -94,10 +94,15 @@ defineExpose({ focus })
 .search-field .input {
   min-height: 3.75rem;
   padding-left: calc(var(--space-4) + 1.5rem + var(--space-3));
-  padding-right: calc(var(--touch-min) + var(--space-3));
+  padding-right: var(--space-4);
   border-radius: var(--radius-full);
   font-size: var(--text-lg);
+  text-overflow: ellipsis;
   appearance: none;
+}
+/* Room for the clear button only while it shows, so the placeholder fits. */
+.search-field.has-clear .input {
+  padding-right: calc(var(--touch-min) + var(--space-3));
 }
 .search-field .input::placeholder {
   color: var(--color-text-subtle);
@@ -134,6 +139,17 @@ defineExpose({ focus })
 .clear:focus-visible {
   outline: 3px solid var(--color-accent);
   outline-offset: 0;
+}
+@media (max-width: 40rem) {
+  .icon {
+    left: var(--space-3);
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .search-field .input {
+    padding-left: calc(var(--space-3) + 1.25rem + var(--space-2));
+    font-size: var(--text-md);
+  }
 }
 .clear svg {
   width: 1.25rem;

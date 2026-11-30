@@ -158,8 +158,8 @@ func TestSnippet(t *testing.T) {
 		terms      []string
 		want       string
 	}{
-		{"japanese inside a word", "# 事例\n\n弊社の導入事例をご紹介します。", []string{"導入"}, "# 事例 弊社の導入事例をご紹介します。"},
-		{"ascii case ignored", "## Layers\n\nThe Cache sits in front of the API.", []string{"cache"}, "## Layers The Cache sits in front of the API."},
+		{"japanese inside a word", "# 事例\n\n弊社の導入事例をご紹介します。", []string{"導入"}, "事例 弊社の導入事例をご紹介します。"},
+		{"ascii case ignored", "## Layers\n\nThe Cache sits in front of the API.", []string{"cache"}, "Layers The Cache sits in front of the API."},
 		{"upper case term", "a cache here", []string{"CACHE"}, "a cache here"},
 		{"cut on both sides", before + "導入" + after, []string{"導入"},
 			"…" + strings.Repeat("前", 40) + "導入" + strings.Repeat("後", 98) + "…"},
@@ -194,5 +194,49 @@ func TestSnippetNeverSplitsARune(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "…") || !strings.HasSuffix(got, "…") {
 		t.Errorf("Snippet = %q, want … on both ends", got)
+	}
+}
+
+func TestPlainText(t *testing.T) {
+	for _, tt := range []struct{ name, body, want string }{
+		{"headings, lists and quotes lose their markers",
+			"# Title\n## Sub\n- one\n* two\n1. three\n> said", "Title\nSub\none\ntwo\nthree\nsaid"},
+		{"a slide's own headmatter goes with its separators",
+			"intro\n\n---\nlayout: two-cols\nclass: px-4\n---\n\n## 課題", "intro\n\n\n課題"},
+		{"a separator before plain text keeps the text",
+			"a\n---\nnot: meta but a sentence\nmore text\n---\nb", "a\nnot: meta but a sentence\nmore text\nb"},
+		{"code fences go, the code stays",
+			"```ts {2}\nawait cache.delete(id)\n```\n~~~\nx\n~~~", "await cache.delete(id)\nx"},
+		{"html and vue tags go, their text stays",
+			"<img src=\"/logo.svg\" class=\"w-24\" alt=\"Lumen logo\">\n<div class=\"a\">中身</div>\n<Counter :count=\"10\" />",
+			" \n 中身 \n "},
+		{"speaker notes stay without the comment marks",
+			"<!--\n最初に会社の紹介を三十秒で。\n-->", " \n最初に会社の紹介を三十秒で。\n "},
+		{"links, images and emphasis keep their words",
+			"See [the docs](https://example.com) and ![a chart](/c.png), **bold** `code` __u__", "See the docs and a chart, bold code u"},
+		{"a comparison stays", "a < b and c > d", "a < b and c > d"},
+		{"slot lines go", "left\n::right::\nright", "left\nright"},
+		{"only the same fence closes a block", "```\na\n~~~\n```\n# b", "a\n~~~\nb"},
+		{"a longer fence holds a shorter one", "````md\n```\n````\n# b", "```\nb"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := plainText(tt.body); got != tt.want {
+				t.Errorf("plainText = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSnippetLeavesOutMarkup(t *testing.T) {
+	body := "# Lumen Analytics\n\n導入のご提案 · Proposal\n\n<img src=\"/logo.svg\" class=\"w-24 mt-8\" alt=\"Lumen logo\">\n\n" +
+		"<!--\n最初に会社の紹介を三十秒で。\n-->\n\n---\nlayout: two-cols\n---\n\n## 課題 · Problem\n\n- レポートが週に一度しか出ない\n\n" +
+		"```mermaid\nsequenceDiagram\n```"
+	if got, want := Snippet(body, []string{"導入"}),
+		"Lumen Analytics 導入のご提案 · Proposal 最初に会社の紹介を三十秒で。 課題 · Problem レポートが週に一度しか出ない sequenceDiagram"; got != want {
+		t.Errorf("Snippet = %q, want %q", got, want)
+	}
+	// A word found only in the markup has no text to show.
+	if got := Snippet(body, []string{"w-24"}); got != "" {
+		t.Errorf("Snippet of a class name = %q, want none", got)
 	}
 }

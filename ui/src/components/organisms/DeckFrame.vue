@@ -56,7 +56,9 @@ async function fullScreen() {
 
 <style scoped>
 .deck-frame {
-  --stage-width: min(100%, max(20rem, calc((100dvh - 20rem) * 16 / 9)));
+  /* 24rem: the header, the back link, the title, the deck's tags and the
+     bar below the stage, so the Full screen button stays in view. */
+  --stage-width: min(100%, max(20rem, calc((100dvh - 24rem) * 16 / 9)));
   display: flex;
   flex-direction: column;
   /* On the page's left edge, under the deck's title and the back link. */

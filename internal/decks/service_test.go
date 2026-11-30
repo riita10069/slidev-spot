@@ -442,7 +442,7 @@ func TestSearch(t *testing.T) {
 	}
 
 	got, err := f.svc.Search(f.ctx, alice, "導入", "")
-	if err != nil || len(got) != 1 || got[0].Snippet != "# 事例集 うちの導入事例を紹介します。" {
+	if err != nil || len(got) != 1 || got[0].Snippet != "事例集 うちの導入事例を紹介します。" {
 		t.Errorf("Search(導入) = %+v, %v", got, err)
 	}
 	if got, _ := f.svc.Search(f.ctx, alice, "", "sales"); got[0].Snippet != "" {
@@ -519,7 +519,7 @@ func TestReindex(t *testing.T) {
 		t.Errorf("deck after Reindex = %+v, %v; before %+v", deckAfter, err, deckBefore)
 	}
 	got, err := f.svc.Search(f.ctx, alice, "導入", "sales")
-	if err != nil || !slices.Equal(resultIDs(got), []string{old.ID}) || got[0].Snippet != "# Old うちの導入事例" ||
+	if err != nil || !slices.Equal(resultIDs(got), []string{old.ID}) || got[0].Snippet != "Old うちの導入事例" ||
 		!slices.Equal(got[0].Tags, []string{"sales"}) {
 		t.Errorf("after Reindex Search() = %+v, %v", got, err)
 	}

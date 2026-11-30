@@ -163,6 +163,7 @@ means that status with that `code`.
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
 | `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt"}`. |
 | `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
 | `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only. Another user's deck and a missing one are the same `404 not_found`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
@@ -249,6 +250,35 @@ With no decks yet, the home page shows the two commands to publish one (pack the
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
 and `413 too_large` (a body over 200 MB, that is 200,000,000 bytes; `slides.md` over 10 MiB; or a `dist` that unpacks to more than 200,000,000 bytes or 50,000 entries).
+
+### Finding decks
+
+The search box on the home page (press `/` to reach it) finds decks by the words in their title, the text of their `slides.md`
+(everything after the headmatter, speaker notes included) and their tags. Each word matches as a substring, so a part of a word or of a
+Japanese phrase works as well as a whole one: `導入` finds `導入のご提案`, and `cach` finds `Cache`. ASCII letters match in either case.
+Words are separated by spaces (the Japanese full-width space too), and a deck is found only when every word occurs in it, in any of the three.
+A search uses at most 8 words and 200 characters for all of them together: words past that are ignored, and the word that crosses it is cut.
+Decks whose title matches come first, then the latest updated. A result whose slides.md text contains a word shows the text around the first such match,
+as a reader sees it: slide separators, code fences, Slidev slot lines, HTML and Vue tags, the heading, list and quote markers, link and image addresses, `**`, `__` and backticks are left out (single `*` and `_` stay), while the words of headings, lists, code and speaker notes stay.
+A deck found only by its title, its tags or a word in that markup (a class name, say) shows none.
+The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only their own results.
+
+Tags come from the `tags:` list of the headmatter, written either way YAML allows:
+
+```yaml
+---
+tags: [sales, Proposal, 営業]
+---
+```
+
+Each tag is trimmed, its ASCII letters are lower-cased (`Proposal` becomes `proposal`; `営業` stays as it is) and it is cut to 64 characters; a deck keeps up to 20 tags.
+A deck's tags show on its card and on its page; a tag opens `/?tag=<tag>`, the decks with that tag, and can be combined with the search box.
+Publishing a deck again replaces its text and tags in the index at once.
+
+The index is a table in the same SQLite database (an FTS5 table with the trigram tokenizer, built into the binary); no external search engine
+runs and nothing leaves the container. A search reads only the decks you can see, so another user's deck leaves no trace in the results:
+a word that only their deck contains gives the same empty answer as a word no deck contains. Decks published before search existed are indexed
+from their stored `slides.md` when the server starts after the upgrade (the log says `indexed decks`); nothing has to be published again.
 
 ### Where the data lives
 

@@ -68,15 +68,19 @@ describe('SearchField', () => {
 
   it('shows the clear button only with text, and clearing keeps focus in the box', async () => {
     expect(field().find('button.clear').exists()).toBe(false)
+    // The box keeps room on its right for the button only while it shows.
+    expect(field().classes()).not.toContain('has-clear')
     document.body.innerHTML = ''
     const w = field('retail')
     const clear = w.get('button.clear')
+    expect(w.classes()).toContain('has-clear')
     expect(clear.attributes('aria-label')).toBe('Clear the search')
     await clear.trigger('click')
     expect(w.emitted('update:modelValue')).toEqual([['']])
     expect(w.emitted('clear')).toEqual([[]])
     await nextTick()
     expect(w.find('button.clear').exists()).toBe(false)
+    expect(w.classes()).not.toContain('has-clear')
     expect(document.activeElement).toBe(w.get('input').element)
   })
 
