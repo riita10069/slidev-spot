@@ -272,8 +272,18 @@ func TestProduct(t *testing.T) {
 		if res, body := get(t, client, decks+"/api/me", map[string]string{"Cookie": "slidev_spot_session=" + token}); res.StatusCode != http.StatusNotFound || strings.Contains(body, "admin") {
 			t.Errorf("decks GET /api/me with the cookie = %d %s", res.StatusCode, body)
 		}
+		res, body = call("POST", "/api/tokens", `{"name":"cli"}`, token)
+		var apiToken struct{ Token string }
+		if res.StatusCode != http.StatusCreated || json.Unmarshal([]byte(body), &apiToken) != nil || !strings.HasPrefix(apiToken.Token, "ssp_") {
+			t.Fatalf("POST /api/tokens = %d %s", res.StatusCode, body)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + apiToken.Token}
 		if res, body := call("DELETE", "/api/session", "", token); res.StatusCode != http.StatusNoContent {
 			t.Errorf("sign out = %d %s", res.StatusCode, body)
+		}
+		// The API token outlives the session and needs no Origin.
+		if res, body := get(t, client, app+"/api/me", bearer); res.StatusCode != http.StatusOK || !strings.Contains(body, `"username":"admin"`) {
+			t.Errorf("GET /api/me with the API token after sign-out = %d %s", res.StatusCode, body)
 		}
 		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "unauthenticated") {
 			t.Errorf("GET /api/me after sign-out = %d %s, want 401 unauthenticated", res.StatusCode, body)
@@ -285,8 +295,8 @@ func TestProduct(t *testing.T) {
 		if !strings.Contains(out, "path=/api/session") {
 			t.Errorf("no request log line for /api/session:\n%s", out)
 		}
-		if strings.Contains(out, adminPassword) || strings.Contains(out, token) {
-			t.Errorf("the log shows the password or the session token:\n%s", out)
+		if strings.Contains(out, adminPassword) || strings.Contains(out, token) || strings.Contains(out, apiToken.Token) {
+			t.Errorf("the log shows the password, the session token or the API token:\n%s", out)
 		}
 	})
 

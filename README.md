@@ -136,6 +136,11 @@ known or not, answers the same `401 {"error":{"code":"unauthenticated","message"
 A client that is not a browser (curl, a script) sends neither header and is not refused for its origin, but a request with a body must still be JSON
 (with curl, `-H 'Content-Type: application/json'` next to `-d`). The API sends no CORS headers.
 
+A script, the CLI or an AI agent can use a personal API token instead of the cookie: `Authorization: Bearer ssp_...` (the scheme in any case).
+The token acts as the user who made it, the cookie is then ignored, and no `Origin`, `Referer` or JSON check applies, since a browser never
+sends the header by itself. A revoked, unknown or malformed token, or another scheme, gets `401 invalid_token` with
+`WWW-Authenticate: Bearer error="invalid_token"`. `POST` and `DELETE /api/session` use the cookie only.
+
 Every error has one shape, `{"error":{"code":"<code>","message":"<sentence>"}}`. `code` is stable and is what a client should act on;
 `message` is a short English sentence for a person reading the response and may change. Below, an answer such as `409 last_admin`
 means that status with that `code`.
@@ -145,6 +150,9 @@ means that status with that `code`.
 | `POST /api/session` `{"username","password"}` | `204` and the session cookie (14 days). `401 invalid_credentials` for a wrong password and an unknown user alike, `429 too_many_attempts` while the username is throttled, `403 forbidden` from a page on another origin. |
 | `DELETE /api/session` | Ends the session, expires the cookie, `204`. |
 | `GET /api/me` | `{"id","username","role","source"}`. `source` is `local` for a password account and `sso` for one that signs in with SSO. |
+| `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
+| `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
+| `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |

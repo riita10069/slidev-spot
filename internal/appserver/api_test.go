@@ -194,7 +194,7 @@ func TestErrorShape(t *testing.T) {
 	}
 
 	// Every code the API can send has its own sentence.
-	codes := []string{"unauthenticated", "invalid_credentials", "too_many_attempts", "forbidden", "not_found", "invalid_request", "internal"}
+	codes := []string{"unauthenticated", "invalid_token", "invalid_credentials", "too_many_attempts", "forbidden", "not_found", "invalid_request", "internal"}
 	for _, e := range []*identity.Error{
 		identity.ErrInvalidUsername, identity.ErrInvalidPassword, identity.ErrInvalidRole,
 		identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrInvalidGroupName,
@@ -518,11 +518,16 @@ func TestLogHasNoSecrets(t *testing.T) {
 	f.createUser(admin, "carol", "carol-password", "user")
 	f.send("POST", "/api/session", map[string]string{"username": "carol", "password": "wrong-password"}, "")
 	carol := f.signIn("carol", "carol-password")
+	apiToken := f.createToken(carol, "cli")
+	want(t, f.bearer("GET", "/api/me", nil, apiToken.Token), http.StatusOK, "")
+	want(t, f.bearer("POST", "/api/tokens", map[string]string{"name": "agent"}, apiToken.Token), http.StatusCreated, "")
+	want(t, f.bearer("DELETE", "/api/tokens/"+itoa(apiToken.ID), nil, apiToken.Token), http.StatusNoContent, "")
+	want(t, f.bearer("GET", "/api/me", nil, apiToken.Token), http.StatusUnauthorized, errBody("invalid_token"))
 	want(t, f.send("DELETE", "/api/session", nil, carol), http.StatusNoContent, "")
 	want(t, f.send("DELETE", "/api/session", nil, admin), http.StatusNoContent, "")
 
 	out := buf.String()
-	for _, want := range []string{"path=/api/session", "path=/api/admin/users", "status=204", "status=201", "status=401"} {
+	for _, want := range []string{"path=/api/session", "path=/api/admin/users", "path=/api/tokens", "status=204", "status=201", "status=401"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("log has no %q, so the test saw no requests:\n%s", want, out)
 		}
@@ -531,6 +536,7 @@ func TestLogHasNoSecrets(t *testing.T) {
 		"admin password": adminPassword, "carol's password": "carol-password", "wrong password": "wrong-password",
 		"admin token": admin, "carol's token": carol,
 		"admin token digest": identity.HashSessionToken(admin), "carol's token digest": identity.HashSessionToken(carol),
+		"API token": apiToken.Token, "API token digest": identity.HashAPIToken(apiToken.Token), "API token prefix": identity.APITokenPrefix,
 		"cookie name": SessionCookie, "bcrypt prefix": "$2",
 	}
 	for _, name := range []string{adminName, "carol"} {
@@ -607,4 +613,174 @@ func TestDomainStatus(t *testing.T) {
 			t.Errorf("domainStatus(%s) = %d, want %d", e.Code(), got, want)
 		}
 	}
+}
+
+type createdToken struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"createdAt"`
+	Token     string `json:"token"`
+}
+
+// createToken makes an API token named name with the session cookie.
+func (f *apiFixture) createToken(session, name string) createdToken {
+	f.t.Helper()
+	r := f.send("POST", "/api/tokens", map[string]string{"name": name}, session)
+	want(f.t, r, http.StatusCreated, "")
+	var c createdToken
+	if err := json.Unmarshal([]byte(r.body), &c); err != nil {
+		f.t.Fatal(err)
+	}
+	return c
+}
+
+// bearer makes a request as the CLI does: with the API token and no
+// Origin, Referer or cookie.
+func (f *apiFixture) bearer(method, path string, in any, token string) reply {
+	f.t.Helper()
+	return f.sendWith(method, path, in, "", map[string]string{"Authorization": "Bearer " + token})
+}
+
+func wantInvalidToken(t *testing.T, r reply) {
+	t.Helper()
+	want(t, r, http.StatusUnauthorized, errBody("invalid_token"))
+	if got := r.header.Get("WWW-Authenticate"); got != `Bearer error="invalid_token"` {
+		t.Errorf("WWW-Authenticate = %q", got)
+	}
+}
+
+func TestTokenAPI(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	admin := f.signIn(adminName, adminPassword)
+	f.createUser(admin, "alice", "alice-password", "user")
+	alice := f.signIn("alice", "alice-password")
+
+	want(t, f.send("GET", "/api/tokens", nil, alice), http.StatusOK, `{"tokens":[]}`)
+	first := f.createToken(alice, "  laptop ")
+	if first.Name != "laptop" || !strings.HasPrefix(first.Token, identity.APITokenPrefix) || first.ID <= 0 {
+		t.Fatalf("created = %+v", first)
+	}
+	if at, err := time.Parse(time.RFC3339, first.CreatedAt); err != nil || time.Since(at) > time.Minute {
+		t.Errorf("createdAt = %q (%v)", first.CreatedAt, err)
+	}
+
+	// The token works with no Origin, Referer or cookie, for reads and writes.
+	me := f.bearer("GET", "/api/me", nil, first.Token)
+	want(t, me, http.StatusOK, "")
+	if !strings.Contains(me.body, `"username":"alice"`) {
+		t.Errorf("GET /api/me with the token = %s", me.body)
+	}
+	r := f.bearer("POST", "/api/tokens", map[string]string{"name": "agent"}, first.Token)
+	want(t, r, http.StatusCreated, "")
+	var second createdToken
+	if err := json.Unmarshal([]byte(r.body), &second); err != nil || second.Token == "" || second.Token == first.Token {
+		t.Fatalf("second token = %s (%v)", r.body, err)
+	}
+	want(t, f.bearer("POST", "/api/tokens", map[string]string{"name": " "}, first.Token), http.StatusBadRequest, errBody("invalid_token_name"))
+	want(t, f.bearer("POST", "/api/tokens", nil, first.Token), http.StatusBadRequest, errBody("invalid_request"))
+
+	// Newest first, and the raw tokens are never listed.
+	list := f.bearer("GET", "/api/tokens", nil, second.Token)
+	want(t, list, http.StatusOK, `{"tokens":[{"id":`+itoa(second.ID)+`,"name":"agent","createdAt":"`+second.CreatedAt+`"},{"id":`+itoa(first.ID)+`,"name":"laptop","createdAt":"`+first.CreatedAt+`"}]}`)
+	if strings.Contains(list.body, identity.APITokenPrefix) {
+		t.Errorf("the list shows a raw token: %s", list.body)
+	}
+
+	// The token decides who acts; an admin's cookie beside it is ignored.
+	r = f.sendWith("GET", "/api/admin/users", nil, admin, map[string]string{"Authorization": "Bearer " + first.Token})
+	want(t, r, http.StatusForbidden, errBody("forbidden"))
+	want(t, f.bearer("POST", "/api/admin/users", map[string]string{"username": "mallory", "password": "mallory-password", "role": "admin"}, first.Token),
+		http.StatusForbidden, errBody("forbidden"))
+	want(t, f.bearer("GET", "/api/admin/nothing-here", nil, first.Token), http.StatusForbidden, errBody("forbidden"))
+	adminToken := f.createToken(admin, "admin cli")
+	want(t, f.bearer("GET", "/api/admin/users", nil, adminToken.Token), http.StatusOK, "")
+	want(t, f.bearer("GET", "/api/tokens", nil, adminToken.Token), http.StatusOK,
+		`{"tokens":[{"id":`+itoa(adminToken.ID)+`,"name":"admin cli","createdAt":"`+adminToken.CreatedAt+`"}]}`)
+
+	// Another user's token, a missing one or a bad id is not found.
+	for _, p := range []string{"/api/tokens/" + itoa(adminToken.ID), "/api/tokens/999", "/api/tokens/x", "/api/tokens/0"} {
+		want(t, f.bearer("DELETE", p, nil, first.Token), http.StatusNotFound, errBody("not_found"))
+	}
+	want(t, f.bearer("GET", "/api/me", nil, adminToken.Token), http.StatusOK, "")
+
+	// SC-008: a revoked token stops working at once; the others keep going.
+	want(t, f.bearer("DELETE", "/api/tokens/"+itoa(second.ID), nil, first.Token), http.StatusNoContent, "")
+	wantInvalidToken(t, f.bearer("GET", "/api/me", nil, second.Token))
+	wantInvalidToken(t, f.bearer("POST", "/api/tokens", map[string]string{"name": "again"}, second.Token))
+	want(t, f.bearer("DELETE", "/api/tokens/"+itoa(second.ID), nil, first.Token), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("DELETE", "/api/tokens/"+itoa(first.ID), nil, alice), http.StatusNoContent, "")
+	wantInvalidToken(t, f.bearer("GET", "/api/me", nil, first.Token))
+	want(t, f.send("GET", "/api/tokens", nil, alice), http.StatusOK, `{"tokens":[]}`)
+}
+
+func TestBadAuthorizationHeader(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	admin := f.signIn(adminName, adminPassword)
+	tok := f.createToken(admin, "cli")
+	for _, v := range []string{
+		"", "Bearer", "Bearer ", tok.Token, "Basic " + tok.Token, "Token " + tok.Token, "Bearer " + tok.Token + " x",
+		"Bearer\t" + tok.Token, "Bearer ssp_unknown", "Bearer " + strings.TrimPrefix(tok.Token, identity.APITokenPrefix),
+	} {
+		// A valid cookie beside a bad header does not rescue it.
+		r := f.sendWith("GET", "/api/me", nil, admin, map[string]string{"Authorization": v})
+		if v == "" {
+			req := httptest.NewRequest("GET", appURL+"/api/me", nil)
+			req.Header["Authorization"] = []string{""}
+			req.AddCookie(&http.Cookie{Name: f.cookie, Value: admin})
+			rec := httptest.NewRecorder()
+			f.h.ServeHTTP(rec, req)
+			r = reply{rec.Code, rec.Result().Header, rec.Body.String()}
+		}
+		t.Run(v, func(t *testing.T) { wantInvalidToken(t, r) })
+	}
+	// Sent twice, even the same valid token is refused.
+	req := httptest.NewRequest("GET", appURL+"/api/me", nil)
+	req.Header.Add("Authorization", "Bearer "+tok.Token)
+	req.Header.Add("Authorization", "Bearer "+tok.Token)
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	wantInvalidToken(t, reply{rec.Code, rec.Result().Header, rec.Body.String()})
+
+	// The scheme is case-insensitive.
+	for _, scheme := range []string{"bearer", "BEARER", "beAreR"} {
+		want(t, f.sendWith("GET", "/api/me", nil, "", map[string]string{"Authorization": scheme + " " + tok.Token}), http.StatusOK, "")
+	}
+	// A signed-out request with no Authorization header is unchanged.
+	want(t, f.sendWith("GET", "/api/me", nil, "", nil), http.StatusUnauthorized, errBody("unauthenticated"))
+}
+
+// The session's sign-in and sign-out use the cookie only, and a cookie
+// write keeps its CSRF check.
+func TestTokensAndTheSession(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	admin := f.signIn(adminName, adminPassword)
+	tok := f.createToken(admin, "cli")
+	auth := map[string]string{"Origin": appURL, "Authorization": "Bearer " + tok.Token}
+
+	// A token does not sign out, and does not stop a sign-in from the app.
+	want(t, f.bearer("DELETE", "/api/session", nil, tok.Token), http.StatusUnauthorized, errBody("unauthenticated"))
+	r := f.sendWith("POST", "/api/session", map[string]string{"username": adminName, "password": adminPassword}, "", auth)
+	want(t, r, http.StatusNoContent, "")
+	again := r.cookie(t).Value
+	// Nor does it skip the sign-in's write check.
+	want(t, f.sendWith("POST", "/api/session", map[string]string{"username": adminName, "password": adminPassword}, "",
+		map[string]string{"Referer": "http://127.0.0.1:3001/deck/", "Authorization": "Bearer " + tok.Token}), http.StatusForbidden, errBody("forbidden"))
+	want(t, f.sendWith("DELETE", "/api/session", nil, again, auth), http.StatusNoContent, "")
+	want(t, f.send("GET", "/api/me", nil, again), http.StatusUnauthorized, errBody("unauthenticated"))
+	want(t, f.bearer("GET", "/api/me", nil, tok.Token), http.StatusOK, "")
+
+	// Cookie writes from elsewhere, or with a body that is not JSON, are
+	// still refused.
+	for _, h := range []map[string]string{
+		{"Referer": "http://127.0.0.1:3001/deck/"},
+		{"Sec-Fetch-Site": "same-origin"},
+		{"Origin": appURL, "Content-Type": "text/plain"},
+	} {
+		want(t, f.sendWith("POST", "/api/tokens", map[string]string{"name": "stolen"}, admin, h), http.StatusForbidden, errBody("forbidden"))
+		if h["Content-Type"] == "" {
+			want(t, f.sendWith("DELETE", "/api/tokens/"+itoa(tok.ID), nil, admin, h), http.StatusForbidden, errBody("forbidden"))
+		}
+	}
+	want(t, f.bearer("GET", "/api/tokens", nil, tok.Token), http.StatusOK,
+		`{"tokens":[{"id":`+itoa(tok.ID)+`,"name":"cli","createdAt":"`+tok.CreatedAt+`"}]}`)
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/config"
@@ -27,9 +28,10 @@ const secureSessionCookie = "__Host-" + SessionCookie
 // maxBody bounds a JSON request body; the largest is a sign-in or a new user.
 const maxBody = 64 << 10
 
-// api serves /api/*. Every request passes the write check and, except for
-// the sign-in, the session check before routing, so a signed-out client gets
-// the same 401 for every path and cannot learn which ones exist.
+// api serves /api/*. A request with an Authorization header is checked as a
+// personal API token; any other request passes the write check and, except
+// for the sign-in, the session check before routing, so a signed-out client
+// gets the same 401 for every path and cannot learn which ones exist.
 type api struct {
 	users  *auth.Service
 	origin string // PUBLIC_URL as scheme://host:port; "" refuses every write
@@ -49,6 +51,9 @@ func newAPI(users *auth.Service, publicURL string, log *slog.Logger) *api {
 	m.HandleFunc("POST /api/session", a.signIn)
 	m.HandleFunc("DELETE /api/session", a.signOut)
 	m.HandleFunc("GET /api/me", a.me)
+	m.HandleFunc("GET /api/tokens", a.listTokens)
+	m.HandleFunc("POST /api/tokens", a.createToken)
+	m.HandleFunc("DELETE /api/tokens/{id}", a.revokeToken)
 	m.HandleFunc("GET /api/admin/users", a.listUsers)
 	m.HandleFunc("POST /api/admin/users", a.createUser)
 	m.HandleFunc("DELETE /api/admin/users/{id}", a.deleteUser)
@@ -70,15 +75,26 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if !safeMethod(r.Method) && !a.writeAllowed(r) {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
+	var (
+		user identity.User
+		err  error
+	)
+	if _, ok := r.Header["Authorization"]; ok && r.URL.Path != "/api/session" {
+		// A browser never attaches a token by itself, so a token request
+		// needs no CSRF check, and the cookie is ignored. The session's
+		// sign-in and sign-out stay cookie-only.
+		user, err = a.users.AuthenticateToken(r.Context(), bearerToken(r))
+	} else {
+		if !safeMethod(r.Method) && !a.writeAllowed(r) {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/session" {
+			a.mux.ServeHTTP(w, r)
+			return
+		}
+		user, err = a.users.Authenticate(r.Context(), a.sessionToken(r))
 	}
-	if r.Method == http.MethodPost && r.URL.Path == "/api/session" {
-		a.mux.ServeHTTP(w, r)
-		return
-	}
-	user, err := a.users.Authenticate(r.Context(), a.sessionToken(r))
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -126,6 +142,22 @@ func (a *api) writeAllowed(r *http.Request) bool {
 		}
 	}
 	return true
+}
+
+// bearerToken returns the token of the one "Bearer <token>" Authorization
+// header (the scheme in any case), or "" when the header is malformed, has
+// another scheme or is sent more than once; "" is never a valid token.
+func bearerToken(r *http.Request) string {
+	vs := r.Header.Values("Authorization")
+	if len(vs) != 1 {
+		return ""
+	}
+	scheme, token, ok := strings.Cut(vs[0], " ")
+	token = strings.TrimLeft(token, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" || strings.ContainsAny(token, " \t") {
+		return ""
+	}
+	return token
 }
 
 // sessionToken returns the session cookie's value, or "" (signed out) when
@@ -222,6 +254,57 @@ type groupJSON struct {
 
 func (a *api) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toUserJSON(actor(r)))
+}
+
+// tokenJSON is a personal API token as the API lists it; the raw token is
+// only in the answer that creates it.
+type tokenJSON struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"createdAt"`
+}
+
+func toTokenJSON(t identity.APIToken) tokenJSON {
+	return tokenJSON{ID: t.ID, Name: t.Name, CreatedAt: t.CreatedAt.UTC().Format(time.RFC3339)}
+}
+
+func (a *api) listTokens(w http.ResponseWriter, r *http.Request) {
+	tokens, err := a.users.ListTokens(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	out := make([]tokenJSON, len(tokens))
+	for i, t := range tokens {
+		out[i] = toTokenJSON(t)
+	}
+	writeJSON(w, http.StatusOK, map[string][]tokenJSON{"tokens": out})
+}
+
+func (a *api) createToken(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	t, raw, err := a.users.CreateToken(r.Context(), actor(r), in.Name)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		tokenJSON
+		Token string `json:"token"`
+	}{toTokenJSON(t), raw})
+}
+
+func (a *api) revokeToken(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	a.noContent(w, r, a.users.RevokeToken(r.Context(), actor(r), id))
 }
 
 func (a *api) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -362,6 +445,9 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
+	case errors.Is(err, auth.ErrInvalidToken):
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		writeError(w, http.StatusUnauthorized, "invalid_token")
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		writeError(w, http.StatusUnauthorized, "invalid_credentials")
 	case errors.Is(err, auth.ErrTooManyAttempts):
@@ -404,6 +490,7 @@ var errorMessages = map[string]string{
 	"invalid_group_name":  "Use 1 to 64 characters without control characters for the group name.",
 	"last_admin":          "The last admin cannot be removed.",
 	"idp_group":           "Groups from single sign-on are managed by the identity provider.",
+	"invalid_token":       "The API token is not valid.",
 	"invalid_token_name":  "Use 1 to 64 characters without control characters for the token name.",
 }
 
