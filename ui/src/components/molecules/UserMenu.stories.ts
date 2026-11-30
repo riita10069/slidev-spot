@@ -20,3 +20,9 @@ export const SigningOut: Story = { args: { pending: true } }
 export const AdminJapanese: Story = { args: { username: 'admin', isAdmin: true }, globals: { locale: 'ja' } }
 
 export const AdminDark: Story = { args: { username: 'admin', isAdmin: true }, globals: { theme: 'dark' } }
+
+// On a phone the links, the user and Sign out wrap onto rows.
+export const AdminMobile: Story = {
+  args: { username: 'admin', isAdmin: true },
+  globals: { locale: 'ja', viewport: { value: 'mobile1' } },
+}

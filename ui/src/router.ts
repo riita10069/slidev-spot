@@ -57,6 +57,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       { path: signInPath, component: SignInPage, meta: { public: true } },
       // Only admins load the admin screen's code.
       { path: '/admin', component: () => import('./pages/AdminPage.vue'), meta: { admin: true } },
+      // Any signed-in user's own settings (API tokens).
+      { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
       // Pages that do not exist (yet) go home; the server has already
       // checked the session for them.
       { path: '/:rest(.*)*', redirect: '/' },

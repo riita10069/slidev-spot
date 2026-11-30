@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiError, json, mockFetch } from '../test/fetch'
-import { adminErrorKey, api, ApiError, errorKey, setUnauthenticatedHandler } from './client'
+import { adminErrorKey, api, ApiError, errorKey, setUnauthenticatedHandler, tokenErrorKey } from './client'
 
 describe('api client', () => {
   afterEach(() => {
@@ -122,5 +122,42 @@ describe('admin api', () => {
 
   it('maps anything else to the generic message', () => {
     expect(adminErrorKey(new Error('boom'))).toBe('error.generic')
+  })
+})
+
+describe('token api', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists, creates and revokes tokens', async () => {
+    const token = { id: 7, name: 'laptop', createdAt: '2026-11-30T09:12:00Z' }
+    const calls = mockFetch({
+      'GET /api/tokens': () => json(200, { tokens: [token] }),
+      'POST /api/tokens': () => json(201, { ...token, token: 'ssp_x' }),
+      'DELETE /api/tokens/7': () => new Response(null, { status: 204 }),
+    })
+    expect(await api.listTokens()).toEqual([token])
+    expect(await api.createToken('laptop')).toEqual({ ...token, token: 'ssp_x' })
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ name: 'laptop' })
+    expect(await api.revokeToken(7)).toBeUndefined()
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/tokens',
+      'POST /api/tokens',
+      'DELETE /api/tokens/7',
+    ])
+  })
+
+  it.each([
+    ['invalid_token_name', 'settings.error.invalid_token_name'],
+    ['not_found', 'settings.error.not_found'],
+    ['username_taken', 'error.generic'],
+    ['internal', 'error.generic'],
+  ])('maps %s to %s', (code, key) => {
+    expect(tokenErrorKey(new ApiError(400, code))).toBe(key)
+  })
+
+  it('maps anything else to the generic message', () => {
+    expect(tokenErrorKey(new Error('boom'))).toBe('error.generic')
   })
 })

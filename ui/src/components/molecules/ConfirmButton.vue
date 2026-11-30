@@ -5,10 +5,19 @@ import AppButton from '../atoms/AppButton.vue'
 
 // A removal in two steps: the first press asks, the second (red) one
 // removes. label names what goes, for screen readers ("Remove aiko");
-// describedby points at a reason when the button is disabled.
+// describedby points at a reason when the button is disabled. action and
+// confirmText replace the words on the two buttons ("Remove", "Remove for
+// good"), for a removal with another name, such as revoking a token.
 const props = withDefaults(
-  defineProps<{ label: string; disabled?: boolean; pending?: boolean; describedby?: string }>(),
-  { disabled: false, pending: false, describedby: undefined },
+  defineProps<{
+    label: string
+    disabled?: boolean
+    pending?: boolean
+    describedby?: string
+    action?: string
+    confirmText?: string
+  }>(),
+  { disabled: false, pending: false, describedby: undefined, action: undefined, confirmText: undefined },
 )
 const emit = defineEmits<{ confirm: [] }>()
 const { t } = useI18n()
@@ -67,7 +76,7 @@ watch(
       <span v-if="asking" key="asking" class="steps" role="group" :aria-label="label">
         <AppButton variant="secondary" class="cancel" @click="cancel">{{ t('admin.cancel') }}</AppButton>
         <AppButton variant="danger" class="confirm" :disabled="disabled || pending" @click="confirm">
-          {{ t('admin.confirm') }}
+          {{ confirmText ?? t('admin.confirm') }}
         </AppButton>
       </span>
       <AppButton
@@ -80,7 +89,7 @@ watch(
         :disabled="disabled || pending"
         @click="ask"
       >
-        {{ t('admin.remove') }}
+        {{ action ?? t('admin.remove') }}
       </AppButton>
     </Transition>
   </span>

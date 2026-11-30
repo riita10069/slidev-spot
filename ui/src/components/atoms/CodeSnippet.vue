@@ -3,7 +3,13 @@ import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from '../../i18n'
 import AppButton from './AppButton.vue'
 
-const props = defineProps<{ code: string }>()
+// prompt shows the shell's "$" before a command; a value to paste (a
+// token) has none. copyLabel names the copy button for screen readers when
+// "Copy" alone would not say what it copies.
+const props = withDefaults(defineProps<{ code: string; prompt?: boolean; copyLabel?: string }>(), {
+  prompt: true,
+  copyLabel: undefined,
+})
 const { t } = useI18n()
 
 const copied = ref(false)
@@ -38,9 +44,9 @@ onBeforeUnmount(() => clearTimeout(timer))
 <template>
   <div class="code-snippet">
     <code ref="codeEl" class="code"
-      ><span class="prompt" aria-hidden="true">$</span><span class="text">{{ code }}</span></code
+      ><span v-if="prompt" class="prompt" aria-hidden="true">$</span><span class="text">{{ code }}</span></code
     >
-    <AppButton variant="secondary" class="copy" @click="copy">
+    <AppButton variant="secondary" class="copy" :aria-label="copied ? undefined : copyLabel" @click="copy">
       <Transition name="swap" mode="out-in">
         <span v-if="copied" key="copied" class="copied">{{ t('code.copied') }}</span>
         <span v-else key="copy">{{ t('code.copy') }}</span>

@@ -47,4 +47,21 @@ describe('CodeSnippet', () => {
     expect(snippet.find('button').text()).toBe('Copied')
     snippet.unmount()
   })
+
+  it('shows the shell prompt unless told not to, and names the copy button', () => {
+    expect(mount(CodeSnippet, { props: { code: 'ls' } }).find('.prompt').exists()).toBe(true)
+    const token = mount(CodeSnippet, { props: { code: 'ssp_x', prompt: false, copyLabel: 'Copy the token' } })
+    expect(token.find('.prompt').exists()).toBe(false)
+    expect(token.get('.code').text()).toBe('ssp_x')
+    expect(token.get('button').attributes('aria-label')).toBe('Copy the token')
+  })
+
+  it('names the copy button "Copied" once it has copied', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+    const token = mount(CodeSnippet, { props: { code: 'ssp_x', prompt: false, copyLabel: 'Copy the token' } })
+    await token.get('button').trigger('click')
+    await flushPromises()
+    expect(token.get('button').attributes('aria-label')).toBeUndefined()
+    expect(token.get('button').text()).toBe('Copied')
+  })
 })

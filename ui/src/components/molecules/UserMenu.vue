@@ -14,7 +14,8 @@ const initial = computed(() => props.username.slice(0, 1).toUpperCase())
 
 <template>
   <nav class="user-menu">
-    <RouterLink v-if="isAdmin" class="admin-link" to="/admin">{{ t('session.admin') }}</RouterLink>
+    <RouterLink v-if="isAdmin" class="nav-link" to="/admin">{{ t('session.admin') }}</RouterLink>
+    <RouterLink class="nav-link" to="/settings">{{ t('session.settings') }}</RouterLink>
     <span class="user">
       <span class="avatar" aria-hidden="true">{{ initial }}</span>
       <span class="username">{{ username }}</span>
@@ -34,7 +35,7 @@ const initial = computed(() => props.username.slice(0, 1).toUpperCase())
   gap: var(--space-3);
   min-width: 0;
 }
-.admin-link {
+.nav-link {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-min);
@@ -47,10 +48,10 @@ const initial = computed(() => props.username.slice(0, 1).toUpperCase())
     background-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out);
 }
-.admin-link.router-link-active {
+.nav-link.router-link-active {
   color: var(--color-accent);
 }
-.admin-link:hover {
+.nav-link:hover {
   background: var(--color-surface-raised);
   color: var(--color-text);
 }

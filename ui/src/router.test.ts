@@ -124,6 +124,25 @@ describe('router guard', () => {
     expect(app.find('h1').text()).toBe('Admin')
   })
 
+  it('opens /settings for any signed-in user', async () => {
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/tokens': () => json(200, { tokens: [] }),
+    })
+    const { router, app } = await start('/settings')
+    expect(router.currentRoute.value.path).toBe('/settings')
+    // The page's code loads lazily, which can take longer than a flush.
+    await vi.waitFor(() => expect(app.find('h1').text()).toBe('Settings'))
+    expect(calls.some((c) => c.path === '/api/tokens')).toBe(true)
+  })
+
+  it('sends a visitor to sign in before /settings', async () => {
+    mockFetch({ 'GET /api/me': () => apiError(401, 'unauthenticated') })
+    const { router } = await start('/settings')
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(router.currentRoute.value.query).toEqual({ next: '/settings' })
+  })
+
   it('sends unknown pages home', async () => {
     mockFetch({ 'GET /api/me': () => json(200, aiko) })
     const { router } = await start('/no/such/page')

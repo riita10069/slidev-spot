@@ -107,7 +107,7 @@ func runToken(ctx context.Context, args []string, getenv func(string) string, st
 	case errors.Is(err, auth.ErrAmbiguousAccount) && source == auth.SourceAny:
 		return fail(prefix, exitFailed, fmt.Sprintf("more than one account is named %q; add --local or --sso to pick one", *user))
 	case errors.Is(err, auth.ErrAmbiguousAccount):
-		// Two SSO accounts from different providers can share a name.
+		// Two SSO accounts from different providers can have the same name.
 		return fail(prefix, exitFailed, fmt.Sprintf("more than one SSO account is named %q; sign in as that account and make the token with POST /api/tokens", *user))
 	case errors.Is(err, identity.ErrInvalidTokenName):
 		return fail(prefix, exitFailed, "--name must be 1 to 64 characters without control characters")

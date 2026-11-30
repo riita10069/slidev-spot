@@ -137,6 +137,7 @@ A client that is not a browser (curl, a script) sends neither header and is not 
 (with curl, `-H 'Content-Type: application/json'` next to `-d`). The API sends no CORS headers.
 
 A script, the CLI or an AI agent can use a personal API token instead of the cookie: `Authorization: Bearer ssp_...` (the scheme in any case).
+Anyone signed in makes and revokes their own tokens on the Settings screen (`/settings`, linked from the header); a new token is shown there once.
 The token acts as the user who made it, the cookie is then ignored, and no `Origin`, `Referer` or JSON check applies, since a browser never
 sends the header by itself. A revoked, unknown or malformed token, or another scheme, gets `401 invalid_token` with
 `WWW-Authenticate: Bearer error="invalid_token"`. `POST` and `DELETE /api/session` use the cookie only.
@@ -184,7 +185,7 @@ docker exec <container> /slidev-spot token create --user admin --name my-agent
 From a source checkout, after `make build`: `DATA_DIR=./data bin/slidev-spot token create --user admin --name my-agent`.
 
 Standard output is the token and a newline, nothing else, so `T=$(...)` captures it; the token is shown only there and never logged.
-`--name` labels it in `GET /api/tokens`, where the user can revoke it. A local account and an SSO account can have the same name: then add
+`--name` labels it in `GET /api/tokens` and on the Settings screen, where the user can revoke it. A local account and an SSO account can have the same name: then add
 `--local` or `--sso`. An SSO account exists only after its first sign-in. Every failure is one line on standard error, with exit code `2` for
 a wrong command line and `1` otherwise (no such account, an invalid `--name`, no database in `DATA_DIR`).
 

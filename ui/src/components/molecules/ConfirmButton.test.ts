@@ -120,4 +120,13 @@ describe('ConfirmButton', () => {
     await confirm.trigger('click')
     expect(w.emitted('confirm')).toBeUndefined()
   })
+
+  it('takes other words for the two steps', async () => {
+    const w = mountIt(ConfirmButton, {
+      props: { label: 'Revoke the token laptop', action: 'Revoke', confirmText: 'Revoke for good' },
+    })
+    expect(w.get('button.ask').text()).toBe('Revoke')
+    await w.get('button.ask').trigger('click')
+    expect(w.get('button.confirm').text()).toBe('Revoke for good')
+  })
 })

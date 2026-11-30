@@ -32,6 +32,19 @@ export interface Group {
   members: User[]
 }
 
+// A personal API token as the API lists it: the token itself is never
+// listed. createdAt is an RFC 3339 time in UTC.
+export interface ApiToken {
+  id: number
+  name: string
+  createdAt: string
+}
+
+// The answer that creates a token is the only one with the token in it.
+export interface CreatedApiToken extends ApiToken {
+  token: string
+}
+
 // ApiError carries the HTTP status and the stable code from the server's
 // {"error": {"code": ..., "message": ...}} body ("network" when no answer
 // came). The UI shows its own translated text for the code, not the
@@ -99,6 +112,9 @@ export const api = {
     request<void>('PUT', `/api/admin/groups/${groupId}/members/${userId}`),
   removeMember: (groupId: number, userId: number) =>
     request<void>('DELETE', `/api/admin/groups/${groupId}/members/${userId}`),
+  listTokens: async () => (await request<{ tokens: ApiToken[] }>('GET', '/api/tokens')).tokens,
+  createToken: (name: string) => request<CreatedApiToken>('POST', '/api/tokens', { name }),
+  revokeToken: (id: number) => request<void>('DELETE', `/api/tokens/${id}`),
 }
 
 const adminErrors = [
@@ -119,6 +135,17 @@ const adminErrors = [
 export function adminErrorKey(err: unknown): MessageKey {
   if (err instanceof ApiError && (adminErrors as readonly string[]).includes(err.code)) {
     return `admin.error.${err.code as (typeof adminErrors)[number]}`
+  }
+  return 'error.generic'
+}
+
+const tokenErrors = ['invalid_token_name', 'not_found'] as const
+
+// tokenErrorKey maps a token API error to its message; any other failure
+// gets the generic one.
+export function tokenErrorKey(err: unknown): MessageKey {
+  if (err instanceof ApiError && (tokenErrors as readonly string[]).includes(err.code)) {
+    return `settings.error.${err.code as (typeof tokenErrors)[number]}`
   }
   return 'error.generic'
 }
