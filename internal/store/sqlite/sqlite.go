@@ -93,6 +93,37 @@ var migrations = []string{
 	INSERT INTO sqlite_sequence (name, seq) SELECT 'groups_new', seq FROM sqlite_sequence WHERE name = 'groups';
 	DROP TABLE groups;
 	ALTER TABLE groups_new RENAME TO groups;`,
+
+	// 3: personal API tokens. Only the SHA-256 digest of a token is kept.
+	// Names are not unique: a script may make a token of the same name
+	// again and again.
+	`CREATE TABLE api_tokens (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		token_hash TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX api_tokens_user_id ON api_tokens (user_id);`,
+
+	// 4: published decks and the server's secrets. A deck's files live
+	// under DATA_DIR/decks/<id>/<content_id>; a user's decks go with the
+	// user, and the startup sweep removes their files.
+	`CREATE TABLE decks (
+		id         TEXT PRIMARY KEY,
+		owner_id   INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		title      TEXT NOT NULL,
+		content_id TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		UNIQUE (owner_id, name)
+	);
+	CREATE INDEX decks_owner_updated ON decks (owner_id, updated_at);
+	CREATE TABLE secrets (
+		name  TEXT PRIMARY KEY,
+		value BLOB NOT NULL
+	);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

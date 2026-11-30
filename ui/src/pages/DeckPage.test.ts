@@ -1,0 +1,118 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+import App from '../App.vue'
+import { createAppRouter } from '../router'
+import { currentUser } from '../session'
+import { sampleDecks } from '../test/fake-deck-api'
+import { apiError, json, mockFetch } from '../test/fetch'
+
+const aiko = { id: 2, username: 'aiko', role: 'user' }
+const deck = sampleDecks[0]!
+const path = `/api/decks/${deck.id}`
+
+async function open(to: string) {
+  const router = createAppRouter(createMemoryHistory())
+  const app = mount(App, { global: { plugins: [router] }, attachTo: document.body })
+  await router.push(to)
+  await flushPromises()
+  return { router, app }
+}
+
+describe('DeckPage', () => {
+  beforeEach(() => {
+    currentUser.value = null
+    document.documentElement.lang = 'en'
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.documentElement.lang = ''
+    document.body.innerHTML = ''
+  })
+
+  it('frames the deck with its title and a link home', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
+    })
+    const { app } = await open(`/decks/${deck.id}`)
+    expect(app.get('h1').text()).toBe(deck.title)
+    expect(app.get('a.back').attributes('href')).toBe('/')
+    const iframe = app.get('iframe')
+    expect(iframe.attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')
+    expect(iframe.attributes('title')).toBe(deck.title)
+    expect(iframe.attributes('sandbox')).toBe('allow-scripts allow-same-origin')
+    expect(iframe.attributes('allow')).toBe('fullscreen; screen-wake-lock')
+    await iframe.trigger('load')
+    expect(document.activeElement).toBe(iframe.element)
+  })
+
+  it('asks for a fresh frame URL on every visit', async () => {
+    let n = 0
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': () => json(200, { decks: sampleDecks }),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: `http://127.0.0.1:3001/?spot_grant=${++n}` }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=1')
+    await router.push('/')
+    await flushPromises()
+    await router.push(`/decks/${deck.id}`)
+    await flushPromises()
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=2')
+    expect(calls.filter((c) => c.path === path)).toHaveLength(2)
+  })
+
+  it('says so when the deck is not found', async () => {
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
+    const { app } = await open('/decks/nope')
+    expect(app.get('h1').text()).toBe('Deck not found')
+    expect(app.find('iframe').exists()).toBe(false)
+    expect(app.find('button.retry').exists()).toBe(false)
+    expect(app.get('a.back').text()).toBe('All decks')
+  })
+
+  it('offers a retry when opening fails', async () => {
+    let fail = true
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () =>
+        fail ? apiError(500, 'internal') : json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }),
+    })
+    const { app } = await open(`/decks/${deck.id}`)
+    expect(app.get('[role="alert"]').text()).toBe('Could not open this deck.')
+    expect(app.find('iframe').exists()).toBe(false)
+    fail = false
+    await app.get('button.retry').trigger('click')
+    await flushPromises()
+    expect(app.find('[role="alert"]').exists()).toBe(false)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=g')
+  })
+
+  it('shows only the newest deck when the id changes during a load', async () => {
+    const other = sampleDecks[1]!
+    let answerFirst: (r: Response) => void = () => {}
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => new Promise<Response>((resolve) => (answerFirst = resolve)),
+      [`GET /api/decks/${other.id}`]: () => json(200, { ...other, frameUrl: 'http://127.0.0.1:3001/?spot_grant=b' }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    expect(app.get('[role="status"]').text()).toBe('Opening the deck…')
+    await router.push(`/decks/${other.id}`)
+    await flushPromises()
+    answerFirst(json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=a' }))
+    await flushPromises()
+    expect(app.get('h1').text()).toBe(other.title)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=b')
+  })
+
+  it('speaks Japanese', async () => {
+    document.documentElement.lang = 'ja'
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
+    const { app } = await open('/decks/nope')
+    expect(app.get('h1').text()).toBe('資料が見つかりません')
+    expect(app.get('a.back').text()).toBe('資料の一覧')
+  })
+})

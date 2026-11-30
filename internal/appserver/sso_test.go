@@ -355,7 +355,7 @@ func TestSSOCallbackSignsIn(t *testing.T) {
 	if r.status != http.StatusFound || r.header.Get("Location") != "/" {
 		t.Fatalf("second callback = %d %q", r.status, r.header.Get("Location"))
 	}
-	want(t, f.send("GET", "/api/me", nil, sess.Value), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+	want(t, f.send("GET", "/api/me", nil, sess.Value), http.StatusUnauthorized, errBody("unauthenticated"))
 	want(t, f.send("GET", "/api/me", nil, r.cookie(t).Value), http.StatusOK, "")
 	want(t, f.send("GET", "/api/admin/groups", nil, admin), http.StatusOK,
 		`{"groups":[{"id":2,"name":"everyone","source":"idp","members":[{"id":2,"username":"aiko@example.com","role":"user","source":"sso"}]},`+
@@ -524,9 +524,9 @@ func TestIdPGroupIsReadOnly(t *testing.T) {
 		t.Fatalf("callback = %d %q", r.status, r.header.Get("Location"))
 	}
 	// Group 1 is "everyone" from the provider, user 2 is chika.
-	want(t, f.send("PUT", "/api/admin/groups/1/members/1", nil, admin), http.StatusConflict, `{"error":"idp_group"}`)
-	want(t, f.send("DELETE", "/api/admin/groups/1/members/2", nil, admin), http.StatusConflict, `{"error":"idp_group"}`)
-	want(t, f.send("DELETE", "/api/admin/groups/1", nil, admin), http.StatusConflict, `{"error":"idp_group"}`)
+	want(t, f.send("PUT", "/api/admin/groups/1/members/1", nil, admin), http.StatusConflict, errBody("idp_group"))
+	want(t, f.send("DELETE", "/api/admin/groups/1/members/2", nil, admin), http.StatusConflict, errBody("idp_group"))
+	want(t, f.send("DELETE", "/api/admin/groups/1", nil, admin), http.StatusConflict, errBody("idp_group"))
 	// A local group of the same name is the admins' own.
 	want(t, f.send("POST", "/api/admin/groups", map[string]string{"name": "everyone"}, admin), http.StatusCreated,
 		`{"id":2,"name":"everyone","source":"local","members":[]}`)

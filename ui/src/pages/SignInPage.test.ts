@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
-import { json, mockFetch } from '../test/fetch'
+import { apiError, json, mockFetch } from '../test/fetch'
 
 async function signInPage(path = '/signin') {
   const router = createAppRouter(createMemoryHistory())
@@ -110,7 +110,7 @@ describe('SignInPage', () => {
 
   it('replaces the SSO error with the form\'s own when the form is sent', async () => {
     document.documentElement.dataset.sso = 'on'
-    mockFetch({ 'POST /api/session': () => json(401, { error: 'invalid_credentials' }) })
+    mockFetch({ 'POST /api/session': () => apiError(401, 'invalid_credentials') })
     const { app } = await signInPage('/signin?error=sso_failed')
     await send(app, 'admin', 'wrong-password')
     expect(app.findAll('[role="alert"]').map((a) => a.text())).toEqual([
@@ -126,7 +126,7 @@ describe('SignInPage', () => {
   })
 
   it('shows one message whichever field was wrong', async () => {
-    mockFetch({ 'POST /api/session': () => json(401, { error: 'invalid_credentials' }) })
+    mockFetch({ 'POST /api/session': () => apiError(401, 'invalid_credentials') })
     const { router, app } = await signInPage()
     await send(app, 'nobody', 'pw-12345678')
     const first = app.get('[role="alert"]').text()
@@ -139,7 +139,7 @@ describe('SignInPage', () => {
 
   it('says to wait when throttled', async () => {
     document.documentElement.lang = 'ja'
-    mockFetch({ 'POST /api/session': () => json(429, { error: 'too_many_attempts' }) })
+    mockFetch({ 'POST /api/session': () => apiError(429, 'too_many_attempts') })
     const { app } = await signInPage()
     await send(app, 'admin', 'pw-12345678')
     expect(app.get('[role="alert"]').text()).toBe(
@@ -155,12 +155,13 @@ describe('SignInPage', () => {
         return new Response(null, { status: 204 })
       },
       'GET /api/me': () =>
-        signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : json(401, { error: 'unauthenticated' }),
+        signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : apiError(401, 'unauthenticated'),
+      'GET /api/decks': () => json(200, { decks: [] }),
     })
     const { router, app } = await signInPage()
     await send(app, 'admin', 'pw-12345678')
     expect(router.currentRoute.value.path).toBe('/')
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/session', 'GET /api/me'])
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/session', 'GET /api/me', 'GET /api/decks'])
     expect(app.text()).toContain('admin')
     expect(app.find('form').exists()).toBe(false)
   })
@@ -173,7 +174,7 @@ describe('SignInPage', () => {
         return new Response(null, { status: 204 })
       },
       'GET /api/me': () =>
-        signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : json(401, { error: 'unauthenticated' }),
+        signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : apiError(401, 'unauthenticated'),
       'GET /api/admin/users': () => json(200, { users: [] }),
       'GET /api/admin/groups': () => json(200, { groups: [] }),
     })
@@ -193,7 +194,7 @@ describe('SignInPage', () => {
           return new Response(null, { status: 204 })
         },
         'GET /api/me': () =>
-          signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : json(401, { error: 'unauthenticated' }),
+          signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : apiError(401, 'unauthenticated'),
       })
       const { router, app } = await signInPage(`/signin?next=${encodeURIComponent(next)}`)
       await send(app, 'admin', 'pw-12345678')

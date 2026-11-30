@@ -32,8 +32,36 @@ export interface Group {
   members: User[]
 }
 
+// A personal API token as the API lists it: the token itself is never
+// listed. createdAt is an RFC 3339 time in UTC.
+export interface ApiToken {
+  id: number
+  name: string
+  createdAt: string
+}
+
+// The answer that creates a token is the only one with the token in it.
+export interface CreatedApiToken extends ApiToken {
+  token: string
+}
+
+// A deck as the API shows it. updatedAt is an RFC 3339 time in UTC; the
+// list comes newest first. frameUrl, only from getDeck, opens the deck's SPA
+// on the decks origin with a grant that lasts a minute, so every visit to a
+// deck page asks for a new one.
+export interface Deck {
+  id: string
+  name: string
+  title: string
+  url: string
+  updatedAt: string
+  frameUrl?: string
+}
+
 // ApiError carries the HTTP status and the stable code from the server's
-// {"error": code} body ("network" when no answer came).
+// {"error": {"code": ..., "message": ...}} body ("network" when no answer
+// came). The UI shows its own translated text for the code, not the
+// server's English message.
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -69,8 +97,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) {
     let code = 'internal'
     try {
-      const data = (await res.json()) as { error?: unknown }
-      if (typeof data.error === 'string') code = data.error
+      const data = (await res.json()) as { error?: { code?: unknown } | null }
+      if (typeof data.error?.code === 'string') code = data.error.code
     } catch {
       // Not JSON (a proxy's error page): keep "internal".
     }
@@ -97,6 +125,11 @@ export const api = {
     request<void>('PUT', `/api/admin/groups/${groupId}/members/${userId}`),
   removeMember: (groupId: number, userId: number) =>
     request<void>('DELETE', `/api/admin/groups/${groupId}/members/${userId}`),
+  listTokens: async () => (await request<{ tokens: ApiToken[] }>('GET', '/api/tokens')).tokens,
+  createToken: (name: string) => request<CreatedApiToken>('POST', '/api/tokens', { name }),
+  revokeToken: (id: number) => request<void>('DELETE', `/api/tokens/${id}`),
+  listDecks: async () => (await request<{ decks: Deck[] }>('GET', '/api/decks')).decks,
+  getDeck: (id: string) => request<Deck & { frameUrl: string }>('GET', `/api/decks/${encodeURIComponent(id)}`),
 }
 
 const adminErrors = [
@@ -117,6 +150,17 @@ const adminErrors = [
 export function adminErrorKey(err: unknown): MessageKey {
   if (err instanceof ApiError && (adminErrors as readonly string[]).includes(err.code)) {
     return `admin.error.${err.code as (typeof adminErrors)[number]}`
+  }
+  return 'error.generic'
+}
+
+const tokenErrors = ['invalid_token_name', 'not_found'] as const
+
+// tokenErrorKey maps a token API error to its message; any other failure
+// gets the generic one.
+export function tokenErrorKey(err: unknown): MessageKey {
+  if (err instanceof ApiError && (tokenErrors as readonly string[]).includes(err.code)) {
+    return `settings.error.${err.code as (typeof tokenErrors)[number]}`
   }
   return 'error.generic'
 }

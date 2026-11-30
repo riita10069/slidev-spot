@@ -1,0 +1,215 @@
+<script setup lang="ts">
+import { nextTick, onMounted, ref } from 'vue'
+import { api, ApiError, tokenErrorKey, type ApiToken, type CreatedApiToken } from '../api/client'
+import AppHeading from '../components/atoms/AppHeading.vue'
+import FormError from '../components/atoms/FormError.vue'
+import StatusMessage from '../components/atoms/StatusMessage.vue'
+import UserMenu from '../components/molecules/UserMenu.vue'
+import AppHeader from '../components/organisms/AppHeader.vue'
+import TokenCreateForm from '../components/organisms/TokenCreateForm.vue'
+import TokenList from '../components/organisms/TokenList.vue'
+import PageLayout from '../components/templates/PageLayout.vue'
+import { useI18n } from '../i18n'
+import { currentUser, useSignOut } from '../session'
+
+// The signed-in user's own settings: the personal API tokens that the CLI
+// and AI agents use. A new token is shown once; the list never has it.
+const { t } = useI18n()
+const { signingOut, signOutFailed, signOut } = useSignOut()
+
+const tokens = ref<ApiToken[]>([])
+const loading = ref(true)
+const loadFailed = ref(false)
+// The one line that says how the last revoke went.
+const notice = ref<{ ok: boolean; text: string } | null>(null)
+const pending = ref<number[]>([])
+
+const form = ref<InstanceType<typeof TokenCreateForm> | null>(null)
+const formError = ref<string | null>(null)
+const creating = ref(false)
+const created = ref<CreatedApiToken | null>(null)
+
+// Bumped by every change this page makes, so a list read that started
+// before one is read again instead of undoing it.
+let changes = 0
+
+async function load() {
+  let seen: number
+  do {
+    seen = changes
+    try {
+      const list = await api.listTokens()
+      if (seen === changes) {
+        tokens.value = list
+        loadFailed.value = false
+      }
+    } catch {
+      if (seen === changes) loadFailed.value = true
+    }
+  } while (seen !== changes)
+  loading.value = false
+}
+
+onMounted(load)
+
+async function create(name: string) {
+  creating.value = true
+  try {
+    const token = await api.createToken(name)
+    changes++
+    const listed = { id: token.id, name: token.name, createdAt: token.createdAt }
+    tokens.value = [listed, ...tokens.value.filter((x) => x.id !== token.id)]
+    created.value = token
+    formError.value = null
+    notice.value = null
+    form.value?.reset()
+  } catch (err) {
+    formError.value = t(tokenErrorKey(err))
+  } finally {
+    creating.value = false
+  }
+}
+
+async function revoke(token: ApiToken) {
+  pending.value = [...pending.value, token.id]
+  try {
+    await api.revokeToken(token.id)
+    changes++
+    tokens.value = tokens.value.filter((x) => x.id !== token.id)
+    if (created.value?.id === token.id) created.value = null
+    notice.value = { ok: true, text: t('settings.tokens.revoked', { name: token.name }) }
+    // The pressed button is gone; focus goes to the list heading.
+    await nextTick()
+    document.getElementById('settings-tokens-list')?.focus()
+  } catch (err) {
+    notice.value = { ok: false, text: t(tokenErrorKey(err)) }
+    // Already revoked elsewhere (another tab, the CLI): the list is out of date.
+    if (err instanceof ApiError && err.code === 'not_found') {
+      changes++
+      await load()
+    }
+  } finally {
+    pending.value = pending.value.filter((x) => x !== token.id)
+  }
+}
+</script>
+
+<template>
+  <PageLayout>
+    <template #header>
+      <AppHeader>
+        <UserMenu
+          v-if="currentUser"
+          :username="currentUser.username"
+          :is-admin="currentUser.role === 'admin'"
+          :pending="signingOut"
+          @sign-out="signOut"
+        />
+      </AppHeader>
+    </template>
+    <FormError v-if="signOutFailed" class="block">{{ t('session.signOutFailed') }}</FormError>
+    <AppHeading :level="1" size="3xl" class="title">{{ t('settings.title') }}</AppHeading>
+    <section class="section" aria-labelledby="settings-tokens-title">
+      <AppHeading id="settings-tokens-title" :level="2" size="xl" class="section-title">
+        {{ t('settings.tokens.title') }}
+      </AppHeading>
+      <p class="lead">{{ t('settings.tokens.lead') }}</p>
+      <div class="notice" aria-live="polite">
+        <Transition name="notice" mode="out-in">
+          <StatusMessage v-if="notice?.ok" :key="notice.text">{{ notice.text }}</StatusMessage>
+          <FormError v-else-if="notice" :key="notice.text">{{ notice.text }}</FormError>
+        </Transition>
+      </div>
+      <p v-if="loading" class="loading">{{ t('settings.tokens.loading') }}</p>
+      <FormError v-else-if="loadFailed">{{ t('error.generic') }}</FormError>
+      <div v-else class="panel">
+        <div class="card list">
+          <AppHeading id="settings-tokens-list" :level="3" size="lg" class="card-title" tabindex="-1">
+            {{ t('settings.tokens.list') }}
+          </AppHeading>
+          <TokenList :tokens="tokens" :pending-ids="pending" @revoke="revoke" />
+        </div>
+        <div class="card form">
+          <AppHeading :level="3" size="lg" class="card-title">{{ t('settings.tokens.create') }}</AppHeading>
+          <TokenCreateForm
+            ref="form"
+            :error="formError"
+            :pending="creating"
+            :created="created"
+            @submit="create"
+            @dismiss="created = null"
+          />
+        </div>
+      </div>
+    </section>
+  </PageLayout>
+</template>
+
+<style scoped>
+.block {
+  margin-bottom: var(--space-5);
+}
+.title {
+  margin-bottom: var(--space-6);
+}
+.section-title {
+  margin-bottom: var(--space-2);
+}
+.lead {
+  max-width: 40rem;
+  color: var(--color-text-muted);
+}
+.notice {
+  min-height: var(--space-5);
+  margin: var(--space-4) 0;
+}
+.loading {
+  color: var(--color-text-subtle);
+}
+/* The list is the main thing; the form sits beside it on wide screens and
+   above it on narrow ones. */
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
+  align-items: start;
+  gap: var(--space-5);
+}
+.card {
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+.card-title {
+  margin-bottom: var(--space-4);
+}
+/* The list heading takes focus only from script, after a revoke. */
+.card-title:focus {
+  outline: none;
+}
+@media (max-width: 56rem) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .form {
+    order: -1;
+  }
+}
+@media (max-width: 40rem) {
+  .card {
+    padding: var(--space-4);
+  }
+}
+.notice-enter-active,
+.notice-leave-active {
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+}
+.notice-enter-from,
+.notice-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+</style>

@@ -1,0 +1,43 @@
+import type { Decorator, Meta, StoryObj } from '@storybook/vue3-vite'
+import type { Me } from '../api/client'
+import { currentUser } from '../session'
+import { fakeDeckFetch, sampleDecks } from '../test/fake-deck-api'
+import DeckPage from './DeckPage.vue'
+
+// An in-memory deck API answers; its frame URL is a stand-in deck whose
+// slides the arrow keys turn.
+const aiko: Me = { id: 2, username: 'aiko', role: 'user', source: 'local' }
+const withAPI: Decorator = (story) => {
+  currentUser.value = aiko
+  window.fetch = fakeDeckFetch(aiko, sampleDecks)
+  return { components: { story }, template: '<story />' }
+}
+
+const failing: Decorator = (story) => {
+  currentUser.value = aiko
+  window.fetch = async () => new Response('{"error":{"code":"internal","message":"x"}}', { status: 500 })
+  return { components: { story }, template: '<story />' }
+}
+
+const meta = {
+  title: 'Pages/DeckPage',
+  component: DeckPage,
+  parameters: { layout: 'fullscreen' },
+  decorators: [withAPI],
+  args: { id: sampleDecks[0]!.id },
+} satisfies Meta<typeof DeckPage>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Default: Story = {}
+
+export const JapaneseDark: Story = { args: { id: sampleDecks[1]!.id }, globals: { locale: 'ja', theme: 'dark' } }
+
+export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }
+
+export const NotFound: Story = { args: { id: 'missing' } }
+
+export const NotFoundJapanese: Story = { args: { id: 'missing' }, globals: { locale: 'ja' } }
+
+export const Failed: Story = { decorators: [failing] }

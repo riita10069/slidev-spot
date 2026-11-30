@@ -5,7 +5,7 @@ import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
 import { aiko, aikoSSO, kenji, root } from '../test/admin-fixtures'
-import { json, mockFetch } from '../test/fetch'
+import { apiError, json, mockFetch } from '../test/fetch'
 
 const noContent = () => new Response(null, { status: 204 })
 
@@ -103,7 +103,7 @@ describe('AdminPage', () => {
     ;({ app } = await admin({
       'GET /api/admin/users': () => json(200, { users: [root] }),
       'GET /api/admin/groups': () => json(200, { groups: [] }),
-      'POST /api/admin/users': () => json(status, { error: code }),
+      'POST /api/admin/users': () => apiError(status, code),
     }))
     await app.get('#new-user-username').setValue('root')
     await app.get('#new-user-password').setValue('short')
@@ -152,7 +152,7 @@ describe('AdminPage', () => {
     const { calls, app: a } = await admin({
       'GET /api/admin/users': () => json(200, { users: listed }),
       'GET /api/admin/groups': () => json(200, { groups: [] }),
-      'DELETE /api/admin/users/1': () => json(409, { error: 'last_admin' }),
+      'DELETE /api/admin/users/1': () => apiError(409, 'last_admin'),
     })
     app = a
     listed = [root]
@@ -172,7 +172,7 @@ describe('AdminPage', () => {
     ;({ app } = await admin({
       'GET /api/admin/users': () => json(200, { users: [kenji, root] }),
       'GET /api/admin/groups': () => json(200, { groups: [] }),
-      'DELETE /api/admin/users/1': () => json(409, { error: 'last_admin' }),
+      'DELETE /api/admin/users/1': () => apiError(409, 'last_admin'),
     }))
     await confirmRemove(row(app, 'root'))
     expect(app.get('.notice [role="alert"]').text()).toBe(
@@ -232,7 +232,7 @@ describe('AdminPage', () => {
       'GET /api/admin/users': () => json(200, { users: [root] }),
       'GET /api/admin/groups': () => json(200, { groups: [] }),
       'POST /api/admin/groups': () =>
-        taken ? json(409, { error: 'group_name_taken' }) : json(201, { id: 20, name: 'Design', members: [] }),
+        taken ? apiError(409, 'group_name_taken') : json(201, { id: 20, name: 'Design', members: [] }),
     }))
     await app.get('#admin-tab-groups').trigger('click')
     await app.get('#new-group-name').setValue('Design')
@@ -254,7 +254,7 @@ describe('AdminPage', () => {
     const { calls, app: a } = await admin({
       'GET /api/admin/users': () => json(200, { users: listed }),
       'GET /api/admin/groups': () => json(200, { groups: [] }),
-      'DELETE /api/admin/users/2': () => json(404, { error: 'not_found' }),
+      'DELETE /api/admin/users/2': () => apiError(404, 'not_found'),
     })
     app = a
     listed = [root]
@@ -295,7 +295,7 @@ describe('AdminPage', () => {
     ;({ app } = await admin({
       'GET /api/admin/users': () => json(200, { users: [aiko, root] }),
       'GET /api/admin/groups': () => json(200, { groups: [{ id: 10, name: 'Design', members: [] }] }),
-      'PUT /api/admin/groups/10/members/2': () => json(500, { error: 'internal' }),
+      'PUT /api/admin/groups/10/members/2': () => apiError(500, 'internal'),
     }))
     await app.get('#admin-tab-groups').trigger('click')
     await app.get('article.group-card select').setValue('2')
@@ -334,7 +334,7 @@ describe('AdminPage', () => {
       'GET /api/admin/users': () => json(200, { users: [aiko, root] }),
       // The list still says local: the group became the IdP's since.
       'GET /api/admin/groups': () => json(200, { groups: [{ id: 10, name: 'Design', source: 'local', members: [aiko] }] }),
-      'DELETE /api/admin/groups/10/members/2': () => json(409, { error: 'idp_group' }),
+      'DELETE /api/admin/groups/10/members/2': () => apiError(409, 'idp_group'),
     })
     app = a
     await app.get('#admin-tab-groups').trigger('click')

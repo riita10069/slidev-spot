@@ -4,10 +4,12 @@ import { createMemoryHistory } from 'vue-router'
 import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
-import { json, mockFetch } from '../test/fetch'
+import { sampleDecks } from '../test/fake-deck-api'
+import { apiError, json, mockFetch } from '../test/fetch'
 
 const aiko = { id: 2, username: 'aiko', role: 'user' }
 const root = { id: 1, username: 'root', role: 'admin' }
+const noDecks = () => json(200, { decks: [] })
 
 async function home() {
   const router = createAppRouter(createMemoryHistory())
@@ -26,34 +28,120 @@ describe('HomePage', () => {
     document.documentElement.lang = ''
   })
 
-  it('shows the product name, the user and the English empty state', async () => {
+  it('shows the product name, the user and the English empty state when there are no decks', async () => {
     document.documentElement.lang = 'en'
-    mockFetch({ 'GET /api/me': () => json(200, aiko) })
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
     const { app } = await home()
     expect(app.find('header').text()).toContain('slidev-spot')
     expect(app.find('header').text()).toContain('aiko')
     expect(app.find('header').text()).toContain('Sign out')
     expect(app.find('h1').text()).toBe('Decks')
     expect(app.find('h2').text()).toBe('No decks yet')
-    expect(app.text()).toContain('Publish a Slidev deck from your terminal')
-    expect(app.find('code').text()).toContain('npx slidev-spot publish')
+    expect(app.text()).toContain('publish it with a personal API token')
+    expect(app.find('.deck-grid').exists()).toBe(false)
+  })
+
+  it('shows a curl publish to this origin, and never npx slidev-spot', async () => {
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
+    const { app } = await home()
+    expect(app.findAll('code .text').map((c) => c.text())).toEqual([
+      'tar -czf dist.tgz -C dist .',
+      `curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz ${window.location.origin}/api/decks`,
+    ])
+    expect(app.html()).not.toContain('npx slidev-spot')
+  })
+
+  it('links the empty state to Settings and to the publish API docs', async () => {
+    document.documentElement.lang = 'en'
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
+    const { app } = await home()
+    expect(app.get('.empty-state a[href="/settings"]').text()).toBe('Create a token in Settings')
+    const docs = app.get('.empty-state a.docs-link')
+    expect(docs.text()).toBe('How publishing works')
+    expect(docs.attributes('href')).toBe('https://github.com/riita10069/slidev-spot#publishing-decks')
+    expect(docs.attributes('rel')).toBe('noopener')
   })
 
   it('shows the Japanese empty state when lang is ja', async () => {
     document.documentElement.lang = 'ja'
-    mockFetch({ 'GET /api/me': () => json(200, aiko) })
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
     const { app } = await home()
     expect(app.find('header').text()).toContain('ログアウト')
     expect(app.find('h1').text()).toBe('資料')
     expect(app.find('h2').text()).toBe('まだ資料がありません')
-    expect(app.text()).toContain('ターミナルから Slidev の資料を置く')
+    expect(app.text()).toContain('個人の API トークンで置く')
+    expect(app.get('.empty-state a[href="/settings"]').text()).toBe('設定でトークンを作る')
+    expect(app.get('.empty-state a.docs-link').text()).toBe('置き方の説明')
+  })
+
+  it('shows a placeholder, not the empty state, while the decks load', async () => {
+    document.documentElement.lang = 'en'
+    let answer: (r: Response) => void = () => {}
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    const { app } = await home()
+    expect(app.get('[role="status"]').text()).toBe('Loading your decks…')
+    expect(app.find('.empty-state').exists()).toBe(false)
+    answer(json(200, { decks: sampleDecks }))
+    await flushPromises()
+    expect(app.find('[role="status"]').exists()).toBe(false)
+    expect(app.find('.empty-state').exists()).toBe(false)
+    expect(app.findAll('a.deck-card')).toHaveLength(3)
+  })
+
+  it('shows the decks as cards, the newest first, without iframes', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': () => json(200, { decks: [sampleDecks[1], sampleDecks[0], sampleDecks[2]] }),
+    })
+    const { app } = await home()
+    expect(app.find('.empty-state').exists()).toBe(false)
+    expect(app.findAll('a.deck-card').map((a) => a.attributes('href'))).toEqual(
+      sampleDecks.map((d) => `/decks/${d.id}`),
+    )
+    expect(app.findAll('.deck-card .title').map((x) => x.text())).toEqual(sampleDecks.map((d) => d.title))
+    expect(app.find('iframe').exists()).toBe(false)
+  })
+
+  it('offers a retry when the list fails, and never the empty state', async () => {
+    document.documentElement.lang = 'en'
+    let fail = true
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': () => (fail ? apiError(500, 'internal') : json(200, { decks: sampleDecks })),
+    })
+    const { app } = await home()
+    expect(app.get('[role="alert"]').text()).toBe('Could not load your decks.')
+    expect(app.find('.empty-state').exists()).toBe(false)
+    fail = false
+    await app.get('button.retry').trigger('click')
+    await flushPromises()
+    expect(app.find('[role="alert"]').exists()).toBe(false)
+    expect(app.findAll('a.deck-card')).toHaveLength(3)
+    expect(calls.filter((c) => c.path === '/api/decks')).toHaveLength(2)
+  })
+
+  it('opens a deck page from its card', async () => {
+    const deck = sampleDecks[0]!
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': () => json(200, { decks: sampleDecks }),
+      [`GET /api/decks/${deck.id}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }),
+    })
+    const { router, app } = await home()
+    await app.get('a.deck-card').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=g')
   })
 
   it('links admins, and only admins, to /admin', async () => {
-    mockFetch({ 'GET /api/me': () => json(200, aiko) })
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
     expect((await home()).app.find('a[href="/admin"]').exists()).toBe(false)
     vi.unstubAllGlobals()
-    mockFetch({ 'GET /api/me': () => json(200, root) })
+    mockFetch({ 'GET /api/me': () => json(200, root), 'GET /api/decks': noDecks })
     expect((await home()).app.find('a[href="/admin"]').exists()).toBe(true)
   })
 
@@ -61,12 +149,17 @@ describe('HomePage', () => {
     document.documentElement.lang = 'en'
     const calls = mockFetch({
       'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': noDecks,
       'DELETE /api/session': () => new Response(null, { status: 204 }),
     })
     const { router, app } = await home()
     await app.get('header button').trigger('click')
     await flushPromises()
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/me', 'DELETE /api/session'])
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/me',
+      'GET /api/decks',
+      'DELETE /api/session',
+    ])
     expect(router.currentRoute.value.path).toBe('/signin')
     expect(currentUser.value).toBeNull()
   })
@@ -75,7 +168,8 @@ describe('HomePage', () => {
     document.documentElement.lang = 'en'
     mockFetch({
       'GET /api/me': () => json(200, aiko),
-      'DELETE /api/session': () => json(500, { error: 'internal' }),
+      'GET /api/decks': noDecks,
+      'DELETE /api/session': () => apiError(500, 'internal'),
     })
     const { router, app } = await home()
     await app.get('header button').trigger('click')

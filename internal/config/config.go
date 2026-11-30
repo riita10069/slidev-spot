@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -45,7 +46,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Port:      port,
 		DecksPort: decksPort,
-		DataDir:   orDefault(getenv("DATA_DIR"), "./data"),
+		DataDir:   DataDir(getenv),
 		PublicURL: orDefault(getenv("PUBLIC_URL"), fmt.Sprintf("http://localhost:%d", port)),
 		DecksURL:  orDefault(getenv("DECKS_URL"), fmt.Sprintf("http://localhost:%d", decksPort)),
 	}
@@ -62,10 +63,21 @@ func Load(getenv func(string) string) (Config, error) {
 	if app == decks {
 		return Config{}, fmt.Errorf("PUBLIC_URL and DECKS_URL must be different origins, both are %s", app)
 	}
+	// Decks are served at the root of their origin, where frame URLs point.
+	if u, _ := url.Parse(cfg.DecksURL); (u.Path != "" && u.Path != "/") || strings.ContainsAny(cfg.DecksURL, "?#") || u.User != nil {
+		// Not the value itself: a user part may hold a password.
+		return Config{}, errors.New("DECKS_URL must have no path, query, fragment or user")
+	}
 	if cfg.OIDC, err = loadOIDC(getenv); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// DataDir returns DATA_DIR, or ./data when it is empty. It reads nothing
+// else, so the token command works whatever the other variables hold.
+func DataDir(getenv func(string) string) string {
+	return orDefault(getenv("DATA_DIR"), "./data")
 }
 
 // loadOIDC reads the three OIDC variables. Its errors never contain the

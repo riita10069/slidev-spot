@@ -5,7 +5,7 @@ import { api } from './api/client'
 import App from './App.vue'
 import { createAppRouter } from './router'
 import { afterSignIn, currentUser, signInFor } from './session'
-import { json, mockFetch } from './test/fetch'
+import { apiError, json, mockFetch } from './test/fetch'
 
 const aiko = { id: 2, username: 'aiko', role: 'user' }
 
@@ -35,14 +35,14 @@ describe('router guard', () => {
   })
 
   it('goes to the sign-in page when /api/me says 401', async () => {
-    mockFetch({ 'GET /api/me': () => json(401, { error: 'unauthenticated' }) })
+    mockFetch({ 'GET /api/me': () => apiError(401, 'unauthenticated') })
     const { router, app } = await start('/')
     expect(router.currentRoute.value.path).toBe('/signin')
     expect(app.find('form').exists()).toBe(true)
   })
 
   it('keeps the page asked for when it sends a visitor to sign in', async () => {
-    mockFetch({ 'GET /api/me': () => json(401, { error: 'unauthenticated' }) })
+    mockFetch({ 'GET /api/me': () => apiError(401, 'unauthenticated') })
     const { router } = await start('/admin?tab=groups')
     expect(router.currentRoute.value.path).toBe('/signin')
     expect(router.currentRoute.value.query).toEqual({ next: '/admin?tab=groups' })
@@ -94,7 +94,7 @@ describe('router guard', () => {
   it('goes to the sign-in page when a later call finds the session gone', async () => {
     let signedIn = true
     mockFetch({
-      'GET /api/me': () => (signedIn ? json(200, aiko) : json(401, { error: 'unauthenticated' })),
+      'GET /api/me': () => (signedIn ? json(200, aiko) : apiError(401, 'unauthenticated')),
     })
     const { router } = await start('/')
     expect(router.currentRoute.value.path).toBe('/')
@@ -122,6 +122,25 @@ describe('router guard', () => {
     const { router, app } = await start('/admin')
     expect(router.currentRoute.value.path).toBe('/admin')
     expect(app.find('h1').text()).toBe('Admin')
+  })
+
+  it('opens /settings for any signed-in user', async () => {
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/tokens': () => json(200, { tokens: [] }),
+    })
+    const { router, app } = await start('/settings')
+    expect(router.currentRoute.value.path).toBe('/settings')
+    // The page's code loads lazily, which can take longer than a flush.
+    await vi.waitFor(() => expect(app.find('h1').text()).toBe('Settings'))
+    expect(calls.some((c) => c.path === '/api/tokens')).toBe(true)
+  })
+
+  it('sends a visitor to sign in before /settings', async () => {
+    mockFetch({ 'GET /api/me': () => apiError(401, 'unauthenticated') })
+    const { router } = await start('/settings')
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(router.currentRoute.value.query).toEqual({ next: '/settings' })
   })
 
   it('sends unknown pages home', async () => {

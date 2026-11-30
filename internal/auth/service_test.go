@@ -37,6 +37,7 @@ type fixture struct {
 	svc   *auth.Service
 	clock *clock
 	admin identity.User
+	dir   string
 }
 
 const adminPassword = "admin-password-1"
@@ -49,7 +50,8 @@ func env(m map[string]string) func(string) string {
 func setup(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
-	store, err := sqlite.Open(ctx, t.TempDir())
+	dir := t.TempDir()
+	store, err := sqlite.Open(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +65,7 @@ func setup(t *testing.T) *fixture {
 	if err != nil || !created {
 		t.Fatalf("Bootstrap() = %+v, %v, %v", admin, created, err)
 	}
-	return &fixture{ctx: ctx, store: store, svc: svc, clock: c, admin: admin}
+	return &fixture{ctx: ctx, store: store, svc: svc, clock: c, admin: admin, dir: dir}
 }
 
 func (f *fixture) user(t *testing.T, name, password string, role identity.Role) identity.User {
@@ -435,7 +437,8 @@ func TestBootstrapErrors(t *testing.T) {
 	}
 	for _, c := range cases {
 		ctx := context.Background()
-		store, err := sqlite.Open(ctx, t.TempDir())
+		dir := t.TempDir()
+		store, err := sqlite.Open(ctx, dir)
 		if err != nil {
 			t.Fatal(err)
 		}

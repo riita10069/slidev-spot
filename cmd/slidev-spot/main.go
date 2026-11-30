@@ -21,6 +21,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/appserver"
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/config"
+	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/decksorigin"
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/oidc"
@@ -34,6 +35,10 @@ const shutdownTimeout = 8 * time.Second
 
 func main() {
 	start := time.Now()
+	// `slidev-spot token ...` works on the data and exits; it never serves.
+	if len(os.Args) > 1 && os.Args[1] == "token" {
+		os.Exit(runToken(context.Background(), os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(start, log); err != nil {
 		log.Error("slidev-spot stopped", "err", err)
@@ -73,6 +78,23 @@ func run(start time.Time, log *slog.Logger) error {
 	}
 	go deleteExpiredSessions(ctx, log, users)
 
+	deckFiles := decks.NewStorage(cfg.DataDir)
+	deckService := decks.New(store, deckFiles, time.Now, log)
+	// The key is kept in the store, so open decks survive a restart.
+	grants, err := decks.LoadGrants(ctx, store, time.Now)
+	if err != nil {
+		return err
+	}
+	// Before serving, so no upload is being written.
+	// A failure leaves only unused files behind, so the server still starts.
+	removed, err := deckService.Sweep(ctx)
+	if err != nil {
+		log.Error("sweep deck files", "err", err)
+	}
+	if removed > 0 {
+		log.Info("removed leftover deck files", "count", removed)
+	}
+
 	appLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {
 		return err
@@ -101,11 +123,21 @@ func run(start time.Time, log *slog.Logger) error {
 			Ready:     &ready,
 			Ping:      store.Ping,
 			Users:     users,
+			Decks:     deckService,
 			PublicURL: cfg.PublicURL,
+			DecksURL:  cfg.DecksURL,
+			Grants:    grants,
 			OIDC:      provider,
 			Log:       log,
 		}))},
-		{decksLn, newServer(decksorigin.New())},
+		{decksLn, newServer(decksorigin.New(decksorigin.Options{
+			Decks:     store,
+			Files:     deckFiles,
+			Grants:    grants,
+			DecksURL:  cfg.DecksURL,
+			PublicURL: cfg.PublicURL,
+			Log:       log,
+		}))},
 	}
 	// The listeners are bound, so connections made from here on wait in the
 	// backlog until Serve picks them up.

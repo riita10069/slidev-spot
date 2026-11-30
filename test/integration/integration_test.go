@@ -6,16 +6,24 @@
 package integration
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -240,6 +248,9 @@ func TestProduct(t *testing.T) {
 			b, _ := io.ReadAll(res.Body)
 			return res, string(b)
 		}
+		if res, body := call("POST", "/api/session", `{"username":"admin","password":"wrong-password"}`, ""); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "invalid_credentials") {
+			t.Errorf("sign in with a wrong password = %d %s, want 401 invalid_credentials", res.StatusCode, body)
+		}
 		res, body := call("POST", "/api/session", `{"username":"admin","password":"`+adminPassword+`"}`, "")
 		if res.StatusCode != http.StatusNoContent {
 			t.Fatalf("sign in status %d %s", res.StatusCode, body)
@@ -268,11 +279,21 @@ func TestProduct(t *testing.T) {
 		if res, body := get(t, client, decks+"/api/me", map[string]string{"Cookie": "slidev_spot_session=" + token}); res.StatusCode != http.StatusNotFound || strings.Contains(body, "admin") {
 			t.Errorf("decks GET /api/me with the cookie = %d %s", res.StatusCode, body)
 		}
+		res, body = call("POST", "/api/tokens", `{"name":"cli"}`, token)
+		var apiToken struct{ Token string }
+		if res.StatusCode != http.StatusCreated || json.Unmarshal([]byte(body), &apiToken) != nil || !strings.HasPrefix(apiToken.Token, "ssp_") {
+			t.Fatalf("POST /api/tokens = %d %s", res.StatusCode, body)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + apiToken.Token}
 		if res, body := call("DELETE", "/api/session", "", token); res.StatusCode != http.StatusNoContent {
 			t.Errorf("sign out = %d %s", res.StatusCode, body)
 		}
-		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized {
-			t.Errorf("GET /api/me after sign-out = %d %s", res.StatusCode, body)
+		// The API token outlives the session and needs no Origin.
+		if res, body := get(t, client, app+"/api/me", bearer); res.StatusCode != http.StatusOK || !strings.Contains(body, `"username":"admin"`) {
+			t.Errorf("GET /api/me with the API token after sign-out = %d %s", res.StatusCode, body)
+		}
+		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "unauthenticated") {
+			t.Errorf("GET /api/me after sign-out = %d %s, want 401 unauthenticated", res.StatusCode, body)
 		}
 		if res := page(t, "/", token); res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/signin" {
 			t.Errorf("GET / after sign-out = %d %q, want 302 /signin", res.StatusCode, res.Header.Get("Location"))
@@ -281,8 +302,349 @@ func TestProduct(t *testing.T) {
 		if !strings.Contains(out, "path=/api/session") {
 			t.Errorf("no request log line for /api/session:\n%s", out)
 		}
-		if strings.Contains(out, adminPassword) || strings.Contains(out, token) {
-			t.Errorf("the log shows the password or the session token:\n%s", out)
+		if strings.Contains(out, adminPassword) || strings.Contains(out, token) || strings.Contains(out, apiToken.Token) {
+			t.Errorf("the log shows the password, the session token or the API token:\n%s", out)
+		}
+	})
+
+	// The operator's command writes to the data the running server uses.
+	t.Run("token command", func(t *testing.T) {
+		token := func(args ...string) (code int, stdout, stderr string) {
+			t.Helper()
+			cmd := exec.Command(bin, append([]string{"token", "create"}, args...)...)
+			// A PORT the server would refuse: the command reads only DATA_DIR.
+			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir, "PORT=not-a-port")
+			var out, errOut bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &errOut
+			err := cmd.Run()
+			var exit *exec.ExitError
+			if err != nil && !errors.As(err, &exit) {
+				t.Fatal(err)
+			}
+			return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
+		}
+		code, out, errOut := token("--user", "admin", "--name", "formica-playbook")
+		raw, ok := strings.CutSuffix(out, "\n")
+		if code != 0 || errOut != "" || !ok || strings.Contains(raw, "\n") || !strings.HasPrefix(raw, "ssp_") {
+			t.Fatalf("token create = exit %d, stdout %q, stderr %q; want one line with the token", code, out, errOut)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + raw}
+		if res, body := get(t, client, app+"/api/me", bearer); res.StatusCode != http.StatusOK || !strings.Contains(body, `"username":"admin"`) {
+			t.Fatalf("GET /api/me with the command's token = %d %s", res.StatusCode, body)
+		}
+
+		// The admin sees the token in their list and revokes it there.
+		call := func(method, path, body, session string) (*http.Response, string) {
+			t.Helper()
+			req, err := http.NewRequest(method, app+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Origin", app)
+			if body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if session != "" {
+				req.AddCookie(&http.Cookie{Name: "slidev_spot_session", Value: session})
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+		res, body := call("POST", "/api/session", `{"username":"admin","password":"`+adminPassword+`"}`, "")
+		var session string
+		for _, c := range res.Cookies() {
+			if c.Name == "slidev_spot_session" {
+				session = c.Value
+			}
+		}
+		if res.StatusCode != http.StatusNoContent || session == "" {
+			t.Fatalf("sign in = %d %s", res.StatusCode, body)
+		}
+		res, body = call("GET", "/api/tokens", "", session)
+		var list struct {
+			Tokens []struct {
+				ID   int64  `json:"id"`
+				Name string `json:"name"`
+			} `json:"tokens"`
+		}
+		if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
+			t.Fatalf("GET /api/tokens = %d %s", res.StatusCode, body)
+		}
+		var id int64
+		for _, tok := range list.Tokens {
+			if tok.Name == "formica-playbook" {
+				id = tok.ID
+			}
+		}
+		if id == 0 || strings.Contains(body, raw) {
+			t.Fatalf("GET /api/tokens = %s, want formica-playbook listed without the raw token", body)
+		}
+		if res, body := call("DELETE", "/api/tokens/"+strconv.FormatInt(id, 10), "", session); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("DELETE /api/tokens/%d = %d %s", id, res.StatusCode, body)
+		}
+		if res, body := get(t, client, app+"/api/me", bearer); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "invalid_token") {
+			t.Errorf("GET /api/me with the revoked token = %d %s, want 401 invalid_token", res.StatusCode, body)
+		}
+
+		// SC-002: a mistake is one line on stderr and a non-zero exit.
+		for _, args := range [][]string{
+			{"--user", "nobody", "--name", "formica-playbook"},
+			{"--user", "admin"},
+		} {
+			code, out, errOut := token(args...)
+			if code == 0 || out != "" || strings.Count(errOut, "\n") != 1 || !strings.HasSuffix(errOut, "\n") {
+				t.Errorf("token create %q = exit %d, stdout %q, stderr %q; want a failure with one stderr line", args, code, out, errOut)
+			}
+		}
+		if out := logs.String(); strings.Contains(out, raw) {
+			t.Errorf("the server log shows the command's token:\n%s", out)
+		}
+	})
+
+	// SC-004: a deck published with a token from the operator's command
+	// is kept under DATA_DIR byte for byte.
+	t.Run("publish a deck", func(t *testing.T) {
+		cmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "publish")
+		cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("token create: %v", err)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(out))}
+
+		blob := make([]byte, 300_000)
+		rand.Read(blob)
+		files := map[string][]byte{
+			"index.html":       []byte("<!doctype html><title>Deck</title>"),
+			"assets/index.js":  []byte("console.log('deck')"),
+			"assets/photo.bin": blob,
+			"日本語/ページ.html":     []byte("<p>こんにちは"),
+		}
+		slides := []byte("---\ntitle: 統合テスト\n---\n\n# One\n\n---\n\n# Two\n")
+		publish := func() (int, string) {
+			t.Helper()
+			body, ct := deckForm(t, "integration", slides, files)
+			req, err := http.NewRequest("POST", app+"/api/decks", bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", ct)
+			req.Header.Set("Authorization", bearer["Authorization"])
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(b)
+		}
+		status, body := publish()
+		var d struct{ ID, Name, Title, URL string }
+		if status != http.StatusCreated || json.Unmarshal([]byte(body), &d) != nil ||
+			d.Name != "integration" || d.Title != "統合テスト" || d.URL != app+"/decks/"+d.ID {
+			t.Fatalf("POST /api/decks = %d %s", status, body)
+		}
+		if status, body := publish(); status != http.StatusOK || !strings.Contains(body, `"id":"`+d.ID+`"`) {
+			t.Fatalf("republish = %d %s, want 200 with id %s", status, body, d.ID)
+		}
+
+		res, body := get(t, client, app+"/api/decks", bearer)
+		var list struct{ Decks []struct{ ID, Title string } }
+		if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil ||
+			len(list.Decks) != 1 || list.Decks[0].ID != d.ID || list.Decks[0].Title != "統合テスト" {
+			t.Fatalf("GET /api/decks = %d %s", res.StatusCode, body)
+		}
+		if res, body := get(t, client, app+"/api/decks/"+d.ID, nil); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "unauthenticated") {
+			t.Errorf("signed-out GET /api/decks/%s = %d %s", d.ID, res.StatusCode, body)
+		}
+
+		// One content directory: the republish removed the first.
+		contents, err := filepath.Glob(filepath.Join(dataDir, "decks", d.ID, "*"))
+		if err != nil || len(contents) != 1 {
+			t.Fatalf("content dirs of the deck = %v, %v; want one", contents, err)
+		}
+		dir := contents[0]
+		if got, err := os.ReadFile(filepath.Join(dir, "slides.md")); err != nil || !bytes.Equal(got, slides) {
+			t.Errorf("slides.md = %q, %v", got, err)
+		}
+		var stored []string
+		filepath.WalkDir(filepath.Join(dir, "dist"), func(p string, e fs.DirEntry, err error) error {
+			if err == nil && e.Type().IsRegular() {
+				rel, _ := filepath.Rel(filepath.Join(dir, "dist"), p)
+				stored = append(stored, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if len(stored) != len(files) {
+			t.Errorf("stored files = %q, want %d", stored, len(files))
+		}
+		for name, want := range files {
+			if got, err := os.ReadFile(filepath.Join(dir, "dist", filepath.FromSlash(name))); err != nil || !bytes.Equal(got, want) {
+				t.Errorf("dist/%s differs: %v", name, err)
+			}
+		}
+	})
+
+	// SC-005, SC-006, SC-007: decks open on the decks origin only through
+	// the frame URL the app gives their owner.
+	t.Run("deck frames", func(t *testing.T) {
+		tokenFor := func(user string) map[string]string {
+			t.Helper()
+			cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "frames")
+			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("token create --user %s: %v", user, err)
+			}
+			return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(out))}
+		}
+		admin := tokenFor("admin")
+		send := func(method, url string, body []byte, headers map[string]string) (*http.Response, string) {
+			t.Helper()
+			req, err := http.NewRequest(method, url, bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+		frames := map[string]string{}
+		ids := map[string]string{}
+		for _, name := range []string{"a", "b"} {
+			body, ct := deckForm(t, "frame-"+name, []byte("# Frame "+name), map[string][]byte{
+				"index.html": []byte("<p>deck " + name),
+				"shared.txt": []byte("from " + name),
+			})
+			res, out := send("POST", app+"/api/decks", body, map[string]string{"Content-Type": ct, "Authorization": admin["Authorization"]})
+			var d struct{ ID string }
+			if res.StatusCode != http.StatusCreated || json.Unmarshal([]byte(out), &d) != nil {
+				t.Fatalf("publish frame-%s = %d %s", name, res.StatusCode, out)
+			}
+			res, out = get(t, client, app+"/api/decks/"+d.ID, admin)
+			var got struct{ FrameURL string }
+			if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil ||
+				!strings.HasPrefix(got.FrameURL, decks+"/?spot_grant=") {
+				t.Fatalf("GET /api/decks/%s = %d %s, want a frameUrl on %s", d.ID, res.StatusCode, out, decks)
+			}
+			frames[name], ids[name] = got.FrameURL, d.ID
+		}
+
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		browser := &http.Client{Timeout: 5 * time.Second, Jar: jar}
+		for _, name := range []string{"a", "b"} {
+			res, body := get(t, browser, frames[name], nil)
+			if res.StatusCode != http.StatusOK || body != "<p>deck "+name {
+				t.Fatalf("GET frame %s = %d %q", name, res.StatusCode, body)
+			}
+			var cookie *http.Cookie
+			for _, c := range res.Cookies() {
+				if c.Name == "slidev_spot_decks" {
+					cookie = c
+				}
+			}
+			if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != 3600 {
+				t.Errorf("frame %s Set-Cookie = %v, want an HttpOnly Lax slidev_spot_decks", name, res.Header.Values("Set-Cookie"))
+			}
+			if csp := res.Header.Get("Content-Security-Policy"); csp != "frame-ancestors "+app {
+				t.Errorf("frame %s CSP = %q", name, csp)
+			}
+		}
+		for _, name := range []string{"a", "b"} {
+			referer := map[string]string{"Referer": frames[name]}
+			if res, body := get(t, browser, decks+"/shared.txt", referer); res.StatusCode != http.StatusOK || body != "from "+name {
+				t.Errorf("GET /shared.txt from frame %s = %d %q", name, res.StatusCode, body)
+			}
+			if res, body := get(t, browser, decks+"/2", referer); res.StatusCode != http.StatusOK || body != "<p>deck "+name {
+				t.Errorf("GET /2 from frame %s = %d %q", name, res.StatusCode, body)
+			}
+			if res, _ := get(t, browser, decks+"/slides.md", referer); res.StatusCode != http.StatusNotFound {
+				t.Errorf("GET /slides.md from frame %s = %d, want 404", name, res.StatusCode)
+			}
+		}
+
+		// Another user and a visitor get the same 404 without a cookie.
+		res, out := send("POST", app+"/api/admin/users", []byte(`{"username":"bob","password":"bob-password-1","role":"user"}`),
+			map[string]string{"Content-Type": "application/json", "Authorization": admin["Authorization"]})
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("create bob = %d %s", res.StatusCode, out)
+		}
+		bob := tokenFor("bob")
+		if res, body := get(t, client, app+"/api/decks/"+ids["a"], bob); res.StatusCode != http.StatusNotFound || strings.Contains(body, "spot_grant") {
+			t.Errorf("bob's GET /api/decks/%s = %d %s, want 404", ids["a"], res.StatusCode, body)
+		}
+		bobJar, _ := cookiejar.New(nil)
+		bobBrowser := &http.Client{Timeout: 5 * time.Second, Jar: bobJar}
+		forged := decks + "/?spot_grant=e30.AAAA"
+		var first string
+		for who, c := range map[string]*http.Client{"bob": bobBrowser, "a visitor": client} {
+			for _, u := range []string{decks + "/", decks + "/shared.txt", decks + "/index.html", forged} {
+				res, body := get(t, c, u, nil)
+				noCookie(t, who+" GET "+u, res)
+				h := res.Header.Clone()
+				h.Del("Date")
+				got := res.Status + " " + body + " " + strconv.Quote(strings.Join(sortedHeader(h), "|"))
+				if first == "" {
+					first = got
+				}
+				if res.StatusCode != http.StatusNotFound || got != first {
+					t.Errorf("%s GET %s = %s, want %s", who, u, got, first)
+				}
+			}
+		}
+
+		// The app's session cookie opens no deck, and the app refuses the
+		// decks origin's requests even with it.
+		res, out = send("POST", app+"/api/session", []byte(`{"username":"admin","password":"`+adminPassword+`"}`),
+			map[string]string{"Content-Type": "application/json", "Origin": app})
+		var session string
+		for _, c := range res.Cookies() {
+			if c.Name == "slidev_spot_session" && c.HttpOnly {
+				session = c.Value
+			}
+		}
+		if res.StatusCode != http.StatusNoContent || session == "" {
+			t.Fatalf("sign in = %d %s %v", res.StatusCode, out, res.Header.Values("Set-Cookie"))
+		}
+		withSession := func(h map[string]string) map[string]string {
+			h["Cookie"] = "slidev_spot_session=" + session
+			return h
+		}
+		for _, p := range []string{"/", "/shared.txt", "/index.html"} {
+			if res, body := get(t, client, decks+p, withSession(map[string]string{})); res.StatusCode != http.StatusNotFound || strings.Contains(body, "deck") {
+				t.Errorf("decks GET %s with the session cookie = %d %q", p, res.StatusCode, body)
+			}
+		}
+		for _, h := range []map[string]string{
+			{"Origin": decks},
+			{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"},
+		} {
+			for _, p := range []string{"/api/me", "/api/decks", "/api/decks/" + ids["a"]} {
+				if res, body := get(t, client, app+p, withSession(h)); res.StatusCode != http.StatusForbidden || strings.Contains(body, "spot_grant") {
+					t.Errorf("app GET %s with the session cookie and %v = %d %s, want 403", p, h, res.StatusCode, body)
+				}
+			}
+		}
+		if res, _ := get(t, client, app+"/api/me", withSession(map[string]string{"Origin": app})); res.StatusCode != http.StatusOK {
+			t.Errorf("app GET /api/me with the session cookie = %d, want 200", res.StatusCode)
+		}
+		if out := logs.String(); strings.Contains(out, "spot_grant") {
+			t.Errorf("the log shows a grant:\n%s", out)
 		}
 	})
 
@@ -437,4 +799,54 @@ func noCookie(t *testing.T, what string, res *http.Response) {
 	if c := res.Header.Values("Set-Cookie"); len(c) > 0 {
 		t.Errorf("%s set cookies: %q", what, c)
 	}
+}
+
+// isAPIError reports whether body is the /api error shape
+// {"error":{"code":code,"message":"<sentence>"}} with a non-empty message.
+func isAPIError(body, code string) bool {
+	var e struct {
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return json.Unmarshal([]byte(body), &e) == nil && e.Error != nil && e.Error.Code == code && e.Error.Message != ""
+}
+
+// deckForm is the multipart body of a publish: the name, slides.md and a
+// gzip tar of the files.
+func deckForm(t *testing.T, name string, slides []byte, files map[string][]byte) ([]byte, string) {
+	t.Helper()
+	var dist bytes.Buffer
+	zw := gzip.NewWriter(&dist)
+	tw := tar.NewWriter(zw)
+	for p, b := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: p, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(b))}); err != nil {
+			t.Fatal(err)
+		}
+		tw.Write(b)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zw.Close()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	mw.WriteField("name", name)
+	w, _ := mw.CreateFormFile("slides", "slides.md")
+	w.Write(slides)
+	w, _ = mw.CreateFormFile("dist", "dist.tgz")
+	w.Write(dist.Bytes())
+	mw.Close()
+	return body.Bytes(), mw.FormDataContentType()
+}
+
+// sortedHeader lists the header's fields as name: values, sorted.
+func sortedHeader(h http.Header) []string {
+	var out []string
+	for k, v := range h {
+		out = append(out, k+": "+strings.Join(v, ", "))
+	}
+	slices.Sort(out)
+	return out
 }
