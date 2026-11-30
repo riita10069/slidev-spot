@@ -104,6 +104,15 @@ function given(value: string | undefined): string | undefined {
   return v === undefined || v === "" ? undefined : v;
 }
 
+function isHTTP(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 // Flags beat the environment; an empty value counts as not given.
 export function resolvePublish(
   command: Extract<Command, { kind: "publish" }>,
@@ -113,6 +122,7 @@ export function resolvePublish(
 ): PublishRequest {
   const url = (given(command.url) ?? given(env.SLIDEV_SPOT_URL))?.replace(/\/+$/, "");
   if (url === undefined || url === "") throw new CliError("missing_url", t("missing_url"), 2);
+  if (!isHTTP(url)) throw new CliError("invalid_url", t("invalid_url"), 2);
   const token = given(command.token) ?? given(env.SLIDEV_SPOT_TOKEN);
   if (token === undefined) throw new CliError("missing_token", t("missing_token", { url }), 2);
   const dir = resolve(cwd, command.dir);
@@ -123,6 +133,12 @@ export function resolvePublish(
   const prebuilt =
     command.prebuilt === undefined || command.prebuilt === "" ? undefined : resolve(cwd, command.prebuilt);
   return { dir, url, token, name, ...(prebuilt === undefined ? {} : { prebuilt }) };
+}
+
+function mask(text: string, secrets: readonly (string | undefined)[]): string {
+  let out = text;
+  for (const secret of secrets) if (secret !== undefined) out = out.replaceAll(secret, "***");
+  return out.replace(/ssp_[A-Za-z0-9_-]+/g, "***");
 }
 
 export async function run(argv: readonly string[], io: IO): Promise<number> {
@@ -140,15 +156,14 @@ export async function run(argv: readonly string[], io: IO): Promise<number> {
     }
     secrets.push(given(command.token));
     const deck = await publish(resolvePublish(command, io.env, io.cwd, t), t);
-    printPublished(io, json, deck);
+    // The server echoes the name, which could be a token typed as --name.
+    const masked = (s: string) => mask(s, secrets);
+    printPublished(io, json, { id: masked(deck.id), name: masked(deck.name), title: masked(deck.title), url: masked(deck.url) });
     return 0;
   } catch (err) {
     // Anything unexpected is still reported in the chosen shape.
     const failure = err instanceof CliError ? err : new CliError("internal", String(err), 1);
-    let message = failure.message;
-    for (const secret of secrets) if (secret !== undefined) message = message.replaceAll(secret, "***");
-    message = message.replace(/ssp_[A-Za-z0-9_-]+/g, "***");
-    printError(io, json, new CliError(failure.code, message, failure.exitCode));
+    printError(io, json, new CliError(failure.code, mask(failure.message, secrets), failure.exitCode));
     return failure.exitCode;
   }
 }

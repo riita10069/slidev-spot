@@ -1,0 +1,539 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { gunzipSync } from "node:zlib";
+import { translator } from "../src/i18n.js";
+import type { CliError } from "../src/output.js";
+import { pack } from "../src/publish.js";
+import { run } from "../src/run.js";
+import { collect } from "../src/tar.js";
+
+const token = "ssp_revoked-or-not_0123456789abcdef";
+
+interface Received {
+  method: string;
+  url: string;
+  headers: IncomingHttpHeaders;
+  body: Buffer;
+}
+
+interface Reply {
+  status: number;
+  body: string;
+  headers?: Record<string, string>;
+}
+
+// A fake slidev-spot in this process: it records every request and answers
+// with what the test set.
+async function fakeServer(reply: (r: Received) => Reply = created) {
+  const received: Received[] = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const r = { method: req.method ?? "", url: req.url ?? "", headers: req.headers, body: Buffer.concat(chunks) };
+      received.push(r);
+      const out = reply(r);
+      res.writeHead(out.status, { "content-type": "application/json", ...out.headers });
+      res.end(out.body);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    received,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+function created(r: Received): Reply {
+  return {
+    status: 201,
+    body: JSON.stringify({
+      id: "d-1",
+      name: nameOf(r),
+      title: "Quarterly pitch",
+      url: "http://spot.example.com/decks/d-1",
+      updatedAt: "2026-12-01T00:00:00Z",
+    }),
+  };
+}
+
+function apiError(status: number, code: string): () => Reply {
+  return () => ({ status, body: JSON.stringify({ error: { code, message: "server's own words" } }) });
+}
+
+// The form the CLI sent, parsed the way a server would.
+async function formOf(r: Received): Promise<FormData> {
+  return new Response(r.body, { headers: { "content-type": String(r.headers["content-type"]) } }).formData();
+}
+
+// The name field, read straight from the raw body (enough for a reply).
+function nameOf(r: Received): string {
+  const m = /name="name"\r\n\r\n([^\r]*)\r\n/.exec(r.body.toString("utf8"));
+  return m?.[1] ?? "";
+}
+
+interface Output {
+  status: number;
+  stdout: string;
+  stderr: string;
+}
+
+async function cli(args: string[], env: Record<string, string> = {}, cwd = process.cwd()): Promise<Output> {
+  let stdout = "";
+  let stderr = "";
+  const status = await run(args, {
+    env: { LANG: "C", ...env },
+    cwd,
+    stdout: { write: (s: string) => (stdout += s) },
+    stderr: { write: (s: string) => (stderr += s) },
+  });
+  return { status, stdout, stderr };
+}
+
+function lines(text: string): string[] {
+  return text.split("\n").filter((l) => l !== "");
+}
+
+function jsonError(r: Output): { code: string; message: string } {
+  assert.equal(r.stderr, "");
+  assert.equal(lines(r.stdout).length, 1, r.stdout);
+  const body = JSON.parse(r.stdout) as { error?: { code: string; message: string } };
+  assert.ok(body.error, r.stdout);
+  return body.error;
+}
+
+function noToken(r: Output) {
+  assert.ok(!(r.stdout + r.stderr).includes(token), r.stdout + r.stderr);
+  assert.ok(!(r.stdout + r.stderr).includes("ssp_"), r.stdout + r.stderr);
+}
+
+let root: string;
+let tmp: string;
+const savedTmp = process.env.TMPDIR;
+
+before(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "slidev-spot-publish-test-")));
+  // The CLI's temporary archive goes here, so the tests can see it is gone.
+  tmp = join(root, "tmp");
+  mkdirSync(tmp);
+  process.env.TMPDIR = tmp;
+});
+
+after(() => {
+  rmSync(root, { recursive: true, force: true });
+  if (savedTmp === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = savedTmp;
+});
+
+const longPath = `assets/${"d".repeat(60)}/${"f".repeat(80)}.js`;
+
+// A deck directory with slides.md and a built dist with nested directories,
+// an empty one, a path over 100 bytes, a non-ASCII name, binary bytes and
+// sizes on and off the 512-byte blocks.
+function makeDeck(name = "q4-pitch"): { dir: string; dist: string; slides: Buffer } {
+  const dir = mkdtempSync(join(root, "deck-"));
+  const deck = join(dir, name);
+  mkdirSync(deck);
+  const slides = Buffer.from("---\r\ntitle: Quarterly pitch\r\n---\r\n\n# 四半期の提案\n\n\u0000\u00ff end without newline", "utf8");
+  writeFileSync(join(deck, "slides.md"), slides);
+  const dist = join(deck, "dist");
+  const files: Record<string, Buffer> = {
+    "index.html": Buffer.from("<!doctype html><title>x</title>"),
+    "assets/index-abc.js": randomBytes(100_000),
+    "assets/block.bin": randomBytes(512),
+    "assets/empty.txt": Buffer.alloc(0),
+    [longPath]: Buffer.from("long"),
+    "a/b/c/deep.css": Buffer.from("body{}"),
+    "画像/資料.png": randomBytes(1000),
+  };
+  for (const [path, bytes] of Object.entries(files)) {
+    mkdirSync(join(dist, path, ".."), { recursive: true });
+    writeFileSync(join(dist, path), bytes);
+  }
+  mkdirSync(join(dist, "empty-dir"));
+  return { dir: deck, dist, slides };
+}
+
+// Every path under dir ("x/" for a directory) with the file's bytes.
+function tree(dir: string, rel = ""): Map<string, Buffer | "dir"> {
+  const out = new Map<string, Buffer | "dir">();
+  for (const name of readdirSync(join(dir, rel)).sort()) {
+    const path = rel === "" ? name : `${rel}/${name}`;
+    if (statSync(join(dir, path)).isDirectory()) {
+      out.set(path + "/", "dir");
+      for (const [k, v] of tree(dir, path)) out.set(k, v);
+    } else {
+      out.set(path, readFileSync(join(dir, path)));
+    }
+  }
+  return out;
+}
+
+describe("publish --prebuilt", () => {
+  it("uploads name, slides.md and the dist archive with the Bearer token", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeDeck();
+      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist], { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token });
+      assert.deepEqual(r, { status: 0, stdout: "http://spot.example.com/decks/d-1\n", stderr: "" });
+
+      assert.equal(server.received.length, 1);
+      const req = server.received[0]!;
+      assert.equal(req.method, "POST");
+      assert.equal(req.url, "/api/decks");
+      assert.equal(req.headers.authorization, `Bearer ${token}`);
+      assert.match(String(req.headers["content-type"]), /^multipart\/form-data; boundary=/);
+
+      const form = await formOf(req);
+      assert.deepEqual([...form.keys()].sort(), ["dist", "name", "slides"]);
+      assert.equal(form.get("name"), "q4-pitch");
+      const slides = form.get("slides") as File;
+      assert.equal(slides.name, "slides.md");
+      assert.deepEqual(Buffer.from(await slides.arrayBuffer()), deck.slides);
+
+      const tgz = Buffer.from(await (form.get("dist") as File).arrayBuffer());
+      const tar = join(root, `got-${Date.now()}.tar`);
+      writeFileSync(tar, gunzipSync(tgz));
+      const listing = lines(execFileSync("tar", ["-tf", tar], { encoding: "utf8", env: { ...process.env, LC_ALL: "C.UTF-8" } }));
+      assert.ok(listing.every((p) => !p.startsWith("./") && !p.startsWith("/")), listing.join("\n"));
+      for (const dir of ["a/", "a/b/", "a/b/c/", "assets/", "empty-dir/", "画像/"]) assert.ok(listing.includes(dir), dir);
+      assert.ok(listing.includes(longPath));
+      const out = mkdtempSync(join(root, "unpacked-"));
+      execFileSync("tar", ["-xf", tar, "-C", out]);
+      assert.deepEqual(tree(out), tree(deck.dist));
+      assert.deepEqual(readdirSync(tmp), [], "the temporary archive is removed");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("prints the deck as one JSON object with --json, also for a replaced deck (200)", async () => {
+    const server = await fakeServer((r) => ({ ...created(r), status: 200 }));
+    try {
+      const deck = makeDeck();
+      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json", "--url", server.url, "--token", token]);
+      assert.equal(r.status, 0);
+      assert.equal(r.stderr, "");
+      assert.deepEqual(JSON.parse(r.stdout), {
+        id: "d-1",
+        name: "q4-pitch",
+        title: "Quarterly pitch",
+        url: "http://spot.example.com/decks/d-1",
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("takes --name, --url and --token over the defaults", async () => {
+    const flag = await fakeServer();
+    const env = await fakeServer();
+    try {
+      const deck = makeDeck();
+      const r = await cli(
+        ["publish", ".", "--prebuilt", "dist", "--name", "販売資料 2026", "--url", flag.url + "//", "--token", "ssp_flag"],
+        { SLIDEV_SPOT_URL: env.url, SLIDEV_SPOT_TOKEN: token },
+        deck.dir,
+      );
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(env.received.length, 0);
+      assert.equal(flag.received[0]?.url, "/api/decks");
+      assert.equal(flag.received[0]?.headers.authorization, "Bearer ssp_flag");
+      assert.equal((await formOf(flag.received[0]!)).get("name"), "販売資料 2026");
+    } finally {
+      await flag.close();
+      await env.close();
+    }
+  });
+
+  it("takes the token from --token alone and trims slashes off SLIDEV_SPOT_URL", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeDeck();
+      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--token", token], { SLIDEV_SPOT_URL: server.url + "//" });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(server.received[0]?.url, "/api/decks");
+      assert.equal(server.received[0]?.headers.authorization, `Bearer ${token}`);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("masks a token the server echoes back as the deck's name", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeDeck();
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      for (const args of [["--name", token], ["--name", token, "--json"]]) {
+        const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist, ...args], env);
+        assert.equal(r.status, 0, r.stderr);
+        noToken(r);
+      }
+      assert.equal((await formOf(server.received[0]!)).get("name"), token);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("posts under the URL's path", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeDeck();
+      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist], {
+        SLIDEV_SPOT_URL: server.url + "/spot/",
+        SLIDEV_SPOT_TOKEN: token,
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(server.received[0]?.url, "/spot/api/decks");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses before any request when slides.md or index.html is missing", async () => {
+    const server = await fakeServer();
+    try {
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      const noSlides = makeDeck();
+      execFileSync("rm", [join(noSlides.dir, "slides.md")]);
+      const noIndex = makeDeck();
+      execFileSync("rm", [join(noIndex.dist, "index.html")]);
+      const slidesDir = makeDeck();
+      execFileSync("rm", [join(slidesDir.dir, "slides.md")]);
+      mkdirSync(join(slidesDir.dir, "slides.md"));
+      const indexDir = makeDeck();
+      execFileSync("rm", [join(indexDir.dist, "index.html")]);
+      mkdirSync(join(indexDir.dist, "index.html"));
+
+      const cases: [string, string, string, RegExp][] = [
+        [noSlides.dir, noSlides.dist, "missing_slides", /has no slides\.md: pass the directory of the Slidev deck$/m],
+        [slidesDir.dir, slidesDir.dist, "missing_slides", /has no slides\.md/],
+        [noIndex.dir, noIndex.dist, "missing_index", /dist has no index\.html: pass the directory slidev build wrote/],
+        [indexDir.dir, indexDir.dist, "missing_index", /has no index\.html/],
+        [noIndex.dir, join(noIndex.dir, "nowhere"), "missing_index", /nowhere has no index\.html/],
+      ];
+      for (const [dir, dist, code, message] of cases) {
+        const text = await cli(["publish", dir, "--prebuilt", dist], env);
+        assert.equal(text.status, 1);
+        assert.equal(text.stdout, "");
+        assert.equal(lines(text.stderr).length, 1, text.stderr);
+        assert.match(lines(text.stderr)[0] ?? "", message);
+        const json = await cli(["publish", dir, "--prebuilt", dist, "--json"], env);
+        assert.equal(json.status, 1);
+        assert.equal(jsonError(json).code, code);
+      }
+      assert.equal(server.received.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses a symlink in dist before any request, naming its path", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeDeck();
+      symlinkSync("/etc/passwd", join(deck.dist, "assets", "leak.txt"));
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist], env);
+      assert.equal(r.status, 1);
+      assert.equal(lines(r.stderr).length, 1);
+      assert.match(r.stderr, /cannot upload assets\/leak\.txt in .*dist: it is a symbolic link/);
+      assert.equal(jsonError(await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json"], env)).code, "invalid_archive");
+      assert.equal(server.received.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("without --prebuilt says building is not available yet, with no request", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeDeck();
+      const r = await cli(["publish", deck.dir, "--json"], { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token });
+      assert.equal(r.status, 1);
+      const error = jsonError(r);
+      assert.equal(error.code, "not_available");
+      assert.match(error.message, /needs --prebuilt <dist>/);
+      assert.equal(server.received.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("publish failures", () => {
+  it("says the token was refused in one line, never printing it", async () => {
+    const server = await fakeServer(apiError(401, "invalid_token"));
+    try {
+      const deck = makeDeck();
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      const text = await cli(["publish", deck.dir, "--prebuilt", deck.dist], env);
+      assert.equal(text.status, 1);
+      assert.equal(text.stdout, "");
+      assert.deepEqual(lines(text.stderr), [
+        `slidev-spot: ${server.url} refused the token; it may have been revoked: create one at ${server.url}/settings and set SLIDEV_SPOT_TOKEN`,
+      ]);
+      noToken(text);
+
+      const json = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json", "--token", token], env);
+      assert.equal(json.status, 1);
+      assert.equal(jsonError(json).code, "invalid_token");
+      noToken(json);
+
+      const ja = await cli(["publish", deck.dir, "--prebuilt", deck.dist], { ...env, LANG: "ja_JP.UTF-8" });
+      assert.equal(ja.status, 1);
+      assert.equal(lines(ja.stderr).length, 1);
+      assert.match(ja.stderr, /がトークンを受け付けませんでした。取り消されたのかもしれません。.*\/settings で作り直し/);
+      noToken(ja);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says what each API error means and what to do", async () => {
+    const cases: [number, string, RegExp][] = [
+      [401, "unauthenticated", /refused the token/],
+      [400, "invalid_name", /refused the deck name q4-pitch: .* or pass --name$/m],
+      [403, "forbidden", /does not let this account publish decks/],
+      [400, "missing_slides", /got no usable slides\.md: check .*q4-pitch\/slides\.md/],
+      [400, "missing_index", /found no index\.html at the root of the dist/],
+      [400, "invalid_archive", /refused the dist archive/],
+      [413, "too_large", /the deck is too large for /],
+      [400, "invalid_request", /could not read the upload/],
+      [500, "internal", /failed while publishing: try again later/],
+      [418, "teapot_mode", /refused the upload with HTTP 418 \(teapot_mode\)/],
+      [400, "constructor", /refused the upload with HTTP 400 \(constructor\)/],
+    ];
+    for (const [status, code, message] of cases) {
+      const server = await fakeServer(apiError(status, code));
+      try {
+        const deck = makeDeck();
+        const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+        const text = await cli(["publish", deck.dir, "--prebuilt", deck.dist], env);
+        assert.equal(text.status, 1, code);
+        assert.equal(lines(text.stderr).length, 1, text.stderr);
+        assert.match(text.stderr, message);
+        assert.doesNotMatch(text.stderr, /server's own words/);
+        const json = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json"], env);
+        assert.equal(json.status, 1);
+        assert.equal(jsonError(json).code, code);
+        noToken(text);
+        noToken(json);
+      } finally {
+        await server.close();
+      }
+    }
+  });
+
+  it("names the deck in Japanese when the name is refused", async () => {
+    const server = await fakeServer(apiError(400, "invalid_name"));
+    try {
+      const deck = makeDeck();
+      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--name", "x"], {
+        SLIDEV_SPOT_URL: server.url,
+        SLIDEV_SPOT_TOKEN: token,
+        LANG: "ja_JP.UTF-8",
+      });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /資料の名前 x を受け付けませんでした。.*--name を付けてください$/m);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("calls anything else an unexpected response", async () => {
+    const replies: Reply[] = [
+      { status: 502, body: "<html>bad gateway</html>", headers: { "content-type": "text/html" } },
+      { status: 200, body: "<html>a different app</html>", headers: { "content-type": "text/html" } },
+      { status: 201, body: JSON.stringify({ id: "d-1" }) },
+      { status: 400, body: JSON.stringify({ error: { code: "Not A Code" } }) },
+      { status: 404, body: JSON.stringify({ error: "nope" }) },
+      { status: 302, body: "", headers: { location: "http://127.0.0.1:1/elsewhere" } },
+    ];
+    for (const reply of replies) {
+      const server = await fakeServer(() => reply);
+      try {
+        const deck = makeDeck();
+        const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+        const text = await cli(["publish", deck.dir, "--prebuilt", deck.dist], env);
+        assert.equal(text.status, 1);
+        assert.deepEqual(lines(text.stderr), [
+          `slidev-spot: ${server.url} answered HTTP ${reply.status}, which is not what a slidev-spot server answers: is SLIDEV_SPOT_URL a slidev-spot server?`,
+        ]);
+        const json = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json"], env);
+        assert.equal(jsonError(json).code, "unexpected_response");
+        assert.equal(server.received.length, 2, "the redirect is not followed");
+      } finally {
+        await server.close();
+      }
+    }
+  });
+
+  it("says the temporary archive cannot be written, before any request", async () => {
+    const server = await fakeServer();
+    const nowhere = join(root, "no-such-tmp");
+    process.env.TMPDIR = nowhere;
+    try {
+      const deck = makeDeck();
+      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json"], { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token });
+      assert.equal(r.status, 1);
+      const error = jsonError(r);
+      assert.equal(error.code, "unwritable");
+      assert.match(error.message, /cannot write the archive of the dist in the temporary directory .*no-such-tmp \(ENOENT\)/);
+      assert.equal(server.received.length, 0);
+    } finally {
+      process.env.TMPDIR = tmp;
+      await server.close();
+    }
+  });
+
+  it("says the archive cannot be written when the disk is full", { skip: !existsSync("/dev/full") }, async () => {
+    const deck = makeDeck();
+    const entries = await collect(deck.dist);
+    await assert.rejects(pack(entries, deck.dist, "/dev/full", translator("en")), (err: CliError) => {
+      assert.equal(err.code, "unwritable");
+      assert.match(err.message, /in the temporary directory \/dev \(ENOSPC\)/);
+      return true;
+    });
+  });
+
+  it("names the file in dist that cannot be read", { skip: process.getuid?.() === 0 }, async () => {
+    const deck = makeDeck();
+    const locked = join(deck.dist, "assets", "index-abc.js");
+    chmodSync(locked, 0);
+    const entries = await collect(deck.dist);
+    await assert.rejects(pack(entries, deck.dist, join(root, `ok-${Date.now()}.tgz`), translator("en")), (err: CliError) => {
+      assert.equal(err.code, "unreadable");
+      assert.equal(err.message, `cannot read ${locked} (EACCES): check that the file exists and can be read`);
+      return true;
+    });
+    chmodSync(locked, 0o644);
+  });
+
+  it("says the server cannot be reached, without the token", async () => {
+    const server = await fakeServer();
+    await server.close();
+    const deck = makeDeck();
+    const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist], {
+      SLIDEV_SPOT_URL: `${server.url}/${token}`,
+      SLIDEV_SPOT_TOKEN: token,
+    });
+    assert.equal(r.status, 1);
+    assert.equal(lines(r.stderr).length, 1);
+    assert.match(r.stderr, /cannot reach http:\/\/127\.0\.0\.1:\d+\/\*\*\* \(ECONNREFUSED\): check SLIDEV_SPOT_URL/);
+    noToken(r);
+    const json = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json", "--url", server.url, "--token", token]);
+    assert.equal(jsonError(json).code, "unreachable");
+    noToken(json);
+    assert.deepEqual(readdirSync(tmp), [], "the temporary archive is removed");
+  });
+});

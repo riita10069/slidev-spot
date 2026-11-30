@@ -63,7 +63,10 @@ describe("command line", () => {
     const r = cliRun(["publish", "/"], server);
     assert.equal(r.status, 2);
     assert.match(r.stderr, /pass --name/);
-    assert.match(cliRun(["publish", "/", "--name", "root"], server).stderr, /publish root to/);
+    // With a name it gets as far as looking for slides.md.
+    const named = cliRun(["publish", "/", "--name", "root", "--json"], server);
+    assert.equal(named.status, 1);
+    assert.equal(jsonOf(named).error?.code, "missing_slides");
   });
 
   it("exits 2 with one line on a bad command line", () => {
@@ -119,42 +122,23 @@ describe("command line", () => {
     assert.equal(jsonOf(j).error?.code, "missing_token");
   });
 
-  it("takes --url over SLIDEV_SPOT_URL and trims the trailing slash", () => {
-    const flag = cliRun(["publish", ".", "--url", "https://flag.example.com/"], {
-      ...server,
-      SLIDEV_SPOT_URL: "https://env.example.com",
-    });
-    assert.match(flag.stderr, / to https:\/\/flag\.example\.com yet/);
-    assert.doesNotMatch(flag.stderr, /env\.example\.com/);
-    const env = cliRun(["publish", "."], { ...server, SLIDEV_SPOT_URL: "https://env.example.com//" });
-    assert.match(env.stderr, / to https:\/\/env\.example\.com yet/);
+  it("refuses a URL that is not http or https, exit 2", () => {
+    for (const url of ["spot.example.com", "ftp://spot.example.com", "javascript:alert(1)"]) {
+      const r = cliRun(["publish", ".", "--url", url, "--json"], server);
+      assert.equal(r.status, 2, url);
+      assert.equal(jsonOf(r).error?.code, "invalid_url");
+    }
   });
 
-  it("takes the token from --token when the environment has none", () => {
-    const r = cliRun(["publish", ".", "--token", token, "--url", "https://spot.example.com"]);
-    assert.equal(r.status, 1);
-    assert.match(r.stderr, /not available/);
-  });
-
-  it("names the deck after its directory unless --name says otherwise", () => {
+  it("looks for slides.md in the deck's directory before anything else", () => {
     const parent = realpathSync(mkdtempSync(join(tmpdir(), "slidev-spot-cli-")));
-    const deck = join(parent, "q4-pitch");
-    mkdirSync(deck);
-    assert.match(cliRun(["publish", "."], server, deck).stderr, /publish q4-pitch to/);
-    assert.match(cliRun(["publish", "q4-pitch/"], server, parent).stderr, /publish q4-pitch to/);
-    assert.match(cliRun(["publish", ".", "--name", "sales"], server, deck).stderr, /publish sales to/);
-  });
-
-  it("says publishing is not available yet, exit 1", () => {
-    const r = cliRun(["publish", "."], server);
+    mkdirSync(join(parent, "q4-pitch"));
+    const r = cliRun(["publish", "q4-pitch"], server, parent);
     assert.equal(r.status, 1);
     assert.equal(r.stdout, "");
-    assert.equal(lines(r.stderr).length, 1);
-    const j = cliRun(["publish", ".", "--json"], server);
-    assert.equal(j.status, 1);
-    const body = jsonOf(j);
-    assert.equal(body.error?.code, "not_available");
-    assert.match(body.error?.message ?? "", /not available/);
+    assert.deepEqual(lines(r.stderr), [
+      `slidev-spot: ${join(parent, "q4-pitch")} has no slides.md: pass the directory of the Slidev deck`,
+    ]);
   });
 
   it("never prints the token", () => {
