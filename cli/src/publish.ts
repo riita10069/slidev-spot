@@ -1,8 +1,10 @@
 // Uploading a deck: check the deck and the built SPA on disk, pack the SPA
 // into a gzip tar in a temporary directory, and POST both to the server's
 // /api/decks as multipart/form-data with the token as a Bearer header.
-// Building the deck without --prebuilt is not written yet.
+// Without --prebuilt the deck is first built with its own slidev, as
+// `slidev build` in the deck's directory, and <dir>/dist is uploaded.
 
+import { spawn } from "node:child_process";
 import { createWriteStream, openAsBlob } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,21 +13,33 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import type { MessageKey, Translate } from "./i18n.js";
-import { CliError, type Published } from "./output.js";
+import { CliError, type Published, type Sink } from "./output.js";
 import type { PublishRequest } from "./run.js";
 import { ChangedWhileReading, collect, tarStream, UnsupportedEntry, type Entry } from "./tar.js";
 
-export async function publish(req: PublishRequest, t: Translate): Promise<Published> {
+// Where the build runs: the environment it inherits and where its output goes.
+export interface BuildIO {
+  env: NodeJS.ProcessEnv;
+  stderr: Sink;
+}
+
+export async function publish(req: PublishRequest, t: Translate, io: BuildIO): Promise<Published> {
   const slidesPath = join(req.dir, "slides.md");
   if (!(await isFile(slidesPath, t))) {
     throw new CliError("missing_slides", t("local_missing_slides", { dir: req.dir }), 1);
   }
+  let dist: string;
   if (req.prebuilt === undefined) {
-    throw new CliError("not_available", t("not_available", { name: req.name }), 1);
-  }
-  const dist = req.prebuilt;
-  if (!(await isFile(join(dist, "index.html"), t))) {
-    throw new CliError("missing_index", t("local_missing_index", { dist }), 1);
+    await build(req.dir, t, io);
+    dist = join(req.dir, "dist");
+    if (!(await isFile(join(dist, "index.html"), t))) {
+      throw new CliError("missing_index", t("build_missing_index", { dist }), 1);
+    }
+  } else {
+    dist = req.prebuilt;
+    if (!(await isFile(join(dist, "index.html"), t))) {
+      throw new CliError("missing_index", t("local_missing_index", { dist }), 1);
+    }
   }
   const entries = await listDist(dist, t);
   const slides = await readOrFail(slidesPath, t);
@@ -46,6 +60,41 @@ export async function publish(req: PublishRequest, t: Translate): Promise<Publis
     return await upload(req, form, t);
   } finally {
     await rm(tmp, { recursive: true, force: true });
+  }
+}
+
+// build runs the deck's own slidev as `slidev build` in dir, with no other
+// flags, so the deck builds exactly as it does by hand. Everything it prints
+// goes to stderr: stdout carries only the result. The token is left out of
+// its environment; the build has no use for it.
+async function build(dir: string, t: Translate, io: BuildIO): Promise<void> {
+  const win = process.platform === "win32";
+  const bin = join(dir, "node_modules", ".bin", win ? "slidev.cmd" : "slidev");
+  if (!(await isFile(bin, t))) {
+    throw new CliError("slidev_not_installed", t("slidev_not_installed", { dir }), 1);
+  }
+  const env = { ...io.env };
+  delete env.SLIDEV_SPOT_TOKEN;
+  const result = await new Promise<{ status: number | null; signal: string | null } | { error: unknown }>((resolve) => {
+    // Node runs a .cmd only through the shell, which joins the command line
+    // as given, so the path is quoted there.
+    const child = win
+      ? spawn(`"${bin}"`, ["build"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], shell: true })
+      : spawn(bin, ["build"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
+    for (const out of [child.stdout, child.stderr]) {
+      out.setEncoding("utf8");
+      out.on("data", (chunk: string) => io.stderr.write(chunk));
+    }
+    child.on("error", (error) => resolve({ error }));
+    // close, not exit: by then all of its output has been passed on.
+    child.on("close", (status, signal) => resolve({ status, signal }));
+  });
+  if ("error" in result) {
+    throw new CliError("build_failed", t("build_not_run", { path: bin, reason: errorCode(result.error) }), 1);
+  }
+  if (result.status !== 0) {
+    const status = result.status === null ? String(result.signal) : String(result.status);
+    throw new CliError("build_failed", t("build_failed", { dir, status }), 1);
   }
 }
 

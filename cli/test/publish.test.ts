@@ -353,20 +353,145 @@ describe("publish --prebuilt", () => {
       await server.close();
     }
   });
+});
 
-  it("without --prebuilt says building is not available yet, with no request", async () => {
+// A deck with slides.md and, unless script is null, a stand-in for its
+// node_modules/.bin/slidev: a shell script with the given body.
+function makeUnbuiltDeck(script: string | null): { dir: string; slides: Buffer } {
+  const dir = join(mkdtempSync(join(root, "unbuilt-")), "talk");
+  mkdirSync(dir);
+  const slides = Buffer.from("---\ntitle: Talk\n---\n\n# 話\n", "utf8");
+  writeFileSync(join(dir, "slides.md"), slides);
+  if (script !== null) {
+    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+    const bin = join(dir, "node_modules", ".bin", "slidev");
+    writeFileSync(bin, `#!/bin/sh\n${script}\n`);
+    chmodSync(bin, 0o755);
+  }
+  return { dir, slides };
+}
+
+const standIn = [
+  'echo "stand-in args=[$*] cwd=$(pwd) token=${SLIDEV_SPOT_TOKEN-unset}"',
+  "mkdir -p dist/assets",
+  "printf '<!doctype html><title>talk</title>' > dist/index.html",
+  "printf 'console.log(1)' > dist/assets/app.js",
+  'echo "stand-in warning" >&2',
+].join("\n");
+
+describe("publish without --prebuilt", () => {
+  it("runs the deck's slidev build in <dir> and uploads its dist, the build's output on stderr", async () => {
     const server = await fakeServer();
     try {
-      const deck = makeDeck();
-      const r = await cli(["publish", deck.dir, "--json"], { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token });
-      assert.equal(r.status, 1);
-      const error = jsonError(r);
-      assert.equal(error.code, "not_available");
-      assert.match(error.message, /needs --prebuilt <dist>/);
+      const deck = makeUnbuiltDeck(standIn);
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      const text = await cli(["publish", deck.dir], env);
+      assert.equal(text.status, 0, text.stderr);
+      assert.equal(text.stdout, "http://spot.example.com/decks/d-1\n");
+      // The build's stdout and stderr are two pipes, so their lines may come
+      // in either order.
+      assert.deepEqual(lines(text.stderr).sort(), [
+        `stand-in args=[build] cwd=${deck.dir} token=unset`,
+        "stand-in warning",
+      ]);
+
+      const form = await formOf(server.received[0]!);
+      assert.equal(form.get("name"), "talk");
+      assert.deepEqual(Buffer.from(await (form.get("slides") as File).arrayBuffer()), deck.slides);
+      const tar = join(root, `built-${Date.now()}.tar`);
+      writeFileSync(tar, gunzipSync(Buffer.from(await (form.get("dist") as File).arrayBuffer())));
+      const out = mkdtempSync(join(root, "unpacked-"));
+      execFileSync("tar", ["-xf", tar, "-C", out]);
+      assert.deepEqual(tree(out), tree(join(deck.dir, "dist")));
+      assert.deepEqual([...tree(out).keys()], ["assets/", "assets/app.js", "index.html"]);
+
+      // --json: stdout is still just the one object.
+      const json = await cli(["publish", deck.dir, "--json", "--token", token], { SLIDEV_SPOT_URL: server.url });
+      assert.equal(json.status, 0, json.stderr);
+      assert.equal(lines(json.stdout).length, 1, json.stdout);
+      assert.equal((JSON.parse(json.stdout) as { name: string }).name, "talk");
+      assert.match(json.stderr, /^stand-in args=\[build\]/m);
+      assert.match(json.stderr, /^stand-in warning$/m);
+      noToken(json);
+      assert.equal(server.received.length, 2);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says build_failed after the build's own output when slidev build fails, with no request", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeUnbuiltDeck('echo "compiling"\necho "Error: bad slide" >&2\nexit 3');
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      const text = await cli(["publish", deck.dir], env);
+      assert.equal(text.status, 1);
+      assert.equal(text.stdout, "");
+      const got = lines(text.stderr);
+      assert.equal(got.at(-1), `slidev-spot: slidev build failed in ${deck.dir} (exit status 3); its output is above`);
+      assert.deepEqual(got.slice(0, -1).sort(), ["Error: bad slide", "compiling"]);
+
+      const json = await cli(["publish", deck.dir, "--json"], env);
+      assert.equal(json.status, 1);
+      assert.equal(lines(json.stdout).length, 1, json.stdout);
+      const body = JSON.parse(json.stdout) as { error: { code: string } };
+      assert.equal(body.error.code, "build_failed");
+      assert.deepEqual(lines(json.stderr).sort(), ["Error: bad slide", "compiling"]);
+
+      const ja = await cli(["publish", deck.dir], { ...env, LANG: "ja_JP.UTF-8" });
+      assert.match(lines(ja.stderr).at(-1) ?? "", /の slidev build が失敗しました \(終了コード 3\)/);
       assert.equal(server.received.length, 0);
     } finally {
       await server.close();
     }
+  });
+
+  it("says missing_index when the build wrote no dist/index.html", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeUnbuiltDeck("mkdir -p dist");
+      const r = await cli(["publish", deck.dir, "--json"], { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token });
+      assert.equal(r.status, 1);
+      const error = jsonError(r);
+      assert.equal(error.code, "missing_index");
+      assert.match(error.message, /^slidev build finished but .*talk\/dist has no index\.html/);
+      assert.equal(server.received.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("tells the user to run npm install when the deck has no slidev, with no request", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeUnbuiltDeck(null);
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      const text = await cli(["publish", deck.dir], env);
+      assert.equal(text.status, 1);
+      assert.equal(text.stdout, "");
+      assert.deepEqual(lines(text.stderr), [
+        `slidev-spot: ${deck.dir} has no node_modules/.bin/slidev: run npm install in ${deck.dir}, or pass --prebuilt <dist>`,
+      ]);
+      const json = await cli(["publish", deck.dir, "--json"], env);
+      assert.equal(json.status, 1);
+      assert.equal(jsonError(json).code, "slidev_not_installed");
+      const ja = await cli(["publish", deck.dir], { ...env, LANG: "ja_JP.UTF-8" });
+      assert.equal(lines(ja.stderr).length, 1);
+      assert.match(ja.stderr, /で npm install を実行するか、--prebuilt <dist> を付けてください$/m);
+      assert.equal(server.received.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says build_failed when the deck's slidev cannot be run", { skip: process.getuid?.() === 0 }, async () => {
+    const deck = makeUnbuiltDeck("exit 0");
+    chmodSync(join(deck.dir, "node_modules", ".bin", "slidev"), 0o644);
+    const r = await cli(["publish", deck.dir, "--json"], { SLIDEV_SPOT_URL: "http://127.0.0.1:1", SLIDEV_SPOT_TOKEN: token });
+    assert.equal(r.status, 1);
+    const error = jsonError(r);
+    assert.equal(error.code, "build_failed");
+    assert.match(error.message, /^cannot run .*node_modules\/\.bin\/slidev \(EACCES\)/);
   });
 });
 

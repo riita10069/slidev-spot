@@ -1,7 +1,8 @@
 // What the CLI prints. Text mode: the deck's URL on stdout, or one error line
-// on stderr. --json: exactly one JSON object on stdout and nothing on stderr,
-// so an agent can parse stdout whatever happened (--help --json gives
-// {"help": "..."}).
+// on stderr. --json: exactly one JSON object on stdout and nothing of the
+// CLI's own on stderr, so an agent can parse stdout whatever happened
+// (--help --json gives {"help": "..."}). In both modes the output of the
+// deck's slidev build, when the CLI runs it, goes to stderr.
 
 export interface Sink {
   write(chunk: string): unknown;
