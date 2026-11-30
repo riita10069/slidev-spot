@@ -21,6 +21,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/appserver"
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/config"
+	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/decksorigin"
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/oidc"
@@ -76,6 +77,17 @@ func run(start time.Time, log *slog.Logger) error {
 		log.Info("created the first admin", "username", admin.Username)
 	}
 	go deleteExpiredSessions(ctx, log, users)
+
+	deckService := decks.New(store, decks.NewStorage(cfg.DataDir), time.Now, log)
+	// Before serving, so no upload is being written.
+	// A failure leaves only unused files behind, so the server still starts.
+	removed, err := deckService.Sweep(ctx)
+	if err != nil {
+		log.Error("sweep deck files", "err", err)
+	}
+	if removed > 0 {
+		log.Info("removed leftover deck files", "count", removed)
+	}
 
 	appLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {

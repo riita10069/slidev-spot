@@ -1,0 +1,308 @@
+package decks_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/store/sqlite"
+)
+
+type fixture struct {
+	ctx     context.Context
+	dir     string
+	store   *sqlite.Store
+	storage *decks.Storage
+	svc     *decks.Service
+	now     time.Time
+}
+
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{ctx: context.Background(), dir: t.TempDir(), now: time.UnixMilli(1_780_000_000_000).UTC()}
+	s, err := sqlite.Open(f.ctx, f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	f.store = s
+	f.storage = decks.NewStorage(f.dir)
+	f.svc = decks.New(s, f.storage, func() time.Time { return f.now }, slog.New(slog.DiscardHandler))
+	return f
+}
+
+func (f *fixture) user(t *testing.T, name string) identity.User {
+	t.Helper()
+	u, err := f.store.CreateUser(f.ctx, name, identity.RoleUser, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func dist(t *testing.T, files ...decks.Entry) io.Reader {
+	return bytes.NewReader(decks.TGZ(t, files...))
+}
+
+func (f *fixture) publish(t *testing.T, u identity.User, name, slides string, files ...decks.Entry) (decks.Deck, bool) {
+	t.Helper()
+	if len(files) == 0 {
+		files = []decks.Entry{{Name: "index.html", Body: "<p>" + name}}
+	}
+	d, created, err := f.svc.Publish(f.ctx, u, name, strings.NewReader(slides), dist(t, files...))
+	if err != nil {
+		t.Fatalf("Publish(%q) error = %v", name, err)
+	}
+	return d, created
+}
+
+// tree lists the paths under DATA_DIR/decks, relative and slash-separated.
+func (f *fixture) tree(t *testing.T) []string {
+	t.Helper()
+	var got []string
+	root := filepath.Join(f.dir, "decks")
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && p != root {
+			rel, _ := filepath.Rel(root, p)
+			got = append(got, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return got
+}
+
+func read(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestPublishKeepsBytes is SC-004: slides.md and random binary files come
+// back byte for byte.
+func TestPublishKeepsBytes(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	bin := make([]byte, 1<<20)
+	rand.Read(bin)
+	small := make([]byte, 777)
+	rand.Read(small)
+	slides := "\uFEFF---\r\ntitle: 営業資料\r\n---\r\n\r\n# 一枚目\r\n\x00\xff trailing bytes kept"
+
+	d, created := f.publish(t, alice, " 営業 ", slides,
+		decks.Entry{Name: "./index.html", Body: "<html>"},
+		decks.Entry{Name: "./assets/big.bin", Body: string(bin)},
+		decks.Entry{Name: "./assets/small.bin", Body: string(small)},
+	)
+	if !created || d.Name != "営業" || d.Title != "営業資料" || d.OwnerID != alice.ID ||
+		len(d.ID) != 16 || len(d.ContentID) != 16 || !d.CreatedAt.Equal(f.now) || !d.UpdatedAt.Equal(f.now) {
+		t.Fatalf("Publish() = %+v, created %v", d, created)
+	}
+	content := f.storage.ContentDir(d.ID, d.ContentID)
+	if got := read(t, filepath.Join(content, "slides.md")); string(got) != slides {
+		t.Errorf("slides.md = %q", got)
+	}
+	if got := read(t, filepath.Join(content, "dist", "assets", "big.bin")); !bytes.Equal(got, bin) {
+		t.Error("big.bin changed")
+	}
+	if got := read(t, filepath.Join(content, "dist", "assets", "small.bin")); !bytes.Equal(got, small) {
+		t.Error("small.bin changed")
+	}
+	if got := read(t, filepath.Join(content, "dist", "index.html")); string(got) != "<html>" {
+		t.Errorf("index.html = %q", got)
+	}
+	// The stage is gone.
+	if stages, _ := os.ReadDir(filepath.Join(f.dir, "decks", ".staging")); len(stages) != 0 {
+		t.Errorf("staging holds %v", stages)
+	}
+}
+
+func TestRepublishKeepsID(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	bob := f.user(t, "bob")
+	first, _ := f.publish(t, alice, "pitch", "# First", decks.Entry{Name: "index.html", Body: "v1"}, decks.Entry{Name: "old.js", Body: "old"})
+	other, _ := f.publish(t, bob, "pitch", "# Bob's")
+	if other.ID == first.ID {
+		t.Fatal("two owners got the same deck")
+	}
+
+	f.now = f.now.Add(time.Minute)
+	second, created := f.publish(t, alice, "pitch", "# Second", decks.Entry{Name: "index.html", Body: "v2"})
+	if created || second.ID != first.ID || second.ContentID == first.ContentID || second.Title != "Second" ||
+		!second.CreatedAt.Equal(first.CreatedAt) || !second.UpdatedAt.Equal(f.now) {
+		t.Fatalf("republish = %+v, created %v; first %+v", second, created, first)
+	}
+	if _, err := os.Stat(f.storage.ContentDir(first.ID, first.ContentID)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the old content is still there: %v", err)
+	}
+	content := f.storage.ContentDir(second.ID, second.ContentID)
+	if got := read(t, filepath.Join(content, "dist", "index.html")); string(got) != "v2" {
+		t.Errorf("index.html = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(content, "dist", "old.js")); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("old.js was carried over")
+	}
+
+	// A different case is a different name.
+	upper, created := f.publish(t, alice, "Pitch", "# Upper")
+	if !created || upper.ID == first.ID {
+		t.Errorf("Pitch = %+v, created %v", upper, created)
+	}
+}
+
+func TestPublishRefuses(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	good := func() io.Reader { return dist(t, decks.Entry{Name: "index.html", Body: "x"}) }
+	decks.SetMaxSlidesBytes(t, 100)
+	for _, tt := range []struct {
+		name         string
+		deckName     string
+		slides, dist io.Reader
+		want         error
+	}{
+		{"bad name", " \t", strings.NewReader("# x"), good(), decks.ErrInvalidName},
+		{"no slides", "a", nil, good(), decks.ErrMissingSlides},
+		{"no dist", "a", strings.NewReader("# x"), nil, decks.ErrMissingIndex},
+		{"slides too large", "a", strings.NewReader(strings.Repeat("x", 101)), good(), decks.ErrTooLarge},
+		{"no index", "a", strings.NewReader("# x"), dist(t, decks.Entry{Name: "app.js"}), decks.ErrMissingIndex},
+		{"unsafe dist", "a", strings.NewReader("# x"), dist(t, decks.Entry{Name: "index.html"}, decks.Entry{Name: "../x"}), decks.ErrInvalidArchive},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, _, err := f.svc.Publish(f.ctx, alice, tt.deckName, tt.slides, tt.dist); !errors.Is(err, tt.want) {
+				t.Fatalf("Publish() error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	// Nothing is kept: no row and no files but the empty staging dir.
+	if list, _ := f.svc.List(f.ctx, alice); len(list) != 0 {
+		t.Errorf("List() = %v", list)
+	}
+	if got := f.tree(t); len(got) > 1 || (len(got) == 1 && got[0] != ".staging") {
+		t.Errorf("decks dir holds %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(f.dir), "x")); err == nil {
+		t.Error("../x escaped")
+	}
+
+	// slides.md exactly at the limit is fine.
+	if _, _, err := f.svc.Publish(f.ctx, alice, "a", strings.NewReader(strings.Repeat("x", 100)), good()); err != nil {
+		t.Errorf("Publish() at the limit error = %v", err)
+	}
+}
+
+func TestPublishDeletedUser(t *testing.T) {
+	f := setup(t)
+	gone := identity.User{ID: 999, Username: "gone"}
+	if _, _, err := f.svc.Publish(f.ctx, gone, "a", strings.NewReader("# x"), dist(t, decks.Entry{Name: "index.html"})); !errors.Is(err, decks.ErrNotFound) {
+		t.Fatalf("Publish() error = %v, want ErrNotFound", err)
+	}
+	for _, p := range f.tree(t) {
+		if p != ".staging" {
+			t.Errorf("left %s", p)
+		}
+	}
+}
+
+func TestListAndGet(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	bob := f.user(t, "bob")
+	a, _ := f.publish(t, alice, "a", "# A")
+	f.now = f.now.Add(time.Second)
+	b, _ := f.publish(t, alice, "b", "# B")
+	f.publish(t, bob, "c", "# C")
+
+	list, err := f.svc.List(f.ctx, alice)
+	if err != nil || len(list) != 2 || list[0].ID != b.ID || list[1].ID != a.ID {
+		t.Fatalf("List() = %+v, %v; want b then a", list, err)
+	}
+	f.now = f.now.Add(time.Second)
+	f.publish(t, alice, "a", "# A again")
+	if list, _ := f.svc.List(f.ctx, alice); list[0].ID != a.ID {
+		t.Errorf("after republishing a, List()[0] = %+v", list[0])
+	}
+	if list, err := f.svc.List(f.ctx, identity.User{ID: 999}); err != nil || list == nil || len(list) != 0 {
+		t.Errorf("List() for nobody = %#v, %v; want an empty list", list, err)
+	}
+
+	got, err := f.svc.Get(f.ctx, alice, a.ID)
+	if err != nil || got.ID != a.ID || got.Title != "A again" {
+		t.Errorf("Get() = %+v, %v", got, err)
+	}
+	if _, err := f.svc.Get(f.ctx, bob, a.ID); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("Get() of another's deck error = %v, want ErrNotFound", err)
+	}
+	if _, err := f.svc.Get(f.ctx, alice, "0123456789abcdef"); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("Get() of a missing deck error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSweep(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	bob := f.user(t, "bob")
+	keep, _ := f.publish(t, alice, "keep", "# Keep")
+	gone, _ := f.publish(t, bob, "gone", "# Gone")
+
+	// What a crash or a failed removal leaves: an upload in staging, an old
+	// content dir beside the current one, and a deck dir with no row.
+	root := filepath.Join(f.dir, "decks")
+	for _, d := range []string{
+		".staging/cut-off/dist",
+		filepath.Join(keep.ID, "0000000000000000", "dist"),
+		"ffffffffffffffff/1111111111111111/dist",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// bob's decks go with him.
+	if err := f.store.DeleteUser(f.ctx, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := f.svc.Sweep(f.ctx)
+	if err != nil || n != 4 {
+		t.Errorf("Sweep() = %d, %v; want 4 removed", n, err)
+	}
+	want := []string{
+		".staging",
+		keep.ID,
+		keep.ID + "/" + keep.ContentID,
+		keep.ID + "/" + keep.ContentID + "/dist",
+		keep.ID + "/" + keep.ContentID + "/dist/index.html",
+		keep.ID + "/" + keep.ContentID + "/slides.md",
+	}
+	got := f.tree(t)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("after Sweep() the decks dir holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if _, err := os.Stat(filepath.Join(root, gone.ID)); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("the deleted user's deck files are still there")
+	}
+	if n, err := f.svc.Sweep(f.ctx); err != nil || n != 0 {
+		t.Errorf("second Sweep() = %d, %v", n, err)
+	}
+}
+
+func TestSweepWithoutDecksDir(t *testing.T) {
+	f := setup(t)
+	if n, err := f.svc.Sweep(f.ctx); err != nil || n != 0 {
+		t.Errorf("Sweep() = %d, %v", n, err)
+	}
+}

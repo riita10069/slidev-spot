@@ -105,6 +105,25 @@ var migrations = []string{
 		created_at INTEGER NOT NULL
 	);
 	CREATE INDEX api_tokens_user_id ON api_tokens (user_id);`,
+
+	// 4: published decks and the server's secrets. A deck's files live
+	// under DATA_DIR/decks/<id>/<content_id>; a user's decks go with the
+	// user, and the startup sweep removes their files.
+	`CREATE TABLE decks (
+		id         TEXT PRIMARY KEY,
+		owner_id   INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		title      TEXT NOT NULL,
+		content_id TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		UNIQUE (owner_id, name)
+	);
+	CREATE INDEX decks_owner_updated ON decks (owner_id, updated_at);
+	CREATE TABLE secrets (
+		name  TEXT PRIMARY KEY,
+		value BLOB NOT NULL
+	);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.
