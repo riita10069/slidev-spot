@@ -404,6 +404,7 @@ var errorMessages = map[string]string{
 	"invalid_group_name":  "Use 1 to 64 characters without control characters for the group name.",
 	"last_admin":          "The last admin cannot be removed.",
 	"idp_group":           "Groups from single sign-on are managed by the identity provider.",
+	"invalid_token_name":  "Use 1 to 64 characters without control characters for the token name.",
 }
 
 // genericErrorMessage is sent with a code that has no sentence of its own.

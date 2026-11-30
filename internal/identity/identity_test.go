@@ -216,6 +216,7 @@ func TestErrorCodes(t *testing.T) {
 		ErrLastAdmin:        "last_admin",
 		ErrNotFound:         "not_found",
 		ErrIdPGroup:         "idp_group",
+		ErrInvalidTokenName: "invalid_token_name",
 	}
 	for e, code := range want {
 		if e.Code() != code || e.Error() != code {

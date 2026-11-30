@@ -21,4 +21,7 @@ var (
 	// ErrIdPGroup refuses an admin's edit of a group the identity provider
 	// manages.
 	ErrIdPGroup = &Error{"idp_group"}
+	// ErrInvalidTokenName refuses an API token name that is empty, longer
+	// than 64 characters or has control characters.
+	ErrInvalidTokenName = &Error{"invalid_token_name"}
 )

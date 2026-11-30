@@ -70,4 +70,16 @@ type Repository interface {
 	// DeleteExpiredSessions removes the sessions that expired at or before
 	// now and returns how many it removed.
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
+
+	// CreateAPIToken stores a token by the digest of its raw value; a
+	// missing user returns identity.ErrNotFound.
+	CreateAPIToken(ctx context.Context, userID int64, name, tokenHash string, createdAt time.Time) (identity.APIToken, error)
+	// ListAPITokens returns the user's tokens, newest first.
+	ListAPITokens(ctx context.Context, userID int64) ([]identity.APIToken, error)
+	// DeleteAPIToken removes the user's token with the id, and returns
+	// identity.ErrNotFound when the user has no token with that id.
+	DeleteAPIToken(ctx context.Context, userID, id int64) error
+	// GetAPITokenUserID returns the user the token with the digest belongs
+	// to, or identity.ErrNotFound.
+	GetAPITokenUserID(ctx context.Context, tokenHash string) (int64, error)
 }

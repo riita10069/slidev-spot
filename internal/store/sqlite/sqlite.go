@@ -93,6 +93,18 @@ var migrations = []string{
 	INSERT INTO sqlite_sequence (name, seq) SELECT 'groups_new', seq FROM sqlite_sequence WHERE name = 'groups';
 	DROP TABLE groups;
 	ALTER TABLE groups_new RENAME TO groups;`,
+
+	// 3: personal API tokens. Only the SHA-256 digest of a token is kept.
+	// Names are not unique: a script may make a token of the same name
+	// again and again.
+	`CREATE TABLE api_tokens (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		token_hash TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX api_tokens_user_id ON api_tokens (user_id);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

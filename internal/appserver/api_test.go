@@ -199,6 +199,7 @@ func TestErrorShape(t *testing.T) {
 		identity.ErrInvalidUsername, identity.ErrInvalidPassword, identity.ErrInvalidRole,
 		identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrInvalidGroupName,
 		identity.ErrLastAdmin, identity.ErrNotFound, identity.ErrIdPGroup,
+		identity.ErrInvalidTokenName,
 	} {
 		codes = append(codes, e.Code())
 	}
@@ -594,4 +595,16 @@ func TestWritesNeedPublicURLOrigin(t *testing.T) {
 	r = f.sendWith("POST", "/api/admin/users", map[string]string{"username": "frank", "password": "frank-password"}, s.Token,
 		map[string]string{"Origin": "http://127.0.0.1:3000", "Referer": f.base + "/admin"})
 	want(t, r, http.StatusForbidden, "")
+}
+
+func TestDomainStatus(t *testing.T) {
+	for e, want := range map[*identity.Error]int{
+		identity.ErrNotFound:         http.StatusNotFound,
+		identity.ErrIdPGroup:         http.StatusConflict,
+		identity.ErrInvalidTokenName: http.StatusBadRequest,
+	} {
+		if got := domainStatus(e); got != want {
+			t.Errorf("domainStatus(%s) = %d, want %d", e.Code(), got, want)
+		}
+	}
 }
