@@ -39,7 +39,8 @@
     "manual/share-link.md",
     "manual/permissions.md",
     "manual/ai-agent.md",
-    "manual/design.md"
+    "manual/design.md",
+    "e2e/publish.mjs"
   ],
   "services": [
     {
