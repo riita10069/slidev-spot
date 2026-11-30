@@ -161,8 +161,9 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
-| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","url","updatedAt"}`. |
-| `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","url","updatedAt"}]}`. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt"}`. |
+| `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
 | `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only. Another user's deck and a missing one are the same `404 not_found`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
@@ -227,7 +228,28 @@ Anything refused, whether missing, another user's, forged, or an expired grant w
 
 ### Publishing decks
 
-A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
+The command line publishes a deck in one step. The server serves it as an npm package at `/cli/slidev-spot.tgz`, so `npx` runs it
+without installing anything (Node.js 20 or later). It is not on the npm registry yet: run it from your server's address, never as a bare `npx slidev-spot`,
+which would fetch whatever else has that name. In the folder of your `slides.md`:
+
+```sh
+export SLIDEV_SPOT_URL=http://localhost:3000 SLIDEV_SPOT_TOKEN=ssp_...   # a token from Settings or `token create`
+npx http://localhost:3000/cli/slidev-spot.tgz publish .
+```
+
+`publish [<dir>]` runs `slidev build` in `<dir>` (default: the current folder) into `<dir>/dist`, with the deck's own Slidev from
+`node_modules/.bin`, else a `slidev` on `PATH`, else `npx @slidev/cli`, and then uploads that build together with `<dir>/slides.md`.
+The build runs without `SLIDEV_SPOT_TOKEN` in its environment, so a deck's or theme's code never sees the token.
+`--prebuilt <dist>` uploads a build you already have instead (`<dir>` then defaults to the folder that holds `<dist>`), and `--name <name>` sets
+the deck's name, by default the name of `<dir>`. Publishing a name again replaces that deck. Standard output is two lines,
+`Published "<title>" as <name>` (or `Replaced ...`), with the deck's tags in brackets when it has any, and the address of the deck's page; the build's output and every error go to standard error.
+The exit code is `0` when the deck is published, `1` when the build, the upload or the server fails (with the server's error `code`), and `2` for a wrong
+command line or a missing `SLIDEV_SPOT_URL` or `SLIDEV_SPOT_TOKEN`.
+`--token <token>` uses that token instead of `SLIDEV_SPOT_TOKEN`, for every command: an agent whose environment already holds one account's token
+can act as another account (say, publish as the person who signed in on the web and created a token in Settings). The environment variable is
+the safer place, since an option shows in the process list and the shell history.
+
+The CLI sends the same request you can send yourself. A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
 in any order: `name` (1-64 characters, no control characters; one deck per name for each user), `slides` (the `slides.md` file, up to 10 MiB)
 and `dist` (a gzip-compressed tar of the build output with `index.html` at its root; plain files and directories only). With a token:
 
@@ -244,11 +266,50 @@ With the session cookie instead of a token, the request must carry an `Origin` (
 Your decks show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
-With no decks yet, the home page shows the two commands to publish one (pack the `dist`, then `curl` it to this server with a token), with links to Settings for a token and to this section.
+With no decks yet, the home page shows the two commands to publish one with the CLI from this server, with links to Settings for a token and to this section.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
 and `413 too_large` (a body over 200 MB, that is 200,000,000 bytes; `slides.md` over 10 MiB; or a `dist` that unpacks to more than 200,000,000 bytes or 50,000 entries).
+
+### Finding decks
+
+The search box on the home page (press `/` to reach it) finds decks by the words in their title, the text of their `slides.md`
+(everything after the headmatter, speaker notes included) and their tags. Each word matches as a substring, so a part of a word or of a
+Japanese phrase works as well as a whole one: `導入` finds `導入のご提案`, and `cach` finds `Cache`. ASCII letters match in either case.
+Words are separated by spaces (the Japanese full-width space too), and a deck is found only when every word occurs in it, in any of the three.
+A search uses at most 8 words and 200 characters for all of them together: words past that are ignored, and the word that crosses it is cut.
+Decks whose title matches come first, then the latest updated. A result whose slides.md text contains a word shows the text around the first such match,
+as a reader sees it: slide separators, code fences, Slidev slot lines, HTML and Vue tags, the heading, list and quote markers, link and image addresses, `**`, `__` and backticks are left out (single `*` and `_` stay), while the words of headings, lists, code and speaker notes stay.
+A deck found only by its title, its tags or a word in that markup (a class name, say) shows none.
+The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only their own results.
+
+The CLI searches the same way, with the same `SLIDEV_SPOT_URL` and token as `publish`:
+
+```sh
+npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
+```
+
+`search [<words>...] [--tag <tag>]` prints, for each deck found, its title with its tags in brackets, then indented the address of its page and
+the snippet, with a blank line between decks; with no words and no tag it lists all your decks, the latest updated first. When nothing matches,
+standard output stays empty, standard error says `no decks match` (or `no decks yet`) and the exit code is still `0`; a failure is `1`, as for `publish`.
+
+Tags come from the `tags:` list of the headmatter, written either way YAML allows:
+
+```yaml
+---
+tags: [sales, Proposal, 営業]
+---
+```
+
+Each tag is trimmed, its ASCII letters are lower-cased (`Proposal` becomes `proposal`; `営業` stays as it is) and it is cut to 64 characters; a deck keeps up to 20 tags.
+A deck's tags show on its card and on its page; a tag opens `/?tag=<tag>`, the decks with that tag, and can be combined with the search box.
+Publishing a deck again replaces its text and tags in the index at once.
+
+The index is a table in the same SQLite database (an FTS5 table with the trigram tokenizer, built into the binary); no external search engine
+runs and nothing leaves the container. A search reads only the decks you can see, so another user's deck leaves no trace in the results:
+a word that only their deck contains gives the same empty answer as a word no deck contains. Decks published before search existed are indexed
+from their stored `slides.md` when the server starts after the upgrade (the log says `indexed decks`); nothing has to be published again.
 
 ### Where the data lives
 
@@ -275,9 +336,9 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
 
 | Target | What it does |
 |---|---|
-| `make deps` | Downloads the Go modules and installs the UI packages (`npm ci`). |
-| `make test` | Go unit tests, the UI type check and the UI unit tests. |
-| `make build` | Builds the UI into `internal/web/dist` and the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
+| `make deps` | Downloads the Go modules and installs the UI and CLI packages (`npm ci`). |
+| `make test` | Go unit tests, the UI and CLI type checks and the UI and CLI unit tests. |
+| `make build` | Builds the UI into `internal/web/dist`, compiles the CLI (`cli/`, TypeScript) with `tsc` into `cli/dist` and packs it into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |
@@ -335,3 +396,9 @@ The twelve MPL-2.0 packages are lightningcss (a dependency of vite, which minifi
 They are not shipped: no part of them is in the binary or the image, and MPL-2.0 is file-level copyleft that does not extend to code that only uses them.
 The direct build and test packages are vite, @vitejs/plugin-vue, vitest, @vue/test-utils, jsdom, storybook, @storybook/vue3-vite, vue-tsc (all MIT)
 and typescript (Apache-2.0).
+
+### npm packages of the CLI
+
+The CLI's package (`/cli/slidev-spot.tgz`) has no dependencies: it is the JavaScript that `tsc` compiles from `cli/src`, using only Node.js's own modules.
+`cli/package-lock.json` has 3 packages, all dev-only, for the compile and the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
+The tests run the TypeScript sources directly with `node --test` (Node.js strips the types).

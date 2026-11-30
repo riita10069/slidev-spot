@@ -4,6 +4,7 @@ import { api, ApiError, type Deck } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
+import TagList from '../components/molecules/TagList.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
@@ -63,8 +64,12 @@ watch(() => props.id, load, { immediate: true })
       {{ t('deck.back') }}
     </RouterLink>
     <template v-if="state === 'ready' && deck">
-      <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
-      <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title" />
+      <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title">
+        <template #heading>
+          <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
+        </template>
+      </DeckFrame>
+      <TagList :tags="deck.tags" class="tags" />
     </template>
     <p v-else-if="state === 'loading'" class="loading" role="status">{{ t('deck.loading') }}</p>
     <section v-else-if="state === 'notFound'" class="missing" aria-labelledby="deck-missing-title">
@@ -111,8 +116,10 @@ watch(() => props.id, load, { immediate: true })
   stroke-linejoin: round;
 }
 .title {
-  margin-bottom: var(--space-5);
   overflow-wrap: anywhere;
+}
+.tags {
+  margin-top: var(--space-4);
 }
 .loading {
   color: var(--color-text-subtle);

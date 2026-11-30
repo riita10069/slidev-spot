@@ -36,6 +36,16 @@ export const JapaneseDark: Story = { args: { id: sampleDecks[1]!.id }, globals: 
 
 export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }
 
+// A deck without tags shows no tag row.
+export const NoTags: Story = {
+  decorators: [
+    (story) => {
+      window.fetch = fakeDeckFetch(aiko, [{ ...sampleDecks[0]!, tags: [] }])
+      return { components: { story }, template: '<story />' }
+    },
+  ],
+}
+
 export const NotFound: Story = { args: { id: 'missing' } }
 
 export const NotFoundJapanese: Story = { args: { id: 'missing' }, globals: { locale: 'ja' } }

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -376,5 +378,152 @@ func TestUpload(t *testing.T) {
 	}
 	if list, _ := f.svc.List(f.ctx, alice); len(list) != 1 {
 		t.Errorf("decks = %v, want only a", list)
+	}
+}
+
+func resultIDs(rs []decks.Result) []string {
+	ids := []string{}
+	for _, r := range rs {
+		ids = append(ids, r.ID)
+	}
+	return ids
+}
+
+func TestSearch(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	bob := f.user(t, "bob")
+	cases, _ := f.publish(t, alice, "cases", "---\ntitle: 事例集\ntags: [Sales, 導入]\n---\n\n# 事例集\n\nうちの導入事例を紹介します。")
+	f.now = f.now.Add(time.Second)
+	cache, _ := f.publish(t, alice, "cache", "---\ntags:\n  - tech\n---\n# Redis\n\nAll about the cache layer, 50% faster.")
+	f.now = f.now.Add(time.Second)
+	tips, _ := f.publish(t, alice, "tips", "# Cache tips\n\nnothing else")
+	f.now = f.now.Add(time.Second)
+	f.publish(t, bob, "secret", "---\ntags: [sales]\n---\n# 導入 cache\n\nbob's 導入事例, the cache, 50%")
+
+	if !slices.Equal(cases.Tags, []string{"sales", "導入"}) || !slices.Equal(cache.Tags, []string{"tech"}) || tips.Tags == nil || len(tips.Tags) != 0 {
+		t.Fatalf("tags = %q, %q, %#v", cases.Tags, cache.Tags, tips.Tags)
+	}
+	if got, _ := f.svc.Get(f.ctx, alice, cases.ID); !slices.Equal(got.Tags, cases.Tags) {
+		t.Errorf("Get().Tags = %q", got.Tags)
+	}
+
+	for _, tt := range []struct {
+		name, q, tag string
+		want         []string
+	}{
+		{"no query", "", "", []string{tips.ID, cache.ID, cases.ID}},
+		{"blank query", " \u3000 ", "  ", []string{tips.ID, cache.ID, cases.ID}},
+		{"Japanese", "導入", "", []string{cases.ID}},
+		{"ASCII case, title first", "CACHE", "", []string{tips.ID, cache.ID}},
+		{"two words", "cache layer", "", []string{cache.ID}},
+		{"two words, one missing", "cache 導入", "", []string{}},
+		{"literal percent", "50%", "", []string{cache.ID}},
+		{"percent alone", "%", "", []string{cache.ID}},
+		{"tag", "", "sales", []string{cases.ID}},
+		{"tag, folded", "", " SALES ", []string{cases.ID}},
+		{"tag is exact", "", "sale", []string{}},
+		{"tag and query", "cache", "tech", []string{cache.ID}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := f.svc.Search(f.ctx, alice, tt.q, tt.tag)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ids := resultIDs(got); !slices.Equal(ids, tt.want) {
+				t.Errorf("Search(%q, %q) = %v, want %v", tt.q, tt.tag, ids, tt.want)
+			}
+			for _, r := range got {
+				if r.OwnerID != alice.ID {
+					t.Errorf("got bob's deck %s", r.ID)
+				}
+			}
+		})
+	}
+
+	got, err := f.svc.Search(f.ctx, alice, "導入", "")
+	if err != nil || len(got) != 1 || got[0].Snippet != "事例集 うちの導入事例を紹介します。" {
+		t.Errorf("Search(導入) = %+v, %v", got, err)
+	}
+	if got, _ := f.svc.Search(f.ctx, alice, "", "sales"); got[0].Snippet != "" {
+		t.Errorf("snippet without a query = %q", got[0].Snippet)
+	}
+
+	// Publishing again drops the old text and tags and adds the new.
+	f.now = f.now.Add(time.Second)
+	f.publish(t, alice, "cases", "# Roadmap\n\n新しい計画")
+	for q, want := range map[string]int{"導入": 0, "事例集": 0, "計画": 1, "roadmap": 1} {
+		if got, _ := f.svc.Search(f.ctx, alice, q, ""); len(got) != want {
+			t.Errorf("after republishing, Search(%q) = %v", q, resultIDs(got))
+		}
+	}
+	if got, _ := f.svc.Search(f.ctx, alice, "", "sales"); len(got) != 0 {
+		t.Errorf("after republishing, tag sales = %v", resultIDs(got))
+	}
+
+	// A deleted user's decks leave the index.
+	if err := f.store.DeleteUser(f.ctx, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.svc.Search(f.ctx, bob, "cache", ""); err != nil || len(got) != 0 {
+		t.Errorf("deleted bob's Search() = %v, %v", got, err)
+	}
+}
+
+// Reindex fills in the decks that have no searchable text, as the decks
+// published before the search index have.
+func TestReindex(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	old, _ := f.publish(t, alice, "old", "---\ntags: [Sales]\n---\n# Old\n\nうちの導入事例")
+	gone, _ := f.publish(t, alice, "gone", "# Gone\n\n導入")
+	kept, _ := f.publish(t, alice, "kept", "# Kept\n\n導入 too")
+
+	// What migration 5 leaves for a deck published before it.
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, sqlite.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DELETE FROM deck_search WHERE deck_id IN (?, ?); UPDATE decks SET tags = '[]' WHERE id = ?`, old.ID, gone.ID, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	// gone's slides.md cannot be read.
+	if err := os.Remove(filepath.Join(f.storage.ContentDir(gone.ID, gone.ContentID), "slides.md")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.svc.Search(f.ctx, alice, "導入", ""); !slices.Equal(resultIDs(got), []string{kept.ID}) {
+		t.Fatalf("before Reindex Search() = %v", resultIDs(got))
+	}
+
+	slidesPath := filepath.Join(f.storage.ContentDir(old.ID, old.ContentID), "slides.md")
+	slidesBefore, err := os.ReadFile(slidesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deckBefore, err := f.store.GetDeck(f.ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := f.svc.Reindex(f.ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("Reindex() = %d, %v; want 1", n, err)
+	}
+	if after, err := os.ReadFile(slidesPath); err != nil || !bytes.Equal(after, slidesBefore) {
+		t.Errorf("slides.md after Reindex = %q, %v; want it unchanged", after, err)
+	}
+	deckAfter, err := f.store.GetDeck(f.ctx, old.ID)
+	if err != nil || !deckAfter.UpdatedAt.Equal(deckBefore.UpdatedAt) || deckAfter.Title != deckBefore.Title ||
+		deckAfter.ContentID != deckBefore.ContentID || !slices.Equal(deckAfter.Tags, []string{"sales"}) {
+		t.Errorf("deck after Reindex = %+v, %v; before %+v", deckAfter, err, deckBefore)
+	}
+	got, err := f.svc.Search(f.ctx, alice, "導入", "sales")
+	if err != nil || !slices.Equal(resultIDs(got), []string{old.ID}) || got[0].Snippet != "Old うちの導入事例" ||
+		!slices.Equal(got[0].Tags, []string{"sales"}) {
+		t.Errorf("after Reindex Search() = %+v, %v", got, err)
+	}
+	if n, err := f.svc.Reindex(f.ctx); err != nil || n != 0 {
+		t.Errorf("second Reindex() = %d, %v; want only the unreadable deck skipped", n, err)
 	}
 }

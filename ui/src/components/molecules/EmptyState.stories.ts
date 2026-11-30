@@ -9,8 +9,8 @@ const meta = {
   title: 'Molecules/EmptyState',
   component: EmptyState,
   args: { title: '', description: '', commands: [
-      'tar -czf dist.tgz -C dist .',
-      'curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz https://spot.example.com/api/decks',
+      'export SLIDEV_SPOT_URL=https://spot.example.com SLIDEV_SPOT_TOKEN=$TOKEN',
+      'npx https://spot.example.com/cli/slidev-spot.tgz publish .',
     ] },
   render: (args) => ({
     components: { EmptyState },
@@ -36,3 +36,14 @@ export const English: Story = { globals: { locale: 'en' } }
 export const Japanese: Story = { globals: { locale: 'ja' } }
 
 export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }
+
+// Nothing found for a tag: only the title, no help to copy.
+export const TitleOnly: Story = {
+  render: () => ({
+    components: { EmptyState },
+    setup: () => ({ t: useI18n().t }),
+    template: `<EmptyState :title="t('search.empty.title')" />`,
+  }),
+}
+
+export const TitleOnlyJapaneseDark: Story = { ...TitleOnly, globals: { locale: 'ja', theme: 'dark' } }

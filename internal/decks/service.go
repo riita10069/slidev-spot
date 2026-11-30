@@ -18,16 +18,31 @@ import (
 // (internal/store/sqlite) implements it. Lookups of a missing row return
 // ErrNotFound.
 type Repository interface {
-	// UpsertDeck stores d. When the owner already has a deck of d.Name it
-	// keeps that deck's ID and CreatedAt, takes d's Title, ContentID and
-	// UpdatedAt, and returns the ContentID it replaced; for a new deck
-	// prevContentID is "". A missing owner returns ErrNotFound.
-	UpsertDeck(ctx context.Context, d Deck) (stored Deck, prevContentID string, err error)
+	// UpsertDeck stores d and, in the same transaction, makes body (see
+	// IndexBody), d.Title and d.Tags the deck's searchable text. When the
+	// owner already has a deck of d.Name it keeps that deck's ID and
+	// CreatedAt, takes d's Title, Tags, ContentID and UpdatedAt, replaces
+	// the old searchable text, and returns the ContentID it replaced; for a
+	// new deck prevContentID is "". A missing owner returns ErrNotFound.
+	UpsertDeck(ctx context.Context, d Deck, body string) (stored Deck, prevContentID string, err error)
 	GetDeck(ctx context.Context, id string) (Deck, error)
 	// GetDeckByName finds the owner's deck of the (normalized) name.
 	GetDeckByName(ctx context.Context, ownerID int64, name string) (Deck, error)
-	// ListDecksByOwner returns the owner's decks, the latest updated first.
-	ListDecksByOwner(ctx context.Context, ownerID int64) ([]Deck, error)
+	// ListVisibleDecks returns the decks the viewer may see, the latest
+	// updated first.
+	ListVisibleDecks(ctx context.Context, viewerID int64) ([]Deck, error)
+	// SearchDecks returns the decks the viewer may see in which every term
+	// occurs, ASCII case ignored, in the title, the body or the tags, and
+	// that have the tag when tag is not "". Decks whose title has a term
+	// come first, then the latest updated. Without terms Body is "".
+	SearchDecks(ctx context.Context, viewerID int64, terms []string, tag string) ([]SearchHit, error)
+	// UnindexedDecks returns the decks that have no searchable text, which
+	// are the decks published before the search index existed.
+	UnindexedDecks(ctx context.Context) ([]Deck, error)
+	// IndexDeck makes tags and body (with the stored title) the searchable
+	// text of the deck while it still points at contentID, and stores the
+	// tags on the deck. Otherwise it returns ErrNotFound and writes nothing.
+	IndexDeck(ctx context.Context, id, contentID string, tags []string, body string) error
 	// ContentIDs returns the ContentID of every deck, by deck ID.
 	ContentIDs(ctx context.Context) (map[string]string, error)
 	// GetOrCreateSecret returns the secret value stored under name,
@@ -128,6 +143,7 @@ func (u *Upload) Commit(ctx context.Context, actor identity.User, name string) (
 		OwnerID:   actor.ID,
 		Name:      name,
 		Title:     Title(u.md, name),
+		Tags:      Tags(u.md),
 		ContentID: newID(),
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -142,7 +158,7 @@ func (u *Upload) Commit(ctx context.Context, actor identity.User, name string) (
 	if err := s.storage.install(u.stage, d.ID, d.ContentID); err != nil {
 		return Deck{}, false, err
 	}
-	stored, prev, err := s.repo.UpsertDeck(ctx, d)
+	stored, prev, err := s.repo.UpsertDeck(ctx, d, IndexBody(u.md))
 	if err != nil {
 		return Deck{}, false, errors.Join(err, s.storage.removeContent(d.ID, d.ContentID))
 	}
@@ -176,7 +192,39 @@ func writeSlides(path string, slides io.Reader) ([]byte, error) {
 
 // List returns the actor's decks, the latest updated first.
 func (s *Service) List(ctx context.Context, actor identity.User) ([]Deck, error) {
-	return s.repo.ListDecksByOwner(ctx, actor.ID)
+	return s.repo.ListVisibleDecks(ctx, actor.ID)
+}
+
+// SearchHit is a deck found by Repository.SearchDecks, with the text of its
+// slides.md that was searched.
+type SearchHit struct {
+	Deck
+	Body string
+}
+
+// Result is a deck found by Search, with the text around the first match
+// in its slides.md ("" when the match is only in the title or the tags, or
+// there are no terms).
+type Result struct {
+	Deck
+	Snippet string
+}
+
+// Search returns the actor's decks in which every word of q occurs (see
+// ParseQuery), ASCII case ignored, in the title, slides.md or the tags, and
+// that have the tag when tag is not blank. Decks whose title matches come
+// first, then the latest updated. With no words and no tag it is the List.
+func (s *Service) Search(ctx context.Context, actor identity.User, q, tag string) ([]Result, error) {
+	terms := ParseQuery(q)
+	hits, err := s.repo.SearchDecks(ctx, actor.ID, terms, normalizeTag(tag))
+	if err != nil {
+		return nil, err
+	}
+	results := make([]Result, len(hits))
+	for i, h := range hits {
+		results[i] = Result{Deck: h.Deck, Snippet: Snippet(h.Body, terms)}
+	}
+	return results, nil
 }
 
 // Get returns the deck with the id when the actor owns it, and ErrNotFound
@@ -190,6 +238,32 @@ func (s *Service) Get(ctx context.Context, actor identity.User, id string) (Deck
 		return Deck{}, ErrNotFound
 	}
 	return d, nil
+}
+
+// Reindex gives the decks published before the search index existed
+// their tags and searchable text, read from their slides.md. A deck whose
+// slides.md cannot be read is logged and left out. It returns how many decks
+// it indexed. Run it before serving, like Sweep.
+func (s *Service) Reindex(ctx context.Context) (int, error) {
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
+	list, err := s.repo.UnindexedDecks(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, d := range list {
+		md, err := os.ReadFile(filepath.Join(s.storage.ContentDir(d.ID, d.ContentID), "slides.md"))
+		if err != nil {
+			s.log.Error("read slides.md to index", "deck", d.ID, "err", err)
+			continue
+		}
+		if err := s.repo.IndexDeck(ctx, d.ID, d.ContentID, Tags(md), IndexBody(md)); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 // Sweep removes the files no deck points at: uploads cut off by a crash,

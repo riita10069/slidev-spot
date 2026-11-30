@@ -1,0 +1,25 @@
+{
+  "name": "slidev-spot",
+  "version": "0.1.0",
+  "description": "Publish Slidev decks (the built SPA and slides.md) to a slidev-spot server and search them.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "slidev-spot": "dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}

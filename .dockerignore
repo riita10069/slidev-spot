@@ -7,3 +7,4 @@ data
 ui/storybook-static
 internal/web/dist/*
 !internal/web/dist/.gitkeep
+cli/dist

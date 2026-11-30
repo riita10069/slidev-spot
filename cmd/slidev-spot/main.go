@@ -94,6 +94,15 @@ func run(start time.Time, log *slog.Logger) error {
 	if removed > 0 {
 		log.Info("removed leftover deck files", "count", removed)
 	}
+	// Decks published before the search index was added get into it. A
+	// failure leaves them out of searches only, so the server still starts.
+	indexed, err := deckService.Reindex(ctx)
+	if err != nil {
+		log.Error("index decks", "err", err)
+	}
+	if indexed > 0 {
+		log.Info("indexed decks", "count", indexed)
+	}
 
 	appLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {

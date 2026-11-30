@@ -2,6 +2,7 @@
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
+CLI_TGZ_DIR := internal/web/dist/cli
 
 # npm stops when its cache is not writable (a root-owned ~/.npm, as in some
 # sandbox images); keep the cache inside the repo then.
@@ -9,14 +10,26 @@ ifneq ($(shell test -w "$$(npm config get cache 2>/dev/null)" && echo ok),ok)
 export npm_config_cache := $(CURDIR)/.cache/npm
 endif
 
+# npx runs the CLI from a server (see README) with npm's own cache, outside
+# this Makefile; when that cache exists but is not writable (the root-owned
+# ~/.npm above), point the user's npm config at ~/.cache/npm once, so npx
+# works in every shell. Nothing changes when the cache is fine or missing.
 deps:
+	@c=$$(env -u npm_config_cache npm config get cache 2>/dev/null); \
+	if [ -n "$$c" ] && [ -e "$$c" ] && [ ! -w "$$c" ]; then \
+		echo "deps: npm's cache $$c is not writable; setting cache=$$HOME/.cache/npm in ~/.npmrc" >&2; \
+		mkdir -p "$$HOME/.cache/npm" && env -u npm_config_cache npm config set cache "$$HOME/.cache/npm" --location=user; \
+	fi
 	go mod download
 	npm ci --prefix ui
+	npm ci --prefix cli
 
 test:
 	go test ./...
 	npm --prefix ui run typecheck
 	npm --prefix ui run test
+	npm --prefix cli run typecheck
+	npm --prefix cli test
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
 # checks it over HTTP. -count=1: the result depends on the binary, which the
@@ -31,8 +44,15 @@ storybook:
 # Built with the Dockerfile's flags, so the size of $(BIN) approximates what
 # the image adds to its distroless base (only the VCS stamp differs: the image
 # is built without .git in its context).
+# The CLI (TypeScript, compiled by tsc into cli/dist) is packed after the UI,
+# whose build empties internal/web/dist, and is served from there as
+# /cli/slidev-spot.tgz (see internal/appserver).
 build:
 	npm --prefix ui run build
+	npm --prefix cli run build
+	mkdir -p $(CLI_TGZ_DIR)
+	npm pack ./cli --pack-destination $(CLI_TGZ_DIR) --silent >/dev/null
+	mv $(CLI_TGZ_DIR)/slidev-spot-*.tgz $(CLI_TGZ_DIR)/slidev-spot.tgz
 	CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o $(BIN) ./cmd/slidev-spot
 
 # The environment (PORT, DECKS_PORT, DATA_DIR, PUBLIC_URL, DECKS_URL, ...) is
