@@ -156,11 +156,12 @@ describe('SignInPage', () => {
       },
       'GET /api/me': () =>
         signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : apiError(401, 'unauthenticated'),
+      'GET /api/decks': () => json(200, { decks: [] }),
     })
     const { router, app } = await signInPage()
     await send(app, 'admin', 'pw-12345678')
     expect(router.currentRoute.value.path).toBe('/')
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/session', 'GET /api/me'])
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/session', 'GET /api/me', 'GET /api/decks'])
     expect(app.text()).toContain('admin')
     expect(app.find('form').exists()).toBe(false)
   })

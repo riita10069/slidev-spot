@@ -1,16 +1,32 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/vue3-vite'
-import type { Me } from '../api/client'
+import type { Deck, Me } from '../api/client'
 import { currentUser } from '../session'
+import { fakeDeckFetch, sampleDecks } from '../test/fake-deck-api'
 import HomePage from './HomePage.vue'
 
 // The router guard fills currentUser from /api/me in the app; here the
-// story sets it.
+// story sets it, and an in-memory deck API answers the list.
 const as =
-  (user: Me | null): Decorator =>
+  (user: Me, decks: Deck[] = []): Decorator =>
   (story) => {
     currentUser.value = user
+    window.fetch = fakeDeckFetch(user, decks)
     return { components: { story }, template: '<story />' }
   }
+
+// A list that never answers, to see the placeholder.
+const loading: Decorator = (story) => {
+  currentUser.value = aiko
+  window.fetch = () => new Promise<Response>(() => {})
+  return { components: { story }, template: '<story />' }
+}
+
+// A list that fails, to see the retry.
+const failing: Decorator = (story) => {
+  currentUser.value = aiko
+  window.fetch = async () => new Response('{"error":{"code":"internal","message":"x"}}', { status: 500 })
+  return { components: { story }, template: '<story />' }
+}
 
 const aiko: Me = { id: 2, username: 'aiko', role: 'user', source: 'local' }
 const admin: Me = { id: 1, username: 'admin', role: 'admin', source: 'local' }
@@ -19,20 +35,30 @@ const meta = {
   title: 'Pages/HomePage',
   component: HomePage,
   parameters: { layout: 'fullscreen' },
-  decorators: [as(aiko)],
+  decorators: [as(aiko, sampleDecks)],
 } satisfies Meta<typeof HomePage>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
+export const Decks: Story = {}
+
+export const DecksJapaneseDark: Story = { globals: { locale: 'ja', theme: 'dark' } }
+
+export const DecksMobile: Story = { globals: { viewport: { value: 'mobile1' } } }
+
+export const Loading: Story = { decorators: [loading] }
+
+export const Failed: Story = { decorators: [failing] }
+
 // With no decks the home page shows the empty state.
-export const Empty: Story = {}
+export const Empty: Story = { decorators: [as(aiko)] }
 
-export const EmptyJapanese: Story = { globals: { locale: 'ja' } }
+export const EmptyJapanese: Story = { decorators: [as(aiko)], globals: { locale: 'ja' } }
 
-export const EmptyDark: Story = { globals: { theme: 'dark' } }
+export const EmptyDark: Story = { decorators: [as(aiko)], globals: { theme: 'dark' } }
 
-export const EmptyMobile: Story = { globals: { viewport: { value: 'mobile1' } } }
+export const EmptyMobile: Story = { decorators: [as(aiko)], globals: { viewport: { value: 'mobile1' } } }
 
 // Admins also get the link to the admin screen.
 export const Admin: Story = { decorators: [as(admin)] }

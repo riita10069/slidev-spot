@@ -13,22 +13,22 @@ describe('CodeSnippet', () => {
   it('copies the command and says so', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
-    const snippet = mount(CodeSnippet, { props: { code: 'npx slidev-spot publish' } })
+    const snippet = mount(CodeSnippet, { props: { code: 'tar -czf dist.tgz -C dist .' } })
     await snippet.find('button').trigger('click')
     await flushPromises()
-    expect(writeText).toHaveBeenCalledWith('npx slidev-spot publish')
+    expect(writeText).toHaveBeenCalledWith('tar -czf dist.tgz -C dist .')
     expect(snippet.find('button').text()).toBe('Copied')
   })
 
   it('selects the command and keeps the copy label when nothing can copy', async () => {
     vi.stubGlobal('navigator', {})
     const snippet = mount(CodeSnippet, {
-      props: { code: 'npx slidev-spot publish' },
+      props: { code: 'tar -czf dist.tgz -C dist .' },
       attachTo: document.body,
     })
     await snippet.find('button').trigger('click')
     await flushPromises()
-    expect(window.getSelection()?.toString()).toBe('npx slidev-spot publish')
+    expect(window.getSelection()?.toString()).toBe('tar -czf dist.tgz -C dist .')
     expect(snippet.find('button').text()).toBe('Copy')
     snippet.unmount()
   })
@@ -38,7 +38,7 @@ describe('CodeSnippet', () => {
     const execCommand = vi.fn().mockReturnValue(true)
     Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true })
     const snippet = mount(CodeSnippet, {
-      props: { code: 'npx slidev-spot publish' },
+      props: { code: 'tar -czf dist.tgz -C dist .' },
       attachTo: document.body,
     })
     await snippet.find('button').trigger('click')

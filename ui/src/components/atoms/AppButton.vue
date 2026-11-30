@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
+
 withDefaults(
   defineProps<{
     variant?: 'primary' | 'secondary' | 'danger'
@@ -7,13 +9,18 @@ withDefaults(
     // navigation, such as the SSO sign-in that leaves for the identity
     // provider.
     href?: string
+    // With to it is a link to an app page, through the router.
+    to?: string
   }>(),
-  { variant: 'primary', type: 'button', href: undefined },
+  { variant: 'primary', type: 'button', href: undefined, to: undefined },
 )
 </script>
 
 <template>
-  <a v-if="href" class="app-button" :class="`variant-${variant}`" :href="href">
+  <RouterLink v-if="to" class="app-button" :class="`variant-${variant}`" :to="to">
+    <slot />
+  </RouterLink>
+  <a v-else-if="href" class="app-button" :class="`variant-${variant}`" :href="href">
     <slot />
   </a>
   <button v-else class="app-button" :class="`variant-${variant}`" :type="type">

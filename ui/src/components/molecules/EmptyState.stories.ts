@@ -8,7 +8,10 @@ import EmptyState from './EmptyState.vue'
 const meta = {
   title: 'Molecules/EmptyState',
   component: EmptyState,
-  args: { title: '', description: '', command: 'npx slidev-spot publish' },
+  args: { title: '', description: '', commands: [
+      'tar -czf dist.tgz -C dist .',
+      'curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz https://spot.example.com/api/decks',
+    ] },
   render: (args) => ({
     components: { EmptyState },
     setup() {

@@ -161,3 +161,27 @@ describe('token api', () => {
     expect(tokenErrorKey(new Error('boom'))).toBe('error.generic')
   })
 })
+
+describe('deck api', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists decks and gets one with its frame URL', async () => {
+    const deck = { id: 'a1b2', name: 'q4', title: 'Q4 plan', url: '/decks/a1b2', updatedAt: '2026-11-30T09:12:00Z' }
+    const frameUrl = 'http://127.0.0.1:3001/?spot_grant=g'
+    const calls = mockFetch({
+      'GET /api/decks': () => json(200, { decks: [deck] }),
+      'GET /api/decks/a1b2': () => json(200, { ...deck, frameUrl }),
+    })
+    expect(await api.listDecks()).toEqual([deck])
+    expect(await api.getDeck('a1b2')).toEqual({ ...deck, frameUrl })
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/decks', 'GET /api/decks/a1b2'])
+  })
+
+  it('escapes the id in the path', async () => {
+    const calls = mockFetch({})
+    await expect(api.getDeck('../me')).rejects.toBeInstanceOf(ApiError)
+    expect(calls[0]!.path).toBe('/api/decks/..%2Fme')
+  })
+})

@@ -45,6 +45,19 @@ export interface CreatedApiToken extends ApiToken {
   token: string
 }
 
+// A deck as the API shows it. updatedAt is an RFC 3339 time in UTC; the
+// list comes newest first. frameUrl, only from getDeck, opens the deck's SPA
+// on the decks origin with a grant that lasts a minute, so every visit to a
+// deck page asks for a new one.
+export interface Deck {
+  id: string
+  name: string
+  title: string
+  url: string
+  updatedAt: string
+  frameUrl?: string
+}
+
 // ApiError carries the HTTP status and the stable code from the server's
 // {"error": {"code": ..., "message": ...}} body ("network" when no answer
 // came). The UI shows its own translated text for the code, not the
@@ -115,6 +128,8 @@ export const api = {
   listTokens: async () => (await request<{ tokens: ApiToken[] }>('GET', '/api/tokens')).tokens,
   createToken: (name: string) => request<CreatedApiToken>('POST', '/api/tokens', { name }),
   revokeToken: (id: number) => request<void>('DELETE', `/api/tokens/${id}`),
+  listDecks: async () => (await request<{ decks: Deck[] }>('GET', '/api/decks')).decks,
+  getDeck: (id: string) => request<Deck & { frameUrl: string }>('GET', `/api/decks/${encodeURIComponent(id)}`),
 }
 
 const adminErrors = [

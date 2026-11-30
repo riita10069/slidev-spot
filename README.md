@@ -227,6 +227,10 @@ The title is the `title:` in the headmatter of `slides.md`, else its first `#` h
 deck's `id` and replaces its files. The `dist` streams into `DATA_DIR/decks` as it arrives, and `slides.md` is read into memory (it is at most 10 MiB) for its title and written there too; both are kept byte for byte, and nothing goes to `/tmp`.
 With the session cookie instead of a token, the request must carry an `Origin` (or `Referer`) on `PUBLIC_URL`'s origin, else `403 forbidden`.
 
+Your decks show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
+`frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
+shows the frame alone. With no decks yet, the home page shows the two commands to publish one (pack the `dist`, then `curl` it to this server with a token), with links to Settings for a token and to this section.
+
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
 and `413 too_large` (a body over 200 MB, `slides.md` over 10 MiB, or a `dist` that unpacks to more than 200 MB or 50,000 entries).

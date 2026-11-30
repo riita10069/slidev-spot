@@ -5,6 +5,7 @@ import {
   type RouterHistory,
 } from 'vue-router'
 import { api, ApiError, setUnauthenticatedHandler } from './api/client'
+import DeckPage from './pages/DeckPage.vue'
 import HomePage from './pages/HomePage.vue'
 import SignInPage from './pages/SignInPage.vue'
 import { afterSignIn, currentUser, signInFor, signInPath } from './session'
@@ -59,6 +60,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       { path: '/admin', component: () => import('./pages/AdminPage.vue'), meta: { admin: true } },
       // Any signed-in user's own settings (API tokens).
       { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
+      // One deck, framed from the decks origin.
+      { path: '/decks/:id', component: DeckPage, props: true },
       // Pages that do not exist (yet) go home; the server has already
       // checked the session for them.
       { path: '/:rest(.*)*', redirect: '/' },
