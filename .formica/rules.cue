@@ -11,7 +11,8 @@ rules: {
 	budgets: {
 		// planner は一つの Issue を六件ほどの plan に分ける。run の上限が plan の件数に近いと、一件のやり直しだけで残りが
 		// 足りなくなり、builder は始められない。一件につき一回ほどやり直せるよう、件数の二倍ほどにする。
-		task: {maxCostUsd: 40, maxBuilderRuns: 16, maxJudgeRounds: 3}
+		// 費用は、#4 の実績が一件あたりおよそ 5 ドルで、十件の plan で 40 ドルを越えて止まった。十件まで終えられるよう 80 ドルにする。
+		task: {maxCostUsd: 80, maxBuilderRuns: 16, maxJudgeRounds: 3}
 		outer: maxCostUsd:     50
 		meta: maxCostUsd:      50
 		benchmark: maxCostUsd: 30
