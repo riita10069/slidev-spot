@@ -38,7 +38,7 @@ async function fullScreen() {
         :src="src"
         :title="title"
         sandbox="allow-scripts allow-same-origin"
-        allow="fullscreen"
+        allow="fullscreen; screen-wake-lock"
         @load="focusFrame"
       />
     </div>

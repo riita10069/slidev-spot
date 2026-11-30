@@ -96,7 +96,12 @@ At the provider, register a confidential client for the authorization code flow 
 PKCE (`S256`), `state` and `nonce` are always used. With an `https` issuer, the authorization, token and JWKS endpoints in its discovery document
 must be `https` too.
 
-Behind a reverse proxy, give the two origins two different hostnames (the decks one ideally on another site) and set `PUBLIC_URL` and `DECKS_URL` to them.
+Behind a reverse proxy, give the two origins two hostnames that are sibling subdomains of one site, such as `app.example.com` for `PUBLIC_URL`
+and `decks.example.com` for `DECKS_URL`, and set `PUBLIC_URL` and `DECKS_URL` to them. Two hosts are two origins, so a deck's script still cannot read the app,
+and the session cookie is host-only, so the decks host never receives it. Keep them on one site rather than on two unrelated domains: in the app's page
+the deck's frame is then not a third party, so browsers that block third-party cookies (Safari by default, and any browser with that setting) still keep
+the decks origin's cookie (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Decks on another site work only in browsers
+that allow partitioned cookies in frames. The decks cookie has been tested only with both origins on one site.
 The proxy must pass the browser's `Host` header through unchanged (for nginx, `proxy_set_header Host $host;`): the app compares it with `Origin` to tell its own pages from others.
 
 ## Why decks are on a separate origin
@@ -138,7 +143,8 @@ A client that is not a browser (curl, a script) sends neither header and is not 
 (with curl, `-H 'Content-Type: application/json'` next to `-d`). The API sends no CORS headers.
 
 A script, the CLI or an AI agent can use a personal API token instead of the cookie: `Authorization: Bearer ssp_...` (the scheme in any case).
-Anyone signed in makes and revokes their own tokens on the Settings screen (`/settings`, linked from the header); a new token is shown there once.
+Anyone signed in makes and revokes their own tokens on the Settings screen (`/settings`, linked from the header); a new token is shown there once
+and never again: the server stores only its SHA-256 hash, so a lost token cannot be shown again, only revoked and replaced.
 The token acts as the user who made it, the cookie is then ignored, and no `Origin`, `Referer` or JSON check applies, since a browser never
 sends the header by itself. A revoked, unknown or malformed token, or another scheme, gets `401 invalid_token` with
 `WWW-Authenticate: Bearer error="invalid_token"`. `POST` and `DELETE /api/session` use the cookie only.
@@ -188,7 +194,8 @@ docker exec <container> /slidev-spot token create --user admin --name my-agent
 
 From a source checkout, after `make build`: `DATA_DIR=./data bin/slidev-spot token create --user admin --name my-agent`.
 
-Standard output is the token and a newline, nothing else, so `T=$(...)` captures it; the token is shown only there and never logged.
+Standard output is the token and a newline, nothing else, so `T=$(...)` captures it (exit code `0`); the token is shown only there and never logged,
+and, as with the Settings screen, only its hash is stored. The token acts as that user.
 `--name` labels it in `GET /api/tokens` and on the Settings screen, where the user can revoke it. A local account and an SSO account can have the same name: then add
 `--local` or `--sso`. An SSO account exists only after its first sign-in. Every failure is one line on standard error, with exit code `2` for
 a wrong command line and `1` otherwise (no such account, an invalid `--name`, no database in `DATA_DIR`).
@@ -201,12 +208,18 @@ for an entry of the decks origin's own cookie, `slidev_spot_decks` (`__Host-slid
 when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 decks of one user for an hour each, the newest first; opening a deck again renews it, and a deck of another user
 (say, from someone else's link) replaces them all, so its script cannot fetch the files of the decks opened before it.
 On `http` the cookie is `SameSite=Lax`, so `PUBLIC_URL` and `DECKS_URL` must be on the same site there (one host on two ports, as in the `docker run` above);
-with different sites, use `https`.
+with different sites, use `https`, and prefer sibling subdomains of one site anyway (see [Configuration](#configuration)).
 `DECKS_URL` has no path: decks are served at the root of their origin.
+The grant is the request's `spot_grant` query parameter or, when the request has none, the `spot_grant` of its `Referer`, if that `Referer` is on the decks origin.
 The deck's own requests send the frame URL as their `Referer` (the deck is served with `Referrer-Policy: same-origin`), so each frame keeps
 getting its own deck's files after the grant expires, even when two decks have files of the same path. A request without a grant in its URL or
 `Referer` (a font named in a stylesheet, say) gets the file from the newest of those decks that has it. A page path without an extension, such as `/3`,
 is the deck's `index.html`. Signing out of the app does not end these entries; they expire within the hour.
+
+A deck built with Slidev's default `routerMode: history` turns its pages by changing the path (`/?spot_grant=...` becomes `/2?spot_grant=...`).
+Slidev keeps the query while it does that, so the deck keeps its identity. If the address loses the query (a link in the deck to a path without it,
+say), the deck's requests carry no grant any more and get the newest deck's files, which belong to another deck when two are open in two tabs.
+A deck built with `routerMode: hash` keeps the query on every page (`/?spot_grant=...#/2`).
 
 Every request checks again that the deck still belongs to that user and that the user still exists. `slides.md` and `slidev.md` are never served.
 Anything refused, whether missing, another user's, forged, or an expired grant whose deck has no live entry in the cookie, gets the same `404` with no cookie. Responses carry
@@ -224,16 +237,37 @@ curl -H "Authorization: Bearer $T" -F name=my-talk -F slides=@slides.md -F dist=
 ```
 
 The title is the `title:` in the headmatter of `slides.md`, else its first `#` heading, else the name. Publishing the same name again keeps the
-deck's `id` and replaces its files. The `dist` streams into `DATA_DIR/decks` as it arrives, and `slides.md` is read into memory (it is at most 10 MiB) for its title and written there too; both are kept byte for byte, and nothing goes to `/tmp`.
+deck's `id` and replaces its files. The `dist` streams into `DATA_DIR/decks` as it arrives, and `slides.md` is read into memory (it is at most 10 MiB) for its title and written there too; both are kept byte for byte, and nothing goes to `/tmp`
+(see [Where the data lives](#where-the-data-lives)).
 With the session cookie instead of a token, the request must carry an `Origin` (or `Referer`) on `PUBLIC_URL`'s origin, else `403 forbidden`.
 
 Your decks show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
-shows the frame alone. With no decks yet, the home page shows the two commands to publish one (pack the `dist`, then `curl` it to this server with a token), with links to Settings for a token and to this section.
+shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
+With no decks yet, the home page shows the two commands to publish one (pack the `dist`, then `curl` it to this server with a token), with links to Settings for a token and to this section.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
-and `413 too_large` (a body over 200 MB, `slides.md` over 10 MiB, or a `dist` that unpacks to more than 200 MB or 50,000 entries).
+and `413 too_large` (a body over 200 MB, that is 200,000,000 bytes; `slides.md` over 10 MiB; or a `dist` that unpacks to more than 200,000,000 bytes or 50,000 entries).
+
+### Where the data lives
+
+Everything slidev-spot keeps is in `DATA_DIR`, so that one directory (the `/data` volume in the image) is the whole backup:
+
+```text
+DATA_DIR/
+  slidev-spot.db               SQLite: users, groups, sessions, token hashes, decks and the grant key
+  slidev-spot.db-wal, -shm     SQLite's write-ahead log, while the server runs
+  decks/
+    <deck id>/<content id>/
+      slides.md                as it was uploaded
+      dist/                    the unpacked build that the decks origin serves
+    .staging/<random>/         an upload being written
+```
+
+A publish writes the files to `.staging`, moves them into place as a new `<content id>` once they are complete, and then removes the deck's
+old content, so a deck being replaced serves its old files until the new ones are in place. On start, before it listens, the server removes whatever
+is left in `.staging` and any content the database does not name (from a crash in the middle of a publish), and logs `removed leftover deck files` when there was some.
 
 ## Development
 

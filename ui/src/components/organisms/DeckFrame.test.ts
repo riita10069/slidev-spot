@@ -20,7 +20,7 @@ describe('DeckFrame', () => {
     expect(iframe.attributes('src')).toBe(src)
     expect(iframe.attributes('title')).toBe('Q4 plan')
     expect(iframe.attributes('sandbox')).toBe('allow-scripts allow-same-origin')
-    expect(iframe.attributes('allow')).toBe('fullscreen')
+    expect(iframe.attributes('allow')).toBe('fullscreen; screen-wake-lock')
   })
 
   it('moves focus into the frame when it loads', async () => {

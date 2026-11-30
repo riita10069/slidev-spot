@@ -42,7 +42,7 @@ describe('DeckPage', () => {
     expect(iframe.attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')
     expect(iframe.attributes('title')).toBe(deck.title)
     expect(iframe.attributes('sandbox')).toBe('allow-scripts allow-same-origin')
-    expect(iframe.attributes('allow')).toBe('fullscreen')
+    expect(iframe.attributes('allow')).toBe('fullscreen; screen-wake-lock')
     await iframe.trigger('load')
     expect(document.activeElement).toBe(iframe.element)
   })

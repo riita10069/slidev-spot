@@ -93,9 +93,10 @@ function updated(): string {
 .meta {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
+  /* Name above the date on every card, so cards in a row match instead of
+     wrapping only where the name happens to be long. */
+  flex-direction: column;
+  gap: var(--space-1);
   min-width: 0;
   padding: var(--space-4) var(--space-5);
   color: var(--color-text-subtle);
