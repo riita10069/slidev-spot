@@ -1,0 +1,89 @@
+go test ./...
+ok  	github.com/riita10069/slidev-spot/cmd/slidev-spot	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/appserver	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/auth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/config	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decks	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decksorigin	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/identity	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oidc	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/sqlite	(cached)
+?   	github.com/riita10069/slidev-spot/internal/web	[no test files]
+npm --prefix ui run typecheck
+
+> slidev-spot-ui@0.0.0 typecheck
+> vue-tsc --noEmit
+
+npm --prefix ui run test
+
+> slidev-spot-ui@0.0.0 test
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/workspace/ui[39m
+
+ [32m✓[39m src/components/molecules/ConfirmButton.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 895[2mms[22m[39m
+   [32m✓[39m ConfirmButton [2m(9)[22m
+     [33m[2m✓[22m[39m moves focus to the confirm step and back to Remove[33m 428[2mms[22m[39m
+     [33m[2m✓[22m[39m gives focus back to Remove when a pending removal ends[33m 413[2mms[22m[39m
+ [32m✓[39m src/pages/AdminPage.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 503[2mms[22m[39m
+ [32m✓[39m src/pages/HomePage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 506[2mms[22m[39m
+ [32m✓[39m src/pages/SettingsPage.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 307[2mms[22m[39m
+ [32m✓[39m src/pages/SignInPage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 277[2mms[22m[39m
+ [32m✓[39m src/pages/DeckPage.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 271[2mms[22m[39m
+ [32m✓[39m src/router.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 235[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckFrame.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 87[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckGrid.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m src/components/molecules/SearchField.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 64[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckCard.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 68[2mms[22m[39m
+ [32m✓[39m src/components/organisms/SignInForm.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/organisms/GroupCard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+ [32m✓[39m src/components/atoms/CodeSnippet.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+ [32m✓[39m src/components/molecules/TagList.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m src/components/molecules/UserMenu.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+ [32m✓[39m src/components/organisms/UserList.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/atoms/AppButton.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/api/client.test.ts [2m([22m[2m35 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/i18n/i18n.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/test/fake-deck-api.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m21 passed[39m[22m[90m (21)[39m
+[2m      Tests [22m [1m[32m204 passed[39m[22m[90m (204)[39m
+[2m   Start at [22m 16:51:13
+[2m   Duration [22m 12.40s[2m (environment 58%, tests 33%, import 8%, transform 1%, worker 1%)[22m
+
+[2mEnvironment [22m [33mjsdom was created 21 times[39m[2m · 6.22s total, 58% of tracked time[22m
+[2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+
+npm --prefix cli test
+
+> slidev-spot@0.1.0 test
+> node --test
+
+✔ publish --prebuilt uploads the build and slides.md with the token (23.013095ms)
+✔ publish takes the directory and a name, relative to the working directory (17.036355ms)
+✔ publish without --prebuilt builds with the slidev on PATH, without the token (7.693041ms)
+✔ a failed build publishes nothing (2.828884ms)
+✔ the server's error is shown with its code (10.602176ms)
+✔ an answer that is not JSON is reported by its status (3.005745ms)
+✔ missing settings and files stop before any upload (0.560851ms)
+✔ an unreadable slides.md is reported before any build or upload (0.46964ms)
+✔ an unreachable server is reported (0.788512ms)
+✔ help, unknown commands and options (0.24616ms)
+✔ --token is used instead of SLIDEV_SPOT_TOKEN (12.486529ms)
+✔ search sends the words and the tag and prints each deck (2.712634ms)
+✔ search with no words or tag lists every deck; none is not a failure (7.722321ms)
+✔ search reports the server's error (5.465759ms)
+✔ options of the other command are refused (0.36225ms)
+✔ packs files and directories with index.html at the root (6.522529ms)
+✔ keeps long and non-ASCII paths whole (4.656747ms)
+✔ refuses a symbolic link (0.631331ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 211.602735

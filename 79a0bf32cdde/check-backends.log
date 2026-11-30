@@ -1,0 +1,28 @@
+npm --prefix ui run build
+
+> slidev-spot-ui@0.0.0 build
+> vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 134 modules transformed.
+rendering chunks...
+computing gzip size...
+../internal/web/dist/.gitkeep                             0.00 kB
+../internal/web/dist/index.html                           0.51 kB │ gzip:  0.31 kB
+../internal/web/dist/assets/ConfirmButton-Dcc9D9-g.css    0.94 kB │ gzip:  0.44 kB
+../internal/web/dist/assets/SettingsPage-D5EmbOsw.css     4.26 kB │ gzip:  1.10 kB
+../internal/web/dist/assets/AdminPage-CuPNvCEu.css       10.44 kB │ gzip:  2.17 kB
+../internal/web/dist/assets/index-CBHYKILW.css           22.27 kB │ gzip:  4.51 kB
+../internal/web/dist/assets/ConfirmButton-DWSvLGde.js     2.09 kB │ gzip:  1.06 kB
+../internal/web/dist/assets/SettingsPage-iZ5-Doh_.js      6.39 kB │ gzip:  2.55 kB
+../internal/web/dist/assets/AdminPage-CUjQbBcb.js        15.24 kB │ gzip:  4.86 kB
+../internal/web/dist/assets/index-BhpIYZgR.js           144.30 kB │ gzip: 53.23 kB
+
+✓ built in 466ms
+mkdir -p internal/web/dist/cli
+npm pack ./cli --pack-destination internal/web/dist/cli --silent >/dev/null
+mv internal/web/dist/cli/slidev-spot-*.tgz internal/web/dist/cli/slidev-spot.tgz
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
+go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	2.401s
