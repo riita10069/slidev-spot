@@ -122,6 +122,12 @@
       "kind": "browser",
       "baseUrl": "http://127.0.0.1:3000",
       "timeoutSeconds": 180
+    },
+    {
+      "name": "publish",
+      "kind": "exec",
+      "command": "DECKS=\"$DECKS\" node \"$FORMICA_PLAYBOOK/e2e/publish.mjs\" \"$BASE\" {*}",
+      "timeoutSeconds": 120
     }
   ],
   "playbook": [
