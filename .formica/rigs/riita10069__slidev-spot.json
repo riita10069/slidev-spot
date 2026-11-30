@@ -112,7 +112,7 @@
     {
       "name": "cli",
       "kind": "exec",
-      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\")\" && cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300
     },
     {
