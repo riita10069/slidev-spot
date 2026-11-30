@@ -53,7 +53,7 @@ func TestServeAndShutdown(t *testing.T) {
 	appLn, decksLn := listen(t), listen(t)
 	origins := []origin{
 		{appLn, newServer(appserver.New(appserver.Options{UI: fstest.MapFS{}, Ready: &ready, Ping: store.Ping}))},
-		{decksLn, newServer(decksorigin.New())},
+		{decksLn, newServer(decksorigin.New(decksorigin.Options{}))},
 	}
 	ready.Store(true)
 
@@ -95,8 +95,8 @@ func TestServeStopsAllWhenOneFails(t *testing.T) {
 	good, broken := listen(t), listen(t)
 	broken.Close() // Serve on a closed listener fails at once.
 	origins := []origin{
-		{good, newServer(decksorigin.New())},
-		{broken, newServer(decksorigin.New())},
+		{good, newServer(decksorigin.New(decksorigin.Options{}))},
+		{broken, newServer(decksorigin.New(decksorigin.Options{}))},
 	}
 
 	done := make(chan error, 1)

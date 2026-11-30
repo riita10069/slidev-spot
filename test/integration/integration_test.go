@@ -18,10 +18,12 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -488,6 +490,164 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	// SC-005, SC-006, SC-007: decks open on the decks origin only through
+	// the frame URL the app gives their owner.
+	t.Run("deck frames", func(t *testing.T) {
+		tokenFor := func(user string) map[string]string {
+			t.Helper()
+			cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "frames")
+			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("token create --user %s: %v", user, err)
+			}
+			return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(out))}
+		}
+		admin := tokenFor("admin")
+		send := func(method, url string, body []byte, headers map[string]string) (*http.Response, string) {
+			t.Helper()
+			req, err := http.NewRequest(method, url, bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+		frames := map[string]string{}
+		ids := map[string]string{}
+		for _, name := range []string{"a", "b"} {
+			body, ct := deckForm(t, "frame-"+name, []byte("# Frame "+name), map[string][]byte{
+				"index.html": []byte("<p>deck " + name),
+				"shared.txt": []byte("from " + name),
+			})
+			res, out := send("POST", app+"/api/decks", body, map[string]string{"Content-Type": ct, "Authorization": admin["Authorization"]})
+			var d struct{ ID string }
+			if res.StatusCode != http.StatusCreated || json.Unmarshal([]byte(out), &d) != nil {
+				t.Fatalf("publish frame-%s = %d %s", name, res.StatusCode, out)
+			}
+			res, out = get(t, client, app+"/api/decks/"+d.ID, admin)
+			var got struct{ FrameURL string }
+			if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil ||
+				!strings.HasPrefix(got.FrameURL, decks+"/?spot_grant=") {
+				t.Fatalf("GET /api/decks/%s = %d %s, want a frameUrl on %s", d.ID, res.StatusCode, out, decks)
+			}
+			frames[name], ids[name] = got.FrameURL, d.ID
+		}
+
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		browser := &http.Client{Timeout: 5 * time.Second, Jar: jar}
+		for _, name := range []string{"a", "b"} {
+			res, body := get(t, browser, frames[name], nil)
+			if res.StatusCode != http.StatusOK || body != "<p>deck "+name {
+				t.Fatalf("GET frame %s = %d %q", name, res.StatusCode, body)
+			}
+			var cookie *http.Cookie
+			for _, c := range res.Cookies() {
+				if c.Name == "slidev_spot_decks" {
+					cookie = c
+				}
+			}
+			if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != 3600 {
+				t.Errorf("frame %s Set-Cookie = %v, want an HttpOnly Lax slidev_spot_decks", name, res.Header.Values("Set-Cookie"))
+			}
+			if csp := res.Header.Get("Content-Security-Policy"); csp != "frame-ancestors "+app {
+				t.Errorf("frame %s CSP = %q", name, csp)
+			}
+		}
+		for _, name := range []string{"a", "b"} {
+			referer := map[string]string{"Referer": frames[name]}
+			if res, body := get(t, browser, decks+"/shared.txt", referer); res.StatusCode != http.StatusOK || body != "from "+name {
+				t.Errorf("GET /shared.txt from frame %s = %d %q", name, res.StatusCode, body)
+			}
+			if res, body := get(t, browser, decks+"/2", referer); res.StatusCode != http.StatusOK || body != "<p>deck "+name {
+				t.Errorf("GET /2 from frame %s = %d %q", name, res.StatusCode, body)
+			}
+			if res, _ := get(t, browser, decks+"/slides.md", referer); res.StatusCode != http.StatusNotFound {
+				t.Errorf("GET /slides.md from frame %s = %d, want 404", name, res.StatusCode)
+			}
+		}
+
+		// Another user and a visitor get the same 404 without a cookie.
+		res, out := send("POST", app+"/api/admin/users", []byte(`{"username":"bob","password":"bob-password-1","role":"user"}`),
+			map[string]string{"Content-Type": "application/json", "Authorization": admin["Authorization"]})
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("create bob = %d %s", res.StatusCode, out)
+		}
+		bob := tokenFor("bob")
+		if res, body := get(t, client, app+"/api/decks/"+ids["a"], bob); res.StatusCode != http.StatusNotFound || strings.Contains(body, "spot_grant") {
+			t.Errorf("bob's GET /api/decks/%s = %d %s, want 404", ids["a"], res.StatusCode, body)
+		}
+		bobJar, _ := cookiejar.New(nil)
+		bobBrowser := &http.Client{Timeout: 5 * time.Second, Jar: bobJar}
+		forged := decks + "/?spot_grant=e30.AAAA"
+		var first string
+		for who, c := range map[string]*http.Client{"bob": bobBrowser, "a visitor": client} {
+			for _, u := range []string{decks + "/", decks + "/shared.txt", decks + "/index.html", forged} {
+				res, body := get(t, c, u, nil)
+				noCookie(t, who+" GET "+u, res)
+				h := res.Header.Clone()
+				h.Del("Date")
+				got := res.Status + " " + body + " " + strconv.Quote(strings.Join(sortedHeader(h), "|"))
+				if first == "" {
+					first = got
+				}
+				if res.StatusCode != http.StatusNotFound || got != first {
+					t.Errorf("%s GET %s = %s, want %s", who, u, got, first)
+				}
+			}
+		}
+
+		// The app's session cookie opens no deck, and the app refuses the
+		// decks origin's requests even with it.
+		res, out = send("POST", app+"/api/session", []byte(`{"username":"admin","password":"`+adminPassword+`"}`),
+			map[string]string{"Content-Type": "application/json", "Origin": app})
+		var session string
+		for _, c := range res.Cookies() {
+			if c.Name == "slidev_spot_session" && c.HttpOnly {
+				session = c.Value
+			}
+		}
+		if res.StatusCode != http.StatusNoContent || session == "" {
+			t.Fatalf("sign in = %d %s %v", res.StatusCode, out, res.Header.Values("Set-Cookie"))
+		}
+		withSession := func(h map[string]string) map[string]string {
+			h["Cookie"] = "slidev_spot_session=" + session
+			return h
+		}
+		for _, p := range []string{"/", "/shared.txt", "/index.html"} {
+			if res, body := get(t, client, decks+p, withSession(map[string]string{})); res.StatusCode != http.StatusNotFound || strings.Contains(body, "deck") {
+				t.Errorf("decks GET %s with the session cookie = %d %q", p, res.StatusCode, body)
+			}
+		}
+		for _, h := range []map[string]string{
+			{"Origin": decks},
+			{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"},
+		} {
+			for _, p := range []string{"/api/me", "/api/decks", "/api/decks/" + ids["a"]} {
+				if res, body := get(t, client, app+p, withSession(h)); res.StatusCode != http.StatusForbidden || strings.Contains(body, "spot_grant") {
+					t.Errorf("app GET %s with the session cookie and %v = %d %s, want 403", p, h, res.StatusCode, body)
+				}
+			}
+		}
+		if res, _ := get(t, client, app+"/api/me", withSession(map[string]string{"Origin": app})); res.StatusCode != http.StatusOK {
+			t.Errorf("app GET /api/me with the session cookie = %d, want 200", res.StatusCode)
+		}
+		if out := logs.String(); strings.Contains(out, "spot_grant") {
+			t.Errorf("the log shows a grant:\n%s", out)
+		}
+	})
+
 	t.Run("SIGTERM", func(t *testing.T) {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)
@@ -679,4 +839,14 @@ func deckForm(t *testing.T, name string, slides []byte, files map[string][]byte)
 	w.Write(dist.Bytes())
 	mw.Close()
 	return body.Bytes(), mw.FormDataContentType()
+}
+
+// sortedHeader lists the header's fields as name: values, sorted.
+func sortedHeader(h http.Header) []string {
+	var out []string
+	for k, v := range h {
+		out = append(out, k+": "+strings.Join(v, ", "))
+	}
+	slices.Sort(out)
+	return out
 }

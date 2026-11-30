@@ -23,6 +23,7 @@ import (
 
 const (
 	appURL        = "http://127.0.0.1:3000"
+	decksURL      = "http://127.0.0.1:3001"
 	adminName     = "root"
 	adminPassword = "admin-password-1"
 )
@@ -34,6 +35,7 @@ type apiFixture struct {
 	dir    string // DATA_DIR of the store
 	users  *auth.Service
 	decks  *decks.Service
+	grants *decks.Grants
 	base   string // PUBLIC_URL; requests go to it
 	cookie string // the session cookie's name
 }
@@ -71,12 +73,17 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oi
 		t.Fatal(err)
 	}
 	deckService := decks.New(store, decks.NewStorage(dir), time.Now, slog.New(slog.DiscardHandler))
-	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService, PublicURL: publicURL, OIDC: p, Log: log})
+	grants, err := decks.LoadGrants(ctx, store, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService,
+		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, OIDC: p, Log: log})
 	cookie := SessionCookie
 	if strings.HasPrefix(publicURL, "https:") {
 		cookie = "__Host-" + SessionCookie
 	}
-	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, decks: deckService, base: publicURL, cookie: cookie}
+	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, decks: deckService, grants: grants, base: publicURL, cookie: cookie}
 }
 
 type reply struct {

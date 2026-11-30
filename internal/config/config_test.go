@@ -76,6 +76,25 @@ func TestLoad(t *testing.T) {
 			env:     map[string]string{"PUBLIC_URL": "http://Spot.example.com", "DECKS_URL": "http://spot.example.com:80"},
 			wantErr: "must be different origins",
 		},
+		{
+			name:    "DECKS_URL with a path",
+			env:     map[string]string{"PUBLIC_URL": "https://spot.example.com", "DECKS_URL": "https://decks.example.com/decks"},
+			wantErr: "DECKS_URL must have no path",
+		},
+		{name: "DECKS_URL with a query", env: map[string]string{"DECKS_URL": "https://decks.example.com?x=1"}, wantErr: "DECKS_URL must have no path"},
+		{name: "DECKS_URL with a fragment", env: map[string]string{"DECKS_URL": "https://decks.example.com/#x"}, wantErr: "DECKS_URL must have no path"},
+		{name: "DECKS_URL with a user", env: map[string]string{"DECKS_URL": "https://u@decks.example.com"}, wantErr: "DECKS_URL must have no path"},
+		{name: "DECKS_URL with an empty fragment", env: map[string]string{"DECKS_URL": "https://decks.example.com/#"}, wantErr: "DECKS_URL must have no path"},
+		{name: "DECKS_URL with an empty query", env: map[string]string{"DECKS_URL": "https://decks.example.com/?"}, wantErr: "DECKS_URL must have no path"},
+		{name: "DECKS_URL with a password", env: map[string]string{"DECKS_URL": "https://u:hunter2-secret@decks.example.com"}, wantErr: "DECKS_URL must have no path"},
+		{
+			name: "DECKS_URL with a trailing slash",
+			env:  map[string]string{"PUBLIC_URL": "https://spot.example.com", "DECKS_URL": "https://decks.example.com/"},
+			want: Config{
+				Port: 3000, DecksPort: 3001, DataDir: "./data",
+				PublicURL: "https://spot.example.com", DecksURL: "https://decks.example.com/",
+			},
+		},
 		{name: "relative PUBLIC_URL", env: map[string]string{"PUBLIC_URL": "spot.example.com"}, wantErr: "PUBLIC_URL must be an absolute http or https URL"},
 		{name: "DECKS_URL with another scheme", env: map[string]string{"DECKS_URL": "ftp://decks.example.com"}, wantErr: "DECKS_URL must be an absolute http or https URL"},
 		{
@@ -116,6 +135,9 @@ func TestLoad(t *testing.T) {
 			if tt.wantErr != "" {
 				if err != nil && tt.env["OIDC_CLIENT_SECRET"] != "" && strings.Contains(err.Error(), tt.env["OIDC_CLIENT_SECRET"]) {
 					t.Fatalf("Load() error %q contains the client secret", err)
+				}
+				if err != nil && strings.Contains(err.Error(), "hunter2-secret") {
+					t.Fatalf("Load() error %q contains the DECKS_URL password", err)
 				}
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("Load() error = %v, want it to contain %q", err, tt.wantErr)

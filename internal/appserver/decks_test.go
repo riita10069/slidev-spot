@@ -111,6 +111,7 @@ type deckReply struct {
 	Name      string `json:"name"`
 	Title     string `json:"title"`
 	URL       string `json:"url"`
+	FrameURL  string `json:"frameUrl"`
 	UpdatedAt string `json:"updatedAt"`
 }
 
@@ -193,9 +194,53 @@ func TestPublishWithToken(t *testing.T) {
 	}
 	r = f.bearer("GET", "/api/decks/"+first.ID, nil, alice)
 	want(t, r, http.StatusOK, "")
-	if got := decodeDeck(t, r); got != second {
+	got := decodeDeck(t, r)
+	if got.FrameURL == "" {
+		t.Errorf("GET /api/decks/%s has no frameUrl: %s", first.ID, r.body)
+	}
+	got.FrameURL = ""
+	if got != second {
 		t.Errorf("GET /api/decks/%s = %+v, want %+v", first.ID, got, second)
 	}
+}
+
+// The deck's own GET gives a frame URL on the decks origin with a fresh
+// grant for the owner; the list and the publish give none.
+func TestFrameURL(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, bob, aliceSession := f.usersWithTokens()
+	r := f.publish(alice, deckForm(t, "talk", "# Talk")...)
+	if strings.Contains(r.body, "frameUrl") {
+		t.Errorf("POST /api/decks = %s, want no frameUrl", r.body)
+	}
+	d := decodeDeck(t, r)
+	if r := f.bearer("GET", "/api/decks", nil, alice); strings.Contains(r.body, "frameUrl") {
+		t.Errorf("GET /api/decks = %s, want no frameUrl", r.body)
+	}
+	owner := mustUser(t, f, "alice")
+	seen := map[string]bool{}
+	for _, r := range []reply{
+		f.bearer("GET", "/api/decks/"+d.ID, nil, alice),
+		f.bearer("GET", "/api/decks/"+d.ID, nil, alice),
+		f.send("GET", "/api/decks/"+d.ID, nil, aliceSession),
+	} {
+		want(t, r, http.StatusOK, "")
+		frame := decodeDeck(t, r).FrameURL
+		key, ok := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
+		if !ok {
+			t.Fatalf("frameUrl = %q, want %s/?%s=<grant>", frame, decksURL, decks.GrantParam)
+		}
+		g, ok := f.grants.Parse(key)
+		if !ok || g.DeckID != d.ID || g.UserID != owner.ID || !f.grants.Live(g) {
+			t.Errorf("grant of %q = %+v, %v; want a live grant of the deck for alice", frame, g, ok)
+		}
+		if seen[key] {
+			t.Errorf("the grant %q was issued twice", key)
+		}
+		seen[key] = true
+	}
+	// Another user gets no grant, only the 404.
+	want(t, f.bearer("GET", "/api/decks/"+d.ID, nil, bob), http.StatusNotFound, errBody("not_found"))
 }
 
 func TestPublishWithCookie(t *testing.T) {

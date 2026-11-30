@@ -20,12 +20,14 @@ var maxPublishBytes int64 = 200_000_000
 const maxNameField = 1024
 
 // deckJSON is a deck as the API shows it. URL is the deck's page in the
-// app (/decks/<id> on PUBLIC_URL), never an address on the decks origin.
+// app (/decks/<id> on PUBLIC_URL). FrameURL, only on GET /api/decks/{id},
+// opens the deck's SPA on the decks origin with a fresh grant.
 type deckJSON struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Title     string `json:"title"`
 	URL       string `json:"url"`
+	FrameURL  string `json:"frameUrl,omitempty"`
 	UpdatedAt string `json:"updatedAt"`
 }
 
@@ -58,7 +60,11 @@ func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.toDeckJSON(d))
+	out := a.toDeckJSON(d)
+	// Get returns only the owner's deck, so only the owner gets a grant;
+	// each call issues a new one, valid for decks.GrantTTL.
+	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(d.ID, actor(r).ID)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // publishDeck takes a multipart/form-data body with the fields name, slides

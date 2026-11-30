@@ -78,7 +78,13 @@ func run(start time.Time, log *slog.Logger) error {
 	}
 	go deleteExpiredSessions(ctx, log, users)
 
-	deckService := decks.New(store, decks.NewStorage(cfg.DataDir), time.Now, log)
+	deckFiles := decks.NewStorage(cfg.DataDir)
+	deckService := decks.New(store, deckFiles, time.Now, log)
+	// The key is kept in the store, so open decks survive a restart.
+	grants, err := decks.LoadGrants(ctx, store, time.Now)
+	if err != nil {
+		return err
+	}
 	// Before serving, so no upload is being written.
 	// A failure leaves only unused files behind, so the server still starts.
 	removed, err := deckService.Sweep(ctx)
@@ -119,10 +125,19 @@ func run(start time.Time, log *slog.Logger) error {
 			Users:     users,
 			Decks:     deckService,
 			PublicURL: cfg.PublicURL,
+			DecksURL:  cfg.DecksURL,
+			Grants:    grants,
 			OIDC:      provider,
 			Log:       log,
 		}))},
-		{decksLn, newServer(decksorigin.New())},
+		{decksLn, newServer(decksorigin.New(decksorigin.Options{
+			Decks:     store,
+			Files:     deckFiles,
+			Grants:    grants,
+			DecksURL:  cfg.DecksURL,
+			PublicURL: cfg.PublicURL,
+			Log:       log,
+		}))},
 	}
 	// The listeners are bound, so connections made from here on wait in the
 	// backlog until Serve picks them up.

@@ -157,7 +157,7 @@ means that status with that `code`.
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
 | `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","url","updatedAt"}`. |
 | `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","url","updatedAt"}]}`. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
-| `GET /api/decks/{id}` | The deck, with the same fields. Another user's deck and a missing one are the same `404 not_found`. |
+| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only. Another user's deck and a missing one are the same `404 not_found`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -192,6 +192,25 @@ Standard output is the token and a newline, nothing else, so `T=$(...)` captures
 `--name` labels it in `GET /api/tokens` and on the Settings screen, where the user can revoke it. A local account and an SSO account can have the same name: then add
 `--local` or `--sso`. An SSO account exists only after its first sign-in. Every failure is one line on standard error, with exit code `2` for
 a wrong command line and `1` otherwise (no such account, an invalid `--name`, no database in `DATA_DIR`).
+
+### How the decks origin serves a deck
+
+The decks origin never sees the app's session. `frameUrl` carries a grant signed with HMAC-SHA256 by a key the server makes on its first start
+and keeps in the database, naming the deck, its owner and an expiry 60 seconds away. The first request with the grant exchanges it
+for an entry of the decks origin's own cookie, `slidev_spot_decks` (`__Host-slidev_spot_decks`, `Secure`, `SameSite=None` and `Partitioned`
+when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 decks of one user for an hour each, the newest first; opening a deck again renews it, and a deck of another user
+(say, from someone else's link) replaces them all, so its script cannot fetch the files of the decks opened before it.
+On `http` the cookie is `SameSite=Lax`, so `PUBLIC_URL` and `DECKS_URL` must be on the same site there (one host on two ports, as in the `docker run` above);
+with different sites, use `https`.
+`DECKS_URL` has no path: decks are served at the root of their origin.
+The deck's own requests send the frame URL as their `Referer` (the deck is served with `Referrer-Policy: same-origin`), so each frame keeps
+getting its own deck's files after the grant expires, even when two decks have files of the same path. A request without a grant in its URL or
+`Referer` (a font named in a stylesheet, say) gets the file from the newest of those decks that has it. A page path without an extension, such as `/3`,
+is the deck's `index.html`. Signing out of the app does not end these entries; they expire within the hour.
+
+Every request checks again that the deck still belongs to that user and that the user still exists. `slides.md` and `slidev.md` are never served.
+Anything refused, whether missing, another user's, forged, or an expired grant whose deck has no live entry in the cookie, gets the same `404` with no cookie. Responses carry
+`Content-Security-Policy: frame-ancestors` with `PUBLIC_URL`, so only the app can frame a deck, and `Cache-Control: private, no-cache` with an `ETag`.
 
 ### Publishing decks
 

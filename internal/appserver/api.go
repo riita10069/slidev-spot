@@ -38,19 +38,23 @@ type api struct {
 	decks     *decks.Service
 	origin    string // PUBLIC_URL as scheme://host:port; "" refuses every write
 	publicURL string // PUBLIC_URL without a trailing slash, for deck URLs
+	decksURL  string // DECKS_URL without a trailing slash, for frame URLs
+	grants    *decks.Grants
 	secure    bool   // PUBLIC_URL is https, so the cookie is Secure
 	cookie    string // SessionCookie, or secureSessionCookie when secure
 	log       *slog.Logger
 	mux       *http.ServeMux
 }
 
-func newAPI(users *auth.Service, deckService *decks.Service, publicURL string, log *slog.Logger) *api {
-	origin, _ := config.Origin("PUBLIC_URL", publicURL) // config.Load validated it
+func newAPI(o Options, log *slog.Logger) *api {
+	origin, _ := config.Origin("PUBLIC_URL", o.PublicURL) // config.Load validated it
 	a := &api{
-		users:     users,
-		decks:     deckService,
+		users:     o.Users,
+		decks:     o.Decks,
 		origin:    origin,
-		publicURL: strings.TrimRight(publicURL, "/"),
+		publicURL: strings.TrimRight(o.PublicURL, "/"),
+		decksURL:  strings.TrimRight(o.DecksURL, "/"),
+		grants:    o.Grants,
 		secure:    strings.HasPrefix(origin, "https://"),
 		cookie:    SessionCookie,
 		log:       log,
