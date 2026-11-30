@@ -5,7 +5,7 @@ import AppInput from '../atoms/AppInput.vue'
 
 // The big search box over the deck list. Enter emits submit with the text
 // (not while an IME is still composing, so Japanese input can be confirmed
-// first), ArrowDown emits next so the page can move focus to the first
+// first), ArrowDown emits next (likewise) so the page can move focus to the first
 // result, and the clear button empties the box, emits clear and keeps
 // focus in it. focus() puts the caret in the box.
 withDefaults(defineProps<{ id?: string }>(), { id: 'deck-search' })
@@ -26,6 +26,13 @@ function onEnter(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return
   e.preventDefault()
   emit('submit', model.value)
+}
+
+// While an IME is composing, ArrowDown picks the next candidate.
+function onDown(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
+  e.preventDefault()
+  emit('next')
 }
 
 function clear() {
@@ -56,7 +63,7 @@ defineExpose({ focus })
       enterkeyhint="search"
       spellcheck="false"
       @keydown.enter="onEnter"
-      @keydown.down.prevent="emit('next')"
+      @keydown.down="onDown"
     />
     <button v-if="model" type="button" class="clear" :aria-label="t('search.clear')" @click="clear">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

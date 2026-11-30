@@ -4,6 +4,7 @@ import { api, ApiError, type Deck } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
+import TagList from '../components/molecules/TagList.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
@@ -64,6 +65,7 @@ watch(() => props.id, load, { immediate: true })
     </RouterLink>
     <template v-if="state === 'ready' && deck">
       <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
+      <TagList :tags="deck.tags" class="tags" />
       <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title" />
     </template>
     <p v-else-if="state === 'loading'" class="loading" role="status">{{ t('deck.loading') }}</p>
@@ -113,6 +115,9 @@ watch(() => props.id, load, { immediate: true })
 .title {
   margin-bottom: var(--space-5);
   overflow-wrap: anywhere;
+}
+.tags {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-5);
 }
 .loading {
   color: var(--color-text-subtle);

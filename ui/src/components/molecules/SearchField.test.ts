@@ -58,6 +58,14 @@ describe('SearchField', () => {
     expect(w.emitted('submit')).toBeUndefined()
   })
 
+  it('leaves ArrowDown to the IME while it is composing', () => {
+    const w = field('どうにゅう')
+    const e = new KeyboardEvent('keydown', { key: 'ArrowDown', isComposing: true, bubbles: true, cancelable: true })
+    w.get('input').element.dispatchEvent(e)
+    expect(w.emitted('next')).toBeUndefined()
+    expect(e.defaultPrevented).toBe(false)
+  })
+
   it('shows the clear button only with text, and clearing keeps focus in the box', async () => {
     expect(field().find('button.clear').exists()).toBe(false)
     document.body.innerHTML = ''
