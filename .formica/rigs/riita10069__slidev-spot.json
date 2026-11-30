@@ -42,7 +42,8 @@
     "manual/design.md",
     "e2e/publish.mjs",
     "e2e/session.mjs",
-    "e2e/timed.mjs"
+    "e2e/timed.mjs",
+    "e2e/sql.mjs"
   ],
   "services": [
     {
@@ -87,7 +88,7 @@
     }
   ],
   "launch": {
-    "command": "rm -rf \"$DATA_DIR\" \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
+    "command": "if [ -f \"$DATA_DIR/.keep\" ]; then rm -f \"$DATA_DIR/.keep\"; else rm -rf \"$DATA_DIR\"; fi; rm -rf \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
     "ready": "curl -sf -m 2 \"$BASE/healthz\"",
     "timeoutSeconds": 300
   },
@@ -137,6 +138,18 @@
       "kind": "exec",
       "command": "node \"$FORMICA_PLAYBOOK/e2e/timed.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120
+    },
+    {
+      "name": "sql",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/sql.mjs\" {0}",
+      "timeoutSeconds": 60
+    },
+    {
+      "name": "keep-data",
+      "kind": "exec",
+      "command": "mkdir -p \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"the next relaunch keeps $DATA_DIR\"",
+      "timeoutSeconds": 10
     }
   ],
   "playbook": [
