@@ -161,8 +161,8 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
-| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","url","updatedAt"}`. |
-| `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","url","updatedAt"}]}`. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt"}`. |
+| `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only. Another user's deck and a missing one are the same `404 not_found`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |

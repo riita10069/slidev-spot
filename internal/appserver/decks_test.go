@@ -9,8 +9,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,12 +110,14 @@ func deckForm(t *testing.T, name, slides string) []part {
 }
 
 type deckReply struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Title     string `json:"title"`
-	URL       string `json:"url"`
-	FrameURL  string `json:"frameUrl"`
-	UpdatedAt string `json:"updatedAt"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Title     string   `json:"title"`
+	Tags      []string `json:"tags"`
+	URL       string   `json:"url"`
+	FrameURL  string   `json:"frameUrl"`
+	UpdatedAt string   `json:"updatedAt"`
+	Snippet   string   `json:"snippet"`
 }
 
 func decodeDeck(t *testing.T, r reply) deckReply {
@@ -199,7 +204,7 @@ func TestPublishWithToken(t *testing.T) {
 		t.Errorf("GET /api/decks/%s has no frameUrl: %s", first.ID, r.body)
 	}
 	got.FrameURL = ""
-	if got != second {
+	if !reflect.DeepEqual(got, second) {
 		t.Errorf("GET /api/decks/%s = %+v, want %+v", first.ID, got, second)
 	}
 }
@@ -304,6 +309,174 @@ func TestDecksAreTheOwners(t *testing.T) {
 	want(t, f.raw("POST", "/api/decks", body, map[string]string{"Content-Type": ct}, ""), http.StatusForbidden, errBody("forbidden"))
 	wantInvalidToken(t, f.publish("ssp_not-a-token", deckForm(t, "x", "# X")...))
 	wantInvalidToken(t, f.bearer("GET", "/api/decks", nil, "ssp_not-a-token"))
+}
+
+// searchPath is GET /api/decks with the query parameters, name, value, ...
+func searchPath(params ...string) string {
+	v := url.Values{}
+	for i := 0; i+1 < len(params); i += 2 {
+		v.Add(params[i], params[i+1])
+	}
+	return "/api/decks?" + v.Encode()
+}
+
+func decodeDecks(t *testing.T, r reply) []deckReply {
+	t.Helper()
+	if r.status != http.StatusOK {
+		t.Fatalf("status = %d (body %s)", r.status, r.body)
+	}
+	var out struct {
+		Decks []deckReply `json:"decks"`
+	}
+	if err := json.Unmarshal([]byte(r.body), &out); err != nil {
+		t.Fatalf("body %s: %v", r.body, err)
+	}
+	return out.Decks
+}
+
+func deckIDs(list []deckReply) []string {
+	ids := make([]string, len(list))
+	for i, d := range list {
+		ids[i] = d.ID
+	}
+	return ids
+}
+
+const (
+	caseStudySlides  = "---\ntitle: Acme quarterly review\ntags: [sales]\n---\n\n# Intro\n\nCustomer story: 導入事例 at Acme.\n\n---\n\n# Speed\n\nWe cache the decks.\n"
+	cacheNotesSlides = "---\ntags:\n  - eng\n---\n# Cache notes\n\nHow the cache is warmed.\n"
+)
+
+func TestSearchDecks(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, _, _ := f.usersWithTokens()
+	notes := decodeDeck(t, f.publish(alice, deckForm(t, "notes", cacheNotesSlides)...))
+	time.Sleep(2 * time.Millisecond)
+	study := decodeDeck(t, f.publish(alice, deckForm(t, "study", caseStudySlides)...))
+	if !slices.Equal(study.Tags, []string{"sales"}) || !slices.Equal(notes.Tags, []string{"eng"}) {
+		t.Fatalf("publish tags = %q, %q", study.Tags, notes.Tags)
+	}
+
+	t.Run("list without a query", func(t *testing.T) {
+		r := f.bearer("GET", "/api/decks", nil, alice)
+		got := decodeDecks(t, r)
+		if ids := deckIDs(got); !slices.Equal(ids, []string{study.ID, notes.ID}) {
+			t.Fatalf("list = %v", ids)
+		}
+		if !slices.Equal(got[0].Tags, []string{"sales"}) || strings.Contains(r.body, `"snippet"`) {
+			t.Errorf("list body %s", r.body)
+		}
+	})
+	t.Run("deck has tags", func(t *testing.T) {
+		got := decodeDeck(t, f.bearer("GET", "/api/decks/"+study.ID, nil, alice))
+		if !slices.Equal(got.Tags, []string{"sales"}) {
+			t.Errorf("tags = %q", got.Tags)
+		}
+	})
+	t.Run("a deck without tags has an empty array", func(t *testing.T) {
+		r := f.publish(alice, deckForm(t, "plain", "# Plain")...)
+		if !strings.Contains(r.body, `"tags":[]`) {
+			t.Errorf("publish body %s", r.body)
+		}
+		r = f.bearer("GET", searchPath("q", "plain"), nil, alice)
+		if !strings.Contains(r.body, `"tags":[]`) {
+			t.Errorf("search body %s", r.body)
+		}
+	})
+
+	for _, tt := range []struct {
+		name    string
+		path    string
+		want    []string
+		snippet []string // a part of each result's snippet, "" for none
+	}{
+		{"word in the body", searchPath("q", "導入"), []string{study.ID}, []string{"Customer story: 導入事例 at Acme."}},
+		{"title matches first", searchPath("q", "cache"), []string{notes.ID, study.ID}, []string{"Cache notes", "We cache the decks."}},
+		{"case ignored", searchPath("q", "CACHE"), []string{notes.ID, study.ID}, []string{"Cache notes", "We cache the decks."}},
+		{"every word must occur", searchPath("q", "cache 導入"), []string{study.ID}, []string{"導入事例"}},
+		{"words over title and body", searchPath("q", "acme  quarterly\tspeed"), []string{study.ID}, []string{"Acme"}},
+		{"tag", searchPath("tag", "sales"), []string{study.ID}, []string{""}},
+		{"tag case ignored", searchPath("tag", " SALES "), []string{study.ID}, []string{""}},
+		{"query and tag", searchPath("q", "cache", "tag", "eng"), []string{notes.ID}, []string{"Cache notes"}},
+		{"query and another tag", searchPath("q", "導入", "tag", "eng"), []string{}, nil},
+		{"nothing found", searchPath("q", "zzz-nothing"), []string{}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := f.bearer("GET", tt.path, nil, alice)
+			got := decodeDecks(t, r)
+			if ids := deckIDs(got); !slices.Equal(ids, tt.want) {
+				t.Fatalf("%s = %v, want %v (body %s)", tt.path, ids, tt.want, r.body)
+			}
+			for i, d := range got {
+				if tt.snippet[i] == "" {
+					if strings.Contains(r.body, `"snippet"`) {
+						t.Errorf("body has a snippet: %s", r.body)
+					}
+				} else if !strings.Contains(d.Snippet, tt.snippet[i]) {
+					t.Errorf("snippet %d = %q, want it to hold %q", i, d.Snippet, tt.snippet[i])
+				}
+			}
+			if len(got) == 0 {
+				want(t, r, http.StatusOK, `{"decks":[]}`)
+			}
+		})
+	}
+
+	t.Run("bad query", func(t *testing.T) {
+		long := strings.Repeat("a", maxQueryBytes)
+		decodeDecks(t, f.bearer("GET", searchPath("q", long), nil, alice))
+		want(t, f.bearer("GET", searchPath("q", long+"a"), nil, alice), http.StatusBadRequest, errBody("invalid_request"))
+		want(t, f.bearer("GET", "/api/decks?q=%FF", nil, alice), http.StatusBadRequest, errBody("invalid_request"))
+		want(t, f.bearer("GET", "/api/decks?q=ok%E5%B0", nil, alice), http.StatusBadRequest, errBody("invalid_request"))
+	})
+}
+
+// TestSearchShowsNothingOfOthers: a search that matches only decks bob may
+// not see answers exactly as one that matches nothing.
+func TestSearchShowsNothingOfOthers(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, bob, aliceSession := f.usersWithTokens()
+	study := decodeDeck(t, f.publish(alice, deckForm(t, "study", caseStudySlides)...))
+	own := decodeDeck(t, f.publish(bob, deckForm(t, "own", "# Bob's own deck")...))
+	bobSession := f.signIn("bob", "bob-password")
+
+	empty := f.bearer("GET", searchPath("q", "zzz-nothing"), nil, bob)
+	want(t, empty, http.StatusOK, `{"decks":[]}`)
+	for _, tt := range []struct {
+		path       string
+		aliceFinds bool
+	}{
+		{searchPath("q", "導入"), true},
+		{searchPath("tag", "sales"), true},
+		{searchPath("q", study.Title), true},
+		{searchPath("q", "acme", "tag", "sales"), true},
+		// The id and the name are not searched; nothing of them leaks either.
+		{searchPath("q", study.ID), false},
+		{searchPath("q", "study"), false},
+	} {
+		for _, r := range []reply{
+			f.bearer("GET", tt.path, nil, bob),
+			f.sendWith("GET", tt.path, nil, bobSession, nil),
+		} {
+			if r.status != empty.status || r.body != empty.body {
+				t.Errorf("%s = %d %s, want %d %s", tt.path, r.status, r.body, empty.status, empty.body)
+			}
+			if strings.Contains(r.body, study.Title) || strings.Contains(r.body, study.ID) {
+				t.Errorf("%s shows alice's deck: %s", tt.path, r.body)
+			}
+		}
+		if tt.aliceFinds {
+			// Alice finds her deck with the same query.
+			got := decodeDecks(t, f.sendWith("GET", tt.path, nil, aliceSession, nil))
+			if ids := deckIDs(got); !slices.Equal(ids, []string{study.ID}) {
+				t.Errorf("alice's %s = %v", tt.path, ids)
+			}
+		}
+	}
+	// Bob's own deck is found by his search.
+	if ids := deckIDs(decodeDecks(t, f.bearer("GET", searchPath("q", "own"), nil, bob))); !slices.Equal(ids, []string{own.ID}) {
+		t.Errorf("bob's search for his deck = %v", ids)
+	}
 }
 
 func TestPublishRefuses(t *testing.T) {

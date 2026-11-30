@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/riita10069/slidev-spot/internal/decks"
 )
@@ -19,37 +20,74 @@ var maxPublishBytes int64 = 200_000_000
 // shorter, so anything longer is refused as invalid_name.
 const maxNameField = 1024
 
-// deckJSON is a deck as the API shows it. URL is the deck's page in the
-// app (/decks/<id> on PUBLIC_URL). FrameURL, only on GET /api/decks/{id},
-// opens the deck's SPA on the decks origin with a fresh grant.
+// maxQueryBytes caps the q parameter of GET /api/decks; the service reads
+// at most 200 characters of it anyway.
+const maxQueryBytes = 1024
+
+// deckJSON is a deck as the API shows it. Tags is always an array. URL is
+// the deck's page in the app (/decks/<id> on PUBLIC_URL). FrameURL, only
+// on GET /api/decks/{id}, opens the deck's SPA on the decks origin with a
+// fresh grant. Snippet, only on a list with q, is the slides.md text
+// around the first match.
 type deckJSON struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Title     string `json:"title"`
-	URL       string `json:"url"`
-	FrameURL  string `json:"frameUrl,omitempty"`
-	UpdatedAt string `json:"updatedAt"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Title     string   `json:"title"`
+	Tags      []string `json:"tags"`
+	URL       string   `json:"url"`
+	FrameURL  string   `json:"frameUrl,omitempty"`
+	UpdatedAt string   `json:"updatedAt"`
+	Snippet   string   `json:"snippet,omitempty"`
 }
 
 func (a *api) toDeckJSON(d decks.Deck) deckJSON {
+	tags := d.Tags
+	if tags == nil {
+		tags = []string{}
+	}
 	return deckJSON{
 		ID:        d.ID,
 		Name:      d.Name,
 		Title:     d.Title,
+		Tags:      tags,
 		URL:       a.publicURL + "/decks/" + d.ID,
 		UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339),
 	}
 }
 
+// listDecks answers the decks the actor can see. With q (words that must
+// all occur) or tag it lists only the decks found, in the service's order,
+// each with its snippet. There is no count: decks the actor cannot see
+// leave no trace in the reply.
 func (a *api) listDecks(w http.ResponseWriter, r *http.Request) {
-	list, err := a.decks.List(r.Context(), actor(r))
-	if err != nil {
-		a.fail(w, r, err)
+	query := r.URL.Query()
+	q, tag := query.Get("q"), query.Get("tag")
+	if len(q) > maxQueryBytes || !utf8.ValidString(q) {
+		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	out := make([]deckJSON, len(list))
-	for i, d := range list {
-		out[i] = a.toDeckJSON(d)
+	var out []deckJSON
+	if q == "" && tag == "" {
+		list, err := a.decks.List(r.Context(), actor(r))
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		out = make([]deckJSON, len(list))
+		for i, d := range list {
+			out[i] = a.toDeckJSON(d)
+		}
+	} else {
+		results, err := a.decks.Search(r.Context(), actor(r), q, tag)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		out = make([]deckJSON, len(results))
+		for i, res := range results {
+			out[i] = a.toDeckJSON(res.Deck)
+			out[i].Snippet = res.Snippet
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string][]deckJSON{"decks": out})
 }
