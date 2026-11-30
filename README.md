@@ -130,11 +130,15 @@ So open the app at exactly `PUBLIC_URL` (with the default, `http://localhost:300
 ## API
 
 The JSON API is on the app origin under `/api`. Every path except `POST /api/session` needs a session; signed out, every `/api` path,
-known or not, answers the same `401 {"error":"unauthenticated"}`. The one exception comes first: a state-changing request
+known or not, answers the same `401 {"error":{"code":"unauthenticated","message":"Sign in to continue."}}`. The one exception comes first: a state-changing request
 (`POST`, `PUT`, `DELETE`, ...) whose `Origin` or `Referer` is not on `PUBLIC_URL`'s origin, from a browser without either, or with a body that is not
 `Content-Type: application/json` gets `403 forbidden`, signed in or not (see [above](#why-decks-are-on-a-separate-origin)).
 A client that is not a browser (curl, a script) sends neither header and is not refused for its origin, but a request with a body must still be JSON
-(with curl, `-H 'Content-Type: application/json'` next to `-d`). Errors are `{"error":"<code>"}`. The API sends no CORS headers.
+(with curl, `-H 'Content-Type: application/json'` next to `-d`). The API sends no CORS headers.
+
+Every error has one shape, `{"error":{"code":"<code>","message":"<sentence>"}}`. `code` is stable and is what a client should act on;
+`message` is a short English sentence for a person reading the response and may change. Below, an answer such as `409 last_admin`
+means that status with that `code`.
 
 | Request | Answer |
 |---|---|

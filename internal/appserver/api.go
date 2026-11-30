@@ -386,8 +386,46 @@ func domainStatus(e *identity.Error) int {
 	return http.StatusBadRequest
 }
 
+// errorMessages holds the short English sentence sent with each error code.
+// Clients act on the code; the message is for people reading the response.
+var errorMessages = map[string]string{
+	"unauthenticated":     "Sign in to continue.",
+	"invalid_credentials": "The username or password is wrong.",
+	"too_many_attempts":   "Too many sign-in attempts. Try again later.",
+	"forbidden":           "You are not allowed to do this.",
+	"not_found":           "Not found.",
+	"invalid_request":     "The request is not valid.",
+	"internal":            "Something went wrong on the server.",
+	"invalid_username":    "Use 1 to 64 characters of a-z, 0-9, '.', '_' and '-' for the username.",
+	"invalid_password":    "The password must be 8 to 72 bytes long.",
+	"invalid_role":        "The role must be admin or user.",
+	"username_taken":      "That username is already taken.",
+	"group_name_taken":    "A group with that name already exists.",
+	"invalid_group_name":  "Use 1 to 64 characters without control characters for the group name.",
+	"last_admin":          "The last admin cannot be removed.",
+	"idp_group":           "Groups from single sign-on are managed by the identity provider.",
+}
+
+// genericErrorMessage is sent with a code that has no sentence of its own.
+const genericErrorMessage = "The request failed."
+
+type errorJSON struct {
+	Error errorDetail `json:"error"`
+}
+
+type errorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// writeError answers with the one error shape of /api:
+// {"error":{"code":"<code>","message":"<sentence>"}}.
 func writeError(w http.ResponseWriter, status int, code string) {
-	writeJSON(w, status, map[string]string{"error": code})
+	msg, ok := errorMessages[code]
+	if !ok {
+		msg = genericErrorMessage
+	}
+	writeJSON(w, status, errorJSON{errorDetail{code, msg}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

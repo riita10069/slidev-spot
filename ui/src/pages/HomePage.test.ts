@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
-import { json, mockFetch } from '../test/fetch'
+import { apiError, json, mockFetch } from '../test/fetch'
 
 const aiko = { id: 2, username: 'aiko', role: 'user' }
 const root = { id: 1, username: 'root', role: 'admin' }
@@ -75,7 +75,7 @@ describe('HomePage', () => {
     document.documentElement.lang = 'en'
     mockFetch({
       'GET /api/me': () => json(200, aiko),
-      'DELETE /api/session': () => json(500, { error: 'internal' }),
+      'DELETE /api/session': () => apiError(500, 'internal'),
     })
     const { router, app } = await home()
     await app.get('header button').trigger('click')

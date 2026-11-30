@@ -33,7 +33,9 @@ export interface Group {
 }
 
 // ApiError carries the HTTP status and the stable code from the server's
-// {"error": code} body ("network" when no answer came).
+// {"error": {"code": ..., "message": ...}} body ("network" when no answer
+// came). The UI shows its own translated text for the code, not the
+// server's English message.
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -69,8 +71,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) {
     let code = 'internal'
     try {
-      const data = (await res.json()) as { error?: unknown }
-      if (typeof data.error === 'string') code = data.error
+      const data = (await res.json()) as { error?: { code?: unknown } | null }
+      if (typeof data.error?.code === 'string') code = data.error.code
     } catch {
       // Not JSON (a proxy's error page): keep "internal".
     }

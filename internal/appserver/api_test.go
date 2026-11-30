@@ -162,6 +162,53 @@ func want(t *testing.T, r reply, status int, body string) {
 	}
 }
 
+// errBody is the exact JSON body writeError sends for code. It panics on a
+// code without its own sentence, so a test cannot expect the generic one by
+// accident.
+func errBody(code string) string {
+	msg, ok := errorMessages[code]
+	if !ok {
+		panic("no error message for code " + code)
+	}
+	b, err := json.Marshal(map[string]map[string]string{"error": {"code": code, "message": msg}})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+func TestErrorShape(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeError(rec, http.StatusTeapot, "no_such_code")
+	if rec.Code != http.StatusTeapot || rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("status %d, content type %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	var got struct {
+		Error struct{ Code, Message string } `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	if got.Error.Code != "no_such_code" || got.Error.Message != genericErrorMessage {
+		t.Errorf("unknown code body = %s", rec.Body)
+	}
+
+	// Every code the API can send has its own sentence.
+	codes := []string{"unauthenticated", "invalid_credentials", "too_many_attempts", "forbidden", "not_found", "invalid_request", "internal"}
+	for _, e := range []*identity.Error{
+		identity.ErrInvalidUsername, identity.ErrInvalidPassword, identity.ErrInvalidRole,
+		identity.ErrUsernameTaken, identity.ErrGroupNameTaken, identity.ErrInvalidGroupName,
+		identity.ErrLastAdmin, identity.ErrNotFound, identity.ErrIdPGroup,
+	} {
+		codes = append(codes, e.Code())
+	}
+	for _, c := range codes {
+		if errorMessages[c] == "" {
+			t.Errorf("code %q has no message", c)
+		}
+	}
+}
+
 func TestSignInCookie(t *testing.T) {
 	for _, tt := range []struct {
 		publicURL, name string
@@ -209,7 +256,7 @@ func TestSignInFailuresLookTheSame(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
 	wrong := f.send("POST", "/api/session", map[string]string{"username": adminName, "password": "wrong-password"}, "")
 	unknown := f.send("POST", "/api/session", map[string]string{"username": "nobody", "password": "wrong-password"}, "")
-	want(t, wrong, http.StatusUnauthorized, `{"error":"invalid_credentials"}`)
+	want(t, wrong, http.StatusUnauthorized, errBody("invalid_credentials"))
 	if wrong.status != unknown.status || wrong.body != unknown.body || len(wrong.header) != len(unknown.header) {
 		t.Fatalf("wrong password %d %v %q, unknown user %d %v %q", wrong.status, wrong.header, wrong.body, unknown.status, unknown.header, unknown.body)
 	}
@@ -232,9 +279,9 @@ func TestSignInThrottled(t *testing.T) {
 			break
 		}
 	}
-	want(t, r, http.StatusTooManyRequests, `{"error":"too_many_attempts"}`)
+	want(t, r, http.StatusTooManyRequests, errBody("too_many_attempts"))
 	r = f.send("POST", "/api/session", map[string]string{"username": adminName, "password": adminPassword}, "")
-	want(t, r, http.StatusTooManyRequests, `{"error":"too_many_attempts"}`)
+	want(t, r, http.StatusTooManyRequests, errBody("too_many_attempts"))
 }
 
 func TestSignedOutGetsOne401(t *testing.T) {
@@ -243,7 +290,7 @@ func TestSignedOutGetsOne401(t *testing.T) {
 	for i, p := range []string{"/api/me", "/api/admin/users", "/api/does-not-exist", "/api/admin/groups/1", "/api", "/api/session"} {
 		for _, token := range []string{"", "not-a-session"} {
 			r := f.sendWith("GET", p, nil, token, nil)
-			want(t, r, http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+			want(t, r, http.StatusUnauthorized, errBody("unauthenticated"))
 			if i == 0 && token == "" {
 				first = r
 			} else if r.body != first.body || r.header.Get("Content-Type") != first.header.Get("Content-Type") {
@@ -278,7 +325,7 @@ func TestAdminRoutesRefuseNonAdmins(t *testing.T) {
 		{"GET", "/api/admin/does-not-exist", nil},
 	} {
 		r := f.send(tt.method, tt.path, tt.in, alice)
-		if r.status != http.StatusForbidden || strings.TrimSpace(r.body) != `{"error":"forbidden"}` {
+		if r.status != http.StatusForbidden || strings.TrimSpace(r.body) != errBody("forbidden") {
 			t.Errorf("%s %s as a user = %d %s, want 403 forbidden", tt.method, tt.path, r.status, r.body)
 		}
 	}
@@ -300,39 +347,39 @@ func TestAdminAPI(t *testing.T) {
 	aliceID := f.createUser(admin, "Alice", "alice-password", "")
 
 	want(t, f.send("POST", "/api/admin/users", map[string]string{"username": "alice", "password": "another-password"}, admin),
-		http.StatusConflict, `{"error":"username_taken"}`)
+		http.StatusConflict, errBody("username_taken"))
 	want(t, f.send("POST", "/api/admin/users", map[string]string{"username": "bob", "password": "short"}, admin),
-		http.StatusBadRequest, `{"error":"invalid_password"}`)
+		http.StatusBadRequest, errBody("invalid_password"))
 	want(t, f.send("POST", "/api/admin/users", map[string]string{"username": "bad name", "password": "bob-password"}, admin),
-		http.StatusBadRequest, `{"error":"invalid_username"}`)
+		http.StatusBadRequest, errBody("invalid_username"))
 	want(t, f.send("POST", "/api/admin/users", map[string]string{"username": "bob", "password": "bob-password", "role": "owner"}, admin),
-		http.StatusBadRequest, `{"error":"invalid_role"}`)
+		http.StatusBadRequest, errBody("invalid_role"))
 	r := f.sendWith("POST", "/api/admin/users", nil, admin, map[string]string{"Origin": appURL, "Content-Type": "application/json"})
-	want(t, r, http.StatusBadRequest, `{"error":"invalid_request"}`)
+	want(t, r, http.StatusBadRequest, errBody("invalid_request"))
 
 	r = f.send("GET", "/api/admin/users", nil, admin)
 	want(t, r, http.StatusOK, `{"users":[{"id":`+itoa(aliceID)+`,"username":"alice","role":"user","source":"local"},{"id":1,"username":"root","role":"admin","source":"local"}]}`)
 
 	r = f.send("POST", "/api/admin/groups", map[string]string{"name": "sales"}, admin)
 	want(t, r, http.StatusCreated, `{"id":1,"name":"sales","source":"local","members":[]}`)
-	want(t, f.send("POST", "/api/admin/groups", map[string]string{"name": "sales"}, admin), http.StatusConflict, `{"error":"group_name_taken"}`)
-	want(t, f.send("POST", "/api/admin/groups", map[string]string{"name": " "}, admin), http.StatusBadRequest, `{"error":"invalid_group_name"}`)
+	want(t, f.send("POST", "/api/admin/groups", map[string]string{"name": "sales"}, admin), http.StatusConflict, errBody("group_name_taken"))
+	want(t, f.send("POST", "/api/admin/groups", map[string]string{"name": " "}, admin), http.StatusBadRequest, errBody("invalid_group_name"))
 
 	want(t, f.send("PUT", "/api/admin/groups/1/members/"+itoa(aliceID), nil, admin), http.StatusNoContent, "")
 	want(t, f.send("PUT", "/api/admin/groups/1/members/"+itoa(aliceID), nil, admin), http.StatusNoContent, "")
-	want(t, f.send("PUT", "/api/admin/groups/1/members/999", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
-	want(t, f.send("PUT", "/api/admin/groups/999/members/1", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
-	want(t, f.send("PUT", "/api/admin/groups/x/members/1", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
+	want(t, f.send("PUT", "/api/admin/groups/1/members/999", nil, admin), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("PUT", "/api/admin/groups/999/members/1", nil, admin), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("PUT", "/api/admin/groups/x/members/1", nil, admin), http.StatusNotFound, errBody("not_found"))
 	r = f.send("GET", "/api/admin/groups", nil, admin)
 	want(t, r, http.StatusOK, `{"groups":[{"id":1,"name":"sales","source":"local","members":[{"id":`+itoa(aliceID)+`,"username":"alice","role":"user","source":"local"}]}]}`)
 
 	want(t, f.send("DELETE", "/api/admin/groups/1/members/"+itoa(aliceID), nil, admin), http.StatusNoContent, "")
 	want(t, f.send("GET", "/api/admin/groups", nil, admin), http.StatusOK, `{"groups":[{"id":1,"name":"sales","source":"local","members":[]}]}`)
 	want(t, f.send("DELETE", "/api/admin/groups/1", nil, admin), http.StatusNoContent, "")
-	want(t, f.send("DELETE", "/api/admin/groups/1", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
-	want(t, f.send("DELETE", "/api/admin/users/999", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
-	want(t, f.send("GET", "/api/admin/nothing-here", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
-	want(t, f.send("PATCH", "/api/me", nil, admin), http.StatusNotFound, `{"error":"not_found"}`)
+	want(t, f.send("DELETE", "/api/admin/groups/1", nil, admin), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("DELETE", "/api/admin/users/999", nil, admin), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("GET", "/api/admin/nothing-here", nil, admin), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("PATCH", "/api/me", nil, admin), http.StatusNotFound, errBody("not_found"))
 
 	for _, p := range []string{"/api/admin/users", "/api/admin/groups", "/api/me"} {
 		if r := f.send("GET", p, nil, admin); strings.Contains(r.body, "$2") || strings.Contains(strings.ToLower(r.body), "hash") {
@@ -349,7 +396,7 @@ func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
 func TestDeletingTheLastAdmin(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
 	admin := f.signIn(adminName, adminPassword)
-	want(t, f.send("DELETE", "/api/admin/users/1", nil, admin), http.StatusConflict, `{"error":"last_admin"}`)
+	want(t, f.send("DELETE", "/api/admin/users/1", nil, admin), http.StatusConflict, errBody("last_admin"))
 	want(t, f.send("GET", "/api/me", nil, admin), http.StatusOK, "")
 }
 
@@ -363,8 +410,8 @@ func TestOldCookieAfterSignOutAndDelete(t *testing.T) {
 	if c := r.cookie(t); c.Value != "" || c.MaxAge >= 0 || !c.HttpOnly {
 		t.Errorf("sign-out cookie = %+v, want it expired", c)
 	}
-	want(t, f.send("GET", "/api/me", nil, admin), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
-	want(t, f.send("DELETE", "/api/session", nil, admin), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+	want(t, f.send("GET", "/api/me", nil, admin), http.StatusUnauthorized, errBody("unauthenticated"))
+	want(t, f.send("DELETE", "/api/session", nil, admin), http.StatusUnauthorized, errBody("unauthenticated"))
 
 	admin = f.signIn(adminName, adminPassword)
 	bobID := f.createUser(admin, "bob", "bob-password", "admin")
@@ -372,7 +419,7 @@ func TestOldCookieAfterSignOutAndDelete(t *testing.T) {
 	want(t, f.send("GET", "/api/admin/users", nil, bob), http.StatusOK, "")
 	want(t, f.send("DELETE", "/api/admin/users/"+itoa(bobID), nil, admin), http.StatusNoContent, "")
 	for _, p := range []string{"/api/me", "/api/admin/users"} {
-		want(t, f.send("GET", p, nil, bob), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+		want(t, f.send("GET", p, nil, bob), http.StatusUnauthorized, errBody("unauthenticated"))
 	}
 }
 
@@ -424,10 +471,10 @@ func TestWritesFromNonBrowserClients(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
 	none := map[string]string{}
 	newUser := map[string]string{"username": "eve", "password": "eve-password"}
-	want(t, f.sendWith("POST", "/api/admin/users", newUser, "", none), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
-	want(t, f.sendWith("DELETE", "/api/admin/users/1", nil, "", none), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+	want(t, f.sendWith("POST", "/api/admin/users", newUser, "", none), http.StatusUnauthorized, errBody("unauthenticated"))
+	want(t, f.sendWith("DELETE", "/api/admin/users/1", nil, "", none), http.StatusUnauthorized, errBody("unauthenticated"))
 	want(t, f.sendWith("POST", "/api/session", map[string]string{"username": adminName, "password": "wrong-password"}, "", none),
-		http.StatusUnauthorized, `{"error":"invalid_credentials"}`)
+		http.StatusUnauthorized, errBody("invalid_credentials"))
 
 	r := f.sendWith("POST", "/api/session", map[string]string{"username": adminName, "password": adminPassword}, "", none)
 	want(t, r, http.StatusNoContent, "")
@@ -435,10 +482,10 @@ func TestWritesFromNonBrowserClients(t *testing.T) {
 	want(t, f.sendWith("POST", "/api/admin/users", newUser, token, none), http.StatusCreated, "")
 	for _, ct := range []string{"application/x-www-form-urlencoded", "text/plain", "multipart/form-data; boundary=x"} {
 		r := f.sendWith("POST", "/api/admin/groups", map[string]string{"name": "sales"}, token, map[string]string{"Content-Type": ct})
-		want(t, r, http.StatusForbidden, `{"error":"forbidden"}`)
+		want(t, r, http.StatusForbidden, errBody("forbidden"))
 	}
 	want(t, f.sendWith("DELETE", "/api/session", nil, token, none), http.StatusNoContent, "")
-	want(t, f.sendWith("GET", "/api/me", nil, token, none), http.StatusUnauthorized, `{"error":"unauthenticated"}`)
+	want(t, f.sendWith("GET", "/api/me", nil, token, none), http.StatusUnauthorized, errBody("unauthenticated"))
 }
 
 // syncBuffer collects log output from concurrent handlers.
@@ -515,7 +562,7 @@ func TestTwoSessionCookiesAreSignedOut(t *testing.T) {
 		req.Header.Set("Cookie", SessionCookie+"="+pair[0]+"; "+SessionCookie+"="+pair[1])
 		rec := httptest.NewRecorder()
 		f.h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusUnauthorized || strings.TrimSpace(rec.Body.String()) != `{"error":"unauthenticated"}` {
+		if rec.Code != http.StatusUnauthorized || strings.TrimSpace(rec.Body.String()) != errBody("unauthenticated") {
 			t.Errorf("two session cookies = %d %s, want 401", rec.Code, rec.Body)
 		}
 	}
@@ -527,7 +574,7 @@ func TestWritesNeedPublicURLOrigin(t *testing.T) {
 	f := newAPIFixture(t, "http://localhost:3000", nil)
 	f.base = appURL // reached at http://127.0.0.1:3000, Origin and Host agree
 	r := f.send("POST", "/api/session", map[string]string{"username": adminName, "password": adminPassword}, "")
-	want(t, r, http.StatusForbidden, `{"error":"forbidden"}`)
+	want(t, r, http.StatusForbidden, errBody("forbidden"))
 	if c := r.header.Values("Set-Cookie"); len(c) != 0 {
 		t.Errorf("Set-Cookie = %v, want none", c)
 	}
@@ -536,7 +583,7 @@ func TestWritesNeedPublicURLOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = f.send("POST", "/api/admin/users", map[string]string{"username": "eve", "password": "eve-password"}, s.Token)
-	want(t, r, http.StatusForbidden, `{"error":"forbidden"}`)
+	want(t, r, http.StatusForbidden, errBody("forbidden"))
 
 	// From PUBLIC_URL's origin both work; the Origin decides over a
 	// Referer from elsewhere.

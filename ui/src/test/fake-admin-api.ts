@@ -12,7 +12,7 @@ export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof
       status,
       headers: { 'Content-Type': 'application/json' },
     })
-  const fail = (status: number, code: string) => reply(status, { error: code })
+  const fail = (status: number, code: string) => reply(status, { error: { code, message: `Test message for ${code}.` } })
 
   return async (input, init = {}) => {
     const path = String(input)

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { json, mockFetch } from '../test/fetch'
+import { apiError, json, mockFetch } from '../test/fetch'
 import { adminErrorKey, api, ApiError, errorKey, setUnauthenticatedHandler } from './client'
 
 describe('api client', () => {
@@ -26,10 +26,19 @@ describe('api client', () => {
   })
 
   it('throws the status and code', async () => {
-    mockFetch({ 'POST /api/session': () => json(429, { error: 'too_many_attempts' }) })
+    mockFetch({ 'POST /api/session': () => apiError(429, 'too_many_attempts') })
     const err = await api.signIn('a', 'b').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect(err).toMatchObject({ status: 429, code: 'too_many_attempts' })
+  })
+
+  it('reads a body without the error object as internal', async () => {
+    mockFetch({
+      'GET /api/me': () => json(400, { error: 'invalid_request' }),
+      'GET /api/admin/users': () => json(400, { error: null }),
+    })
+    await expect(api.me()).rejects.toMatchObject({ status: 400, code: 'internal' })
+    await expect(api.listUsers()).rejects.toMatchObject({ status: 400, code: 'internal' })
   })
 
   it('reads a non-JSON error as internal', async () => {
@@ -46,8 +55,8 @@ describe('api client', () => {
     const handler = vi.fn()
     setUnauthenticatedHandler(handler)
     mockFetch({
-      'GET /api/me': () => json(401, { error: 'unauthenticated' }),
-      'POST /api/session': () => json(401, { error: 'invalid_credentials' }),
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'POST /api/session': () => apiError(401, 'invalid_credentials'),
     })
     await expect(api.signIn('a', 'b')).rejects.toBeInstanceOf(ApiError)
     expect(handler).not.toHaveBeenCalled()

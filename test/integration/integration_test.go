@@ -8,6 +8,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -240,6 +241,9 @@ func TestProduct(t *testing.T) {
 			b, _ := io.ReadAll(res.Body)
 			return res, string(b)
 		}
+		if res, body := call("POST", "/api/session", `{"username":"admin","password":"wrong-password"}`, ""); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "invalid_credentials") {
+			t.Errorf("sign in with a wrong password = %d %s, want 401 invalid_credentials", res.StatusCode, body)
+		}
 		res, body := call("POST", "/api/session", `{"username":"admin","password":"`+adminPassword+`"}`, "")
 		if res.StatusCode != http.StatusNoContent {
 			t.Fatalf("sign in status %d %s", res.StatusCode, body)
@@ -271,8 +275,8 @@ func TestProduct(t *testing.T) {
 		if res, body := call("DELETE", "/api/session", "", token); res.StatusCode != http.StatusNoContent {
 			t.Errorf("sign out = %d %s", res.StatusCode, body)
 		}
-		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized {
-			t.Errorf("GET /api/me after sign-out = %d %s", res.StatusCode, body)
+		if res, body := call("GET", "/api/me", "", token); res.StatusCode != http.StatusUnauthorized || !isAPIError(body, "unauthenticated") {
+			t.Errorf("GET /api/me after sign-out = %d %s, want 401 unauthenticated", res.StatusCode, body)
 		}
 		if res := page(t, "/", token); res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/signin" {
 			t.Errorf("GET / after sign-out = %d %q, want 302 /signin", res.StatusCode, res.Header.Get("Location"))
@@ -437,4 +441,16 @@ func noCookie(t *testing.T, what string, res *http.Response) {
 	if c := res.Header.Values("Set-Cookie"); len(c) > 0 {
 		t.Errorf("%s set cookies: %q", what, c)
 	}
+}
+
+// isAPIError reports whether body is the /api error shape
+// {"error":{"code":code,"message":"<sentence>"}} with a non-empty message.
+func isAPIError(body, code string) bool {
+	var e struct {
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return json.Unmarshal([]byte(body), &e) == nil && e.Error != nil && e.Error.Code == code && e.Error.Message != ""
 }
