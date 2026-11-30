@@ -227,8 +227,8 @@ Anything refused, whether missing, another user's, forged, or an expired grant w
 
 ### Publishing with the CLI
 
-The server hands out its own CLI at `/cli/slidev-spot.tgz` (no sign-in), so `npx` runs it straight from there. In your deck's folder, with a
-token from Settings:
+The server hands out its own CLI at `/cli/slidev-spot.tgz`, without sign-in, so `npx` runs the CLI this server serves straight from there
+(npx may reuse an older copy until its cache is cleared, see below). In your deck's folder, with a token from Settings (or from [`token create`](#tokens-from-the-command-line)):
 
 ```sh
 export SLIDEV_SPOT_URL=http://localhost:3000
@@ -236,14 +236,59 @@ export SLIDEV_SPOT_TOKEN=<token>
 npx http://localhost:3000/cli/slidev-spot.tgz publish .
 ```
 
-`publish` runs the deck's own `slidev build` and uploads `dist` with `slides.md`; `--prebuilt <dist>` skips the build. Run it with `--help`
-for the other options.
+It prints the deck's page in the app (`http://localhost:3000/decks/<id>`). The CLI itself needs only Node.js 22 or later: it has no
+runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs the deck installed, see below). Do not run plain `npx slidev-spot`: the CLI is not on npm yet (#11), and `npx` would
+fetch and run whatever package has that name on the npm registry. `npx` caches the tarball by its URL; after upgrading the server,
+run `npm cache npx rm` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
+
+`publish <dir>` runs the deck's own `slidev build` in `<dir>` (`<dir>/node_modules/.bin/slidev`, so run `npm install` there first) and uploads
+`<dir>/dist` with `<dir>/slides.md` (see [Publishing decks](#publishing-decks)). The build's output, both of its streams, goes to standard error,
+and it does not get `SLIDEV_SPOT_TOKEN` in its environment. Options:
+
+| Option | Meaning |
+|---|---|
+| `--url <url>` | The server (`http://` or `https://`), instead of `SLIDEV_SPOT_URL`. Trailing slashes are dropped. |
+| `--token <token>` | The API token, instead of `SLIDEV_SPOT_TOKEN`. It is sent only as `Authorization: Bearer` and never printed. |
+| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again replaces that deck. |
+| `--prebuilt <dist>` | Upload this already built SPA instead of running `slidev build`. It must have `index.html` at its root. |
+| `--json` | Print exactly one JSON object on standard output, whatever happens, and nothing of the CLI's own on standard error. |
+| `-h`, `--help` | Show the help (with `--json`: `{"help": "..."}`). |
+
+A flag beats its variable, and an empty value counts as not given. Without `--json`, success prints the deck's URL on standard output,
+and a failure prints one line, `slidev-spot: <message>`, on standard error. With `--json`:
+
+```json
+{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60"}
+{"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have been revoked: ..."}}
+```
+
+The exit code is `0` on success, `2` for a command line it cannot run, and `1` for every other failure. The `code` is one of:
+
+| Exit | Code | When |
+|---|---|---|
+| 2 | `usage` | No command, an unknown command or option, a missing value, a value for `--json` or `--help`, no `<dir>`, too many arguments, or a `<dir>` with no name (pass `--name`). |
+| 2 | `missing_url`, `invalid_url` | No server URL, or one that is not `http://` or `https://`. |
+| 2 | `missing_token` | No token. |
+| 1 | `missing_slides` | `<dir>` has no `slides.md`. |
+| 1 | `slidev_not_installed` | No `<dir>/node_modules/.bin/slidev` (and no `--prebuilt`). |
+| 1 | `build_failed` | `slidev build` could not start or exited with an error; its output is above. |
+| 1 | `missing_index` | The dist has no `index.html` at its root (also the server's code for that). |
+| 1 | `invalid_archive` | The dist holds a symbolic link or a special file (also the server's code for an archive it refuses). |
+| 1 | `dist_changed` | A file in the dist changed while it was being packed. |
+| 1 | `unreadable`, `unwritable` | A file of the deck cannot be read, or the archive cannot be written to the temporary directory (`TMPDIR`). |
+| 1 | `unreachable` | No answer from the server. |
+| 1 | `unexpected_response` | An answer that is not a slidev-spot server's, a redirect included (it is not followed). |
+| 1 | the server's code | The server refused the upload: `invalid_token`, `unauthenticated`, `invalid_name`, `forbidden`, `missing_slides`, `too_large`, `invalid_request`, `internal` and any other code of the [API](#api), passed on as it is. |
+| 1 | `internal` | Anything else that went wrong in the CLI; its message is the JavaScript error as it is, in English. |
+
+The messages are in Japanese when the first non-empty of `LC_ALL`, `LC_MESSAGES` and `LANG` starts with `ja` (such as `ja_JP.UTF-8`), and in
+English otherwise; with none of them set, the locale Node.js reports decides. The codes and the JSON keys do not change with the language.
 
 ### Publishing decks
 
 A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
 in any order: `name` (1-64 characters, no control characters; one deck per name for each user), `slides` (the `slides.md` file, up to 10 MiB)
-and `dist` (a gzip-compressed tar of the build output with `index.html` at its root; plain files and directories only). With a token:
+and `dist` (a gzip-compressed tar of the build output with `index.html` at its root; plain files and directories only). The [CLI](#publishing-with-the-cli) does this for you; by hand, with a token:
 
 ```sh
 tar -czf dist.tgz -C dist .
@@ -289,9 +334,9 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
 
 | Target | What it does |
 |---|---|
-| `make deps` | Downloads the Go modules and installs the UI packages (`npm ci`). |
-| `make test` | Go unit tests, the UI type check and the UI unit tests. |
-| `make build` | Builds the UI into `internal/web/dist` and the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
+| `make deps` | Downloads the Go modules and installs the UI and CLI packages (`npm ci` in `ui` and `cli`). When npm's cache is not writable (a root-owned `~/.npm`), the Makefile keeps its own cache in `.cache/npm`, and `make deps` also sets `cache=~/.cache/npm` in npm's user config (`~/.npmrc` unless `NPM_CONFIG_USERCONFIG` names another file) so that `npx` works outside make. |
+| `make test` | Go unit tests, the UI type check and unit tests, and the CLI type check and unit tests. |
+| `make build` | Builds the UI into `internal/web/dist`, the CLI into `cli/dist` and packs it with `npm pack` into `internal/web/cli/slidev-spot.tgz`, then the binary `bin/slidev-spot` with both embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |
@@ -349,3 +394,9 @@ The twelve MPL-2.0 packages are lightningcss (a dependency of vite, which minifi
 They are not shipped: no part of them is in the binary or the image, and MPL-2.0 is file-level copyleft that does not extend to code that only uses them.
 The direct build and test packages are vite, @vitejs/plugin-vue, vitest, @vue/test-utils, jsdom, storybook, @storybook/vue3-vite, vue-tsc (all MIT)
 and typescript (Apache-2.0).
+
+### npm packages of the CLI (not shipped)
+
+The CLI has no runtime dependencies: `cli/package.json` lists none, and the tarball the server hands out holds only its `package.json`
+and the compiled `dist/*.js`. `cli/package-lock.json` has 3 packages, all dev-only, used to type-check, test and compile it:
+typescript 6.0.3 (Apache-2.0), @types/node 22.20.7 (MIT) and undici-types 6.21.0 (MIT, a dependency of @types/node).

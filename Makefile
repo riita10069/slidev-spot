@@ -4,12 +4,22 @@ BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
 
 # npm stops when its cache is not writable (a root-owned ~/.npm, as in some
-# sandbox images); keep the cache inside the repo then.
-ifneq ($(shell test -w "$$(npm config get cache 2>/dev/null)" && echo ok),ok)
+# sandbox images); keep the cache inside the repo then. A cache that does not
+# exist yet is fine when npm can create it.
+ifneq ($(shell c="$$(npm config get cache 2>/dev/null)"; { test -w "$$c" || { ! test -e "$$c" && test -w "$$(dirname "$$c")"; }; } && echo ok),ok)
+npm_cache_unwritable := 1
 export npm_config_cache := $(CURDIR)/.cache/npm
 endif
 
+# npx (the CLI from /cli/slidev-spot.tgz) runs outside make and meets the
+# same unwritable cache, so deps then points npm's user config (~/.npmrc) at
+# ~/.cache/npm. Only then: a working cache is never changed.
 deps:
+ifdef npm_cache_unwritable
+	mkdir -p "$$HOME/.cache/npm"
+	npm config set cache "$$HOME/.cache/npm" --location=user
+	@echo "deps: npm's cache was not writable; set cache=$$HOME/.cache/npm in $$(npm config get userconfig)" >&2
+endif
 	go mod download
 	npm ci --prefix ui
 	npm ci --prefix cli
