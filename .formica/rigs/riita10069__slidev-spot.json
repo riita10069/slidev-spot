@@ -40,7 +40,9 @@
     "manual/permissions.md",
     "manual/ai-agent.md",
     "manual/design.md",
-    "e2e/publish.mjs"
+    "e2e/publish.mjs",
+    "e2e/session.mjs",
+    "e2e/timed.mjs"
   ],
   "services": [
     {
@@ -128,6 +130,12 @@
       "name": "publish",
       "kind": "exec",
       "command": "DECKS=\"$DECKS\" node \"$FORMICA_PLAYBOOK/e2e/publish.mjs\" \"$BASE\" {*}",
+      "timeoutSeconds": 120
+    },
+    {
+      "name": "timed",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/timed.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120
     }
   ],
