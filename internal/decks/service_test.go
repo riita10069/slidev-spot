@@ -496,9 +496,27 @@ func TestReindex(t *testing.T) {
 		t.Fatalf("before Reindex Search() = %v", resultIDs(got))
 	}
 
+	slidesPath := filepath.Join(f.storage.ContentDir(old.ID, old.ContentID), "slides.md")
+	slidesBefore, err := os.ReadFile(slidesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deckBefore, err := f.store.GetDeck(f.ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	n, err := f.svc.Reindex(f.ctx)
 	if err != nil || n != 1 {
 		t.Fatalf("Reindex() = %d, %v; want 1", n, err)
+	}
+	if after, err := os.ReadFile(slidesPath); err != nil || !bytes.Equal(after, slidesBefore) {
+		t.Errorf("slides.md after Reindex = %q, %v; want it unchanged", after, err)
+	}
+	deckAfter, err := f.store.GetDeck(f.ctx, old.ID)
+	if err != nil || !deckAfter.UpdatedAt.Equal(deckBefore.UpdatedAt) || deckAfter.Title != deckBefore.Title ||
+		deckAfter.ContentID != deckBefore.ContentID || !slices.Equal(deckAfter.Tags, []string{"sales"}) {
+		t.Errorf("deck after Reindex = %+v, %v; before %+v", deckAfter, err, deckBefore)
 	}
 	got, err := f.svc.Search(f.ctx, alice, "導入", "sales")
 	if err != nil || !slices.Equal(resultIDs(got), []string{old.ID}) || got[0].Snippet != "# Old うちの導入事例" ||
