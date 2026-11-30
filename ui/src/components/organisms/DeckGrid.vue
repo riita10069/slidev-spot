@@ -1,19 +1,28 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref } from 'vue'
 import type { Deck } from '../../api/client'
 import DeckCard from './DeckCard.vue'
 
-// The signed-in user's decks as a grid of cards, the newest first. The API
-// already lists them that way, to the millisecond; updatedAt has only
-// seconds, so the sort is stable and keeps the API's order within a second.
-const props = defineProps<{ decks: Deck[] }>()
+// Decks as a grid of cards, in the order given: the server orders both the
+// list (newest first) and search results. focusFirst() moves focus to the
+// first card's link, for ArrowDown from the search box; it says whether
+// there was one.
+defineProps<{ decks: Deck[] }>()
 
-const sorted = computed(() => [...props.decks].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
+const list = ref<HTMLUListElement | null>(null)
+
+function focusFirst(): boolean {
+  const link = list.value?.querySelector<HTMLAnchorElement>('a.deck-link')
+  link?.focus()
+  return link != null
+}
+
+defineExpose({ focusFirst })
 </script>
 
 <template>
-  <ul class="deck-grid">
-    <li v-for="deck in sorted" :key="deck.id" class="item">
+  <ul ref="list" class="deck-grid">
+    <li v-for="deck in decks" :key="deck.id" class="item">
       <DeckCard :deck="deck" />
     </li>
   </ul>

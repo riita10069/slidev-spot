@@ -3,12 +3,15 @@ import AppHeading from '../atoms/AppHeading.vue'
 import CodeSnippet from '../atoms/CodeSnippet.vue'
 
 // commands are shell lines to copy, one snippet each; the default slot
-// holds links under them.
-defineProps<{
-  title: string
-  description: string
-  commands: string[]
-}>()
+// holds links under them. A short answer (nothing found) has only a title.
+withDefaults(
+  defineProps<{
+    title: string
+    description?: string
+    commands?: string[]
+  }>(),
+  { description: '', commands: () => [] },
+)
 </script>
 
 <template>
@@ -23,8 +26,8 @@ defineProps<{
       <circle cx="132" cy="54" r="6" class="dot" />
     </svg>
     <AppHeading id="empty-state-title" :level="2" size="2xl">{{ title }}</AppHeading>
-    <p class="description">{{ description }}</p>
-    <div class="commands">
+    <p v-if="description" class="description">{{ description }}</p>
+    <div v-if="commands.length > 0" class="commands">
       <CodeSnippet v-for="command in commands" :key="command" :code="command" />
     </div>
     <div v-if="$slots.default" class="links">

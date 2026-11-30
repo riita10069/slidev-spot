@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, type Deck } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
@@ -23,17 +24,28 @@ const { signingOut, signOutFailed, signOut } = useSignOut()
 const state = ref<'loading' | 'failed' | 'ready'>('loading')
 const decks = ref<Deck[]>([])
 
+// A tag link (/?tag=...) shows only the decks with that tag.
+const route = useRoute()
+const tag = computed(() => (typeof route.query.tag === 'string' ? route.query.tag.trim() : ''))
+
+// Only the latest load may fill the page, when the tag changes before an
+// answer comes.
+let loads = 0
+
 async function load() {
+  const n = ++loads
   state.value = 'loading'
   try {
-    decks.value = await api.listDecks()
+    const found = tag.value ? await api.searchDecks({ tag: tag.value }) : await api.listDecks()
+    if (n !== loads) return
+    decks.value = found
     state.value = 'ready'
   } catch {
-    state.value = 'failed'
+    if (n === loads) state.value = 'failed'
   }
 }
 
-onMounted(load)
+watch(tag, load, { immediate: true })
 
 // How to publish a first deck to this server.
 const commands = computed(() => [
@@ -57,6 +69,10 @@ const commands = computed(() => [
     </template>
     <FormError v-if="signOutFailed" class="notice">{{ t('session.signOutFailed') }}</FormError>
     <AppHeading :level="1" size="3xl" class="title">{{ t('home.title') }}</AppHeading>
+    <div v-if="tag" class="filter">
+      <AppHeading :level="2" size="xl" class="filter-title">{{ t('tags.heading', { tag }) }}</AppHeading>
+      <AppButton variant="secondary" to="/" class="show-all">{{ t('tags.showAll') }}</AppButton>
+    </div>
     <div v-if="state === 'loading'" class="loading">
       <p class="loading-text" role="status">{{ t('home.loading') }}</p>
       <ul class="placeholders" aria-hidden="true">
@@ -71,6 +87,7 @@ const commands = computed(() => [
       <FormError>{{ t('home.failed') }}</FormError>
       <AppButton variant="secondary" class="retry" @click="load">{{ t('home.retry') }}</AppButton>
     </div>
+    <EmptyState v-else-if="tag && decks.length === 0" class="not-found" :title="t('search.empty.title')" />
     <EmptyState
       v-else-if="decks.length === 0"
       :title="t('home.empty.title')"
@@ -92,6 +109,18 @@ const commands = computed(() => [
 }
 .title {
   margin-bottom: var(--space-6);
+}
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+.filter-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .loading-text {
   margin-bottom: var(--space-4);

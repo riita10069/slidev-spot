@@ -46,16 +46,37 @@ export interface CreatedApiToken extends ApiToken {
 }
 
 // A deck as the API shows it. updatedAt is an RFC 3339 time in UTC; the
-// list comes newest first. frameUrl, only from getDeck, opens the deck's SPA
-// on the decks origin with a grant that lasts a minute, so every visit to a
-// deck page asks for a new one.
+// list comes newest first, and search results in the server's order. tags
+// come from the slides' headmatter (never null). snippet, only in search
+// results, is the text around the first match. frameUrl, only from getDeck,
+// opens the deck's SPA on the decks origin with a grant that lasts a
+// minute, so every visit to a deck page asks for a new one.
 export interface Deck {
   id: string
   name: string
   title: string
+  tags: string[]
   url: string
   updatedAt: string
+  snippet?: string
   frameUrl?: string
+}
+
+// What to look for: words in the title, text or tags, and one tag that
+// every result has. Either may be left out or empty.
+export interface DeckQuery {
+  q?: string
+  tag?: string
+}
+
+// decksPath is /api/decks with only the parts of the query that say
+// something, so an empty query is the plain list.
+function decksPath({ q, tag }: DeckQuery): string {
+  const params = new URLSearchParams()
+  if (q?.trim()) params.set('q', q)
+  if (tag?.trim()) params.set('tag', tag)
+  const query = params.toString()
+  return query ? `/api/decks?${query}` : '/api/decks'
 }
 
 // ApiError carries the HTTP status and the stable code from the server's
@@ -129,6 +150,7 @@ export const api = {
   createToken: (name: string) => request<CreatedApiToken>('POST', '/api/tokens', { name }),
   revokeToken: (id: number) => request<void>('DELETE', `/api/tokens/${id}`),
   listDecks: async () => (await request<{ decks: Deck[] }>('GET', '/api/decks')).decks,
+  searchDecks: async (query: DeckQuery) => (await request<{ decks: Deck[] }>('GET', decksPath(query))).decks,
   getDeck: (id: string) => request<Deck & { frameUrl: string }>('GET', `/api/decks/${encodeURIComponent(id)}`),
 }
 

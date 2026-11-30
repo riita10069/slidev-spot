@@ -1,4 +1,5 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/vue3-vite'
+import { useRouter } from 'vue-router'
 import type { Deck, Me } from '../api/client'
 import { currentUser } from '../session'
 import { fakeDeckFetch, sampleDecks } from '../test/fake-deck-api'
@@ -28,6 +29,15 @@ const failing: Decorator = (story) => {
   return { components: { story }, template: '<story />' }
 }
 
+// Opens Home from a tag link (/?tag=sales), before the page loads.
+const tagged: Decorator = (story) => ({
+  components: { story },
+  setup: () => {
+    void useRouter().replace({ path: '/', query: { tag: 'sales' } })
+  },
+  template: '<story />',
+})
+
 const aiko: Me = { id: 2, username: 'aiko', role: 'user', source: 'local' }
 const admin: Me = { id: 1, username: 'admin', role: 'admin', source: 'local' }
 
@@ -44,6 +54,11 @@ type Story = StoryObj<typeof meta>
 export const Decks: Story = {}
 
 export const DecksJapaneseDark: Story = { globals: { locale: 'ja', theme: 'dark' } }
+
+// What a tag link opens: only the decks with that tag.
+export const Tagged: Story = { decorators: [tagged] }
+
+export const TaggedJapaneseDark: Story = { decorators: [tagged], globals: { locale: 'ja', theme: 'dark' } }
 
 export const DecksMobile: Story = { globals: { viewport: { value: 'mobile1' } } }
 

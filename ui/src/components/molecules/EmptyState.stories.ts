@@ -36,3 +36,14 @@ export const English: Story = { globals: { locale: 'en' } }
 export const Japanese: Story = { globals: { locale: 'ja' } }
 
 export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }
+
+// Nothing found for a tag: only the title, no help to copy.
+export const TitleOnly: Story = {
+  render: () => ({
+    components: { EmptyState },
+    setup: () => ({ t: useI18n().t }),
+    template: `<EmptyState :title="t('search.empty.title')" />`,
+  }),
+}
+
+export const TitleOnlyJapaneseDark: Story = { ...TitleOnly, globals: { locale: 'ja', theme: 'dark' } }

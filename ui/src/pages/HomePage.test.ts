@@ -88,20 +88,19 @@ describe('HomePage', () => {
     await flushPromises()
     expect(app.find('[role="status"]').exists()).toBe(false)
     expect(app.find('.empty-state').exists()).toBe(false)
-    expect(app.findAll('a.deck-card')).toHaveLength(3)
+    expect(app.findAll('a.deck-link')).toHaveLength(3)
   })
 
-  it('shows the decks as cards, the newest first, without iframes', async () => {
+  it('shows the decks as cards in the order the API lists them, without iframes', async () => {
+    const decks = [sampleDecks[1]!, sampleDecks[0]!, sampleDecks[2]!]
     mockFetch({
       'GET /api/me': () => json(200, aiko),
-      'GET /api/decks': () => json(200, { decks: [sampleDecks[1], sampleDecks[0], sampleDecks[2]] }),
+      'GET /api/decks': () => json(200, { decks }),
     })
     const { app } = await home()
     expect(app.find('.empty-state').exists()).toBe(false)
-    expect(app.findAll('a.deck-card').map((a) => a.attributes('href'))).toEqual(
-      sampleDecks.map((d) => `/decks/${d.id}`),
-    )
-    expect(app.findAll('.deck-card .title').map((x) => x.text())).toEqual(sampleDecks.map((d) => d.title))
+    expect(app.findAll('a.deck-link').map((a) => a.attributes('href'))).toEqual(decks.map((d) => `/decks/${d.id}`))
+    expect(app.findAll('.deck-card .title').map((x) => x.text())).toEqual(decks.map((d) => d.title))
     expect(app.find('iframe').exists()).toBe(false)
   })
 
@@ -119,7 +118,7 @@ describe('HomePage', () => {
     await app.get('button.retry').trigger('click')
     await flushPromises()
     expect(app.find('[role="alert"]').exists()).toBe(false)
-    expect(app.findAll('a.deck-card')).toHaveLength(3)
+    expect(app.findAll('a.deck-link')).toHaveLength(3)
     expect(calls.filter((c) => c.path === '/api/decks')).toHaveLength(2)
   })
 
@@ -131,10 +130,53 @@ describe('HomePage', () => {
       [`GET /api/decks/${deck.id}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }),
     })
     const { router, app } = await home()
-    await app.get('a.deck-card').trigger('click')
+    await app.get('a.deck-link').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
     expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=g')
+  })
+
+  it('shows only the decks with a tag from a tag link, and all decks again from Show all', async () => {
+    document.documentElement.lang = 'en'
+    const sales = sampleDecks.filter((d) => d.tags.includes('sales'))
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': () => json(200, { decks: sampleDecks }),
+      'GET /api/decks?tag=sales': () => json(200, { decks: sales }),
+    })
+    const { router, app } = await home()
+    await app.get('a.tag[href="/?tag=sales"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/?tag=sales')
+    expect(app.get('.filter h2').text()).toBe('Tagged sales')
+    expect(app.findAll('a.deck-link').map((a) => a.attributes('href'))).toEqual(sales.map((d) => `/decks/${d.id}`))
+    expect(app.findAll('a.tag[aria-current="page"]').map((a) => a.text())).toEqual(['sales', 'sales'])
+    await app.get('a.show-all').trigger('click')
+    await flushPromises()
+    expect(app.find('.filter').exists()).toBe(false)
+    expect(app.findAll('a.deck-link')).toHaveLength(3)
+    expect(calls.filter((c) => c.path.startsWith('/api/decks')).map((c) => c.path)).toEqual([
+      '/api/decks',
+      '/api/decks?tag=sales',
+      '/api/decks',
+    ])
+  })
+
+  it('says nothing was found for a tag no deck has, in Japanese too', async () => {
+    document.documentElement.lang = 'ja'
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks?tag=%E5%B0%8E%E5%85%A5': noDecks,
+    })
+    const router = createAppRouter(createMemoryHistory())
+    const app = mount(App, { global: { plugins: [router] } })
+    await router.push({ path: '/', query: { tag: '導入' } })
+    await flushPromises()
+    expect(app.get('.filter h2').text()).toBe('タグ「導入」の資料')
+    expect(app.get('.not-found h2').text()).toBe('見つかりませんでした')
+    // Not the first-deck help: there are decks, just none with this tag.
+    expect(app.find('.not-found code').exists()).toBe(false)
+    expect(app.text()).not.toContain('Slidev の資料を build')
   })
 
   it('links admins, and only admins, to /admin', async () => {
