@@ -166,7 +166,7 @@
       "start": "/",
       "file": "manual/first-visit.md",
       "screenshots": 3,
-      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q ."
+      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE '\\bq=|search' -- 'internal/*.go' ':!*_test.go'"
     },
     {
       "name": "share-link",
