@@ -1,0 +1,169 @@
+go test ./...
+ok  	github.com/riita10069/slidev-spot/cmd/slidev-spot	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/appserver	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/auth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/config	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decks	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decksorigin	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/identity	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oidc	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/sqlite	(cached)
+?   	github.com/riita10069/slidev-spot/internal/web	[no test files]
+npm --prefix ui run typecheck
+
+> slidev-spot-ui@0.0.0 typecheck
+> vue-tsc --noEmit
+
+npm --prefix ui run test
+
+> slidev-spot-ui@0.0.0 test
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/workspace/ui[39m
+
+ [32m✓[39m src/components/molecules/ConfirmButton.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 888[2mms[22m[39m
+   [32m✓[39m ConfirmButton [2m(9)[22m
+     [33m[2m✓[22m[39m moves focus to the confirm step and back to Remove[33m 424[2mms[22m[39m
+     [33m[2m✓[22m[39m gives focus back to Remove when a pending removal ends[33m 411[2mms[22m[39m
+ [32m✓[39m src/pages/AdminPage.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 470[2mms[22m[39m
+ [32m✓[39m src/pages/SettingsPage.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 366[2mms[22m[39m
+ [32m✓[39m src/pages/HomePage.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 263[2mms[22m[39m
+ [32m✓[39m src/pages/SignInPage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 261[2mms[22m[39m
+ [32m✓[39m src/router.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 222[2mms[22m[39m
+ [32m✓[39m src/pages/DeckPage.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 206[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckFrame.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 84[2mms[22m[39m
+ [32m✓[39m src/components/molecules/PublishCommands.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+ [32m✓[39m src/components/organisms/GroupCard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+ [32m✓[39m src/components/organisms/SignInForm.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/atoms/CodeSnippet.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckGrid.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckCard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m src/components/molecules/UserMenu.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/organisms/UserList.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 26[2mms[22m[39m
+ [32m✓[39m src/components/atoms/AppButton.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/api/client.test.ts [2m([22m[2m34 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/i18n/i18n.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/pages/no-bare-npx.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m20 passed[39m[22m[90m (20)[39m
+[2m      Tests [22m [1m[32m177 passed[39m[22m[90m (177)[39m
+[2m   Start at [22m 23:34:24
+[2m   Duration [22m 11.23s[2m (environment 58%, tests 32%, import 9%, transform 1%, worker 1%)[22m
+
+[2mEnvironment [22m [33mjsdom was created 20 times[39m[2m · 5.66s total, 58% of tracked time[22m
+[2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+
+npm --prefix cli run typecheck
+
+> slidev-spot@0.0.0 typecheck
+> tsc --noEmit
+
+npm --prefix cli test
+
+> slidev-spot@0.0.0 test
+> rm -rf .test-out && tsc && node --test ".test-out/test/*.test.js"
+
+▶ command line
+  ✔ prints the help on stdout (70.709941ms)
+  ✔ prints the help as one JSON object with --json (29.289806ms)
+  ✔ asks for --name when the directory has no name (48.32653ms)
+  ✔ exits 2 with one line on a bad command line (150.711615ms)
+  ✔ reports usage errors as JSON with --json (42.035845ms)
+  ✔ names the missing URL (67.035405ms)
+  ✔ names the missing token (43.992394ms)
+  ✔ refuses a URL that is not http or https, exit 2 (73.580178ms)
+  ✔ looks for slides.md in the deck's directory before anything else (23.81668ms)
+  ✔ never prints the token (330.596714ms)
+✔ command line (881.507294ms)
+▶ language
+  ✔ follows {"LANG":"ja_JP.UTF-8"} (24.11272ms)
+  ✔ follows {"LANG":"ja"} (25.150709ms)
+  ✔ follows {"LANG":"en_US.UTF-8"} (24.37871ms)
+  ✔ follows {"LANG":"C"} (22.240531ms)
+  ✔ follows {"LC_ALL":"en_US.UTF-8","LANG":"ja_JP.UTF-8"} (22.253341ms)
+  ✔ follows {"LC_ALL":"ja_JP.UTF-8","LANG":"en_US.UTF-8"} (22.765141ms)
+  ✔ follows {"LC_MESSAGES":"ja_JP.UTF-8","LANG":"en_US.UTF-8"} (23.323831ms)
+  ✔ follows {"LC_ALL":"","LC_MESSAGES":"","LANG":"ja_JP.UTF-8"} (24.08312ms)
+  ✔ follows {"LC_ALL":"","LC_MESSAGES":"en_US.UTF-8","LANG":"ja_JP.UTF-8"} (23.5275ms)
+  ✔ prints the help in Japanese (22.369051ms)
+  ✔ keeps the JSON codes in Japanese (22.082192ms)
+✔ language (256.884616ms)
+▶ resolvePublish
+  ✔ takes flags over the environment (0.322519ms)
+  ✔ falls back to the environment when a flag is empty (0.08201ms)
+✔ resolvePublish (0.486129ms)
+▶ messages
+  ✔ has the same keys in English and Japanese (1.381408ms)
+  ✔ has the same placeholders in both languages (0.29942ms)
+  ✔ never takes the token as a placeholder (0.26471ms)
+  ✔ fills placeholders (0.1824ms)
+✔ messages (2.758637ms)
+▶ pickLang
+  ✔ takes the first non-empty of LC_ALL, LC_MESSAGES and LANG (0.12349ms)
+  ✔ falls back to Intl when none is set (8.867753ms)
+✔ pickLang (9.180423ms)
+▶ output
+  ✔ prints the deck URL in text mode (0.39083ms)
+  ✔ prints exactly {id,name,title,url} with --json (0.431929ms)
+  ✔ prints an error as one line on stderr (0.19837ms)
+  ✔ prints an error as one JSON object with --json (0.10594ms)
+✔ output (2.325528ms)
+▶ publish --prebuilt
+  ✔ uploads name, slides.md and the dist archive with the Bearer token (48.34827ms)
+  ✔ prints the deck as one JSON object with --json, also for a replaced deck (200) (19.776094ms)
+  ✔ takes --name, --url and --token over the defaults (30.466814ms)
+  ✔ takes the token from --token alone and trims slashes off SLIDEV_SPOT_URL (21.221433ms)
+  ✔ masks a token the server echoes back as the deck's name (36.574029ms)
+  ✔ posts under the URL's path (12.22069ms)
+  ✔ refuses before any request when slides.md or index.html is missing (10.122071ms)
+  ✔ refuses a symlink in dist before any request, naming its path (2.642288ms)
+✔ publish --prebuilt (182.344298ms)
+▶ slidevPackages
+  ✔ no headmatter: the default theme (0.384449ms)
+  ✔ no theme: the default theme (0.1483ms)
+  ✔ an official theme (0.09484ms)
+  ✔ quoted, with a comment, CRLF (0.05608ms)
+  ✔ a community short name (0.02271ms)
+  ✔ a full name (0.01927ms)
+  ✔ a scoped name (0.01828ms)
+  ✔ none (0.01604ms)
+  ✔ a local theme (0.01536ms)
+  ✔ a nested local theme (0.412149ms)
+  ✔ an absolute path (0.04303ms)
+  ✔ inline addons (0.08995ms)
+  ✔ listed addons (0.09149ms)
+  ✔ a list at column 0 (0.02297ms)
+  ✔ a list past a comment and a blank line (0.02325ms)
+  ✔ not a package name (0.01982ms)
+  ✔ only the headmatter counts (0.01547ms)
+  ✔ indented keys are not top level (0.01266ms)
+✔ slidevPackages (1.804818ms)
+▶ publish without --prebuilt
+  ✔ runs the deck's slidev build in <dir> and uploads its dist, the build's output on stderr (26.385338ms)
+  ✔ says build_failed after the build's own output when slidev build fails, with no request (5.775615ms)
+  ✔ says missing_index when the build wrote no dist/index.html (2.734548ms)
+  ✔ tells the user to run npm install when the deck has a package.json but no slidev, with no request (2.115018ms)
+  ✔ builds a bare slides.md with npx, @slidev/cli and the headmatter's theme, then uploads its dist (20.127733ms)
+  ✔ says build_failed, naming npx, when a bare slides.md needs npx and there is none (2.690918ms)
+  ✔ says build_failed when the deck's slidev cannot be run (1.684078ms)
+✔ publish without --prebuilt (61.927848ms)
+▶ publish failures
+  ✔ says the token was refused in one line, never printing it (26.904598ms)
+  ✔ says what each API error means and what to do (199.046504ms)
+  ✔ names the deck in Japanese when the name is refused (20.420413ms)
+  ✔ calls anything else an unexpected response (99.223327ms)
+  ✔ says the temporary archive cannot be written, before any request (2.750368ms)
+  ✔ says the archive cannot be written when the disk is full (3.360078ms)
+  ✔ names the file in dist that cannot be read (2.753387ms)
+  ✔ says the server cannot be reached, without the token (13.671299ms)
+✔ publish failures (368.666473ms)
+ℹ tests 74
+ℹ suites 10
+ℹ pass 74
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1962.149292
