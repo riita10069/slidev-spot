@@ -88,7 +88,7 @@
     }
   ],
   "launch": {
-    "command": "if [ -f \"$DATA_DIR/.keep\" ]; then rm -f \"$DATA_DIR/.keep\"; else rm -rf \"$DATA_DIR\"; fi; rm -rf \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
+    "command": "pkill -x slidev-spot 2>/dev/null; for i in $(seq 50); do pgrep -x slidev-spot >/dev/null || break; sleep 0.1; done; pkill -KILL -x slidev-spot 2>/dev/null; if [ -f \"$DATA_DIR/.keep\" ]; then rm -f \"$DATA_DIR/.keep\"; else rm -rf \"$DATA_DIR\"; fi; rm -rf \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
     "ready": "curl -sf -m 2 \"$BASE/healthz\"",
     "timeoutSeconds": 300
   },
