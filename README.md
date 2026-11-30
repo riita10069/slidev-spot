@@ -228,7 +228,25 @@ Anything refused, whether missing, another user's, forged, or an expired grant w
 
 ### Publishing decks
 
-A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
+The command line publishes a deck in one step. The server serves it as an npm package at `/cli/slidev-spot.tgz`, so `npx` runs it
+without installing anything (Node.js 20 or later). It is not on the npm registry yet: run it from your server's address, never as a bare `npx slidev-spot`,
+which would fetch whatever else has that name. In the folder of your `slides.md`:
+
+```sh
+export SLIDEV_SPOT_URL=http://localhost:3000 SLIDEV_SPOT_TOKEN=ssp_...   # a token from Settings or `token create`
+npx http://localhost:3000/cli/slidev-spot.tgz publish .
+```
+
+`publish [<dir>]` runs `slidev build` in `<dir>` (default: the current folder) into `<dir>/dist`, with the deck's own Slidev from
+`node_modules/.bin`, else a `slidev` on `PATH`, else `npx @slidev/cli`, and then uploads that build together with `<dir>/slides.md`.
+The build runs without `SLIDEV_SPOT_TOKEN` in its environment, so a deck's or theme's code never sees the token.
+`--prebuilt <dist>` uploads a build you already have instead (`<dir>` then defaults to the folder that holds `<dist>`), and `--name <name>` sets
+the deck's name, by default the name of `<dir>`. Publishing a name again replaces that deck. Standard output is two lines,
+`Published "<title>" as <name>` (or `Replaced ...`), with the deck's tags in brackets when it has any, and the address of the deck's page; the build's output and every error go to standard error.
+The exit code is `0` when the deck is published, `1` when the build, the upload or the server fails (with the server's error `code`), and `2` for a wrong
+command line or a missing `SLIDEV_SPOT_URL` or `SLIDEV_SPOT_TOKEN`.
+
+The CLI sends the same request you can send yourself. A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
 in any order: `name` (1-64 characters, no control characters; one deck per name for each user), `slides` (the `slides.md` file, up to 10 MiB)
 and `dist` (a gzip-compressed tar of the build output with `index.html` at its root; plain files and directories only). With a token:
 
@@ -245,7 +263,7 @@ With the session cookie instead of a token, the request must carry an `Origin` (
 Your decks show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
-With no decks yet, the home page shows the two commands to publish one (pack the `dist`, then `curl` it to this server with a token), with links to Settings for a token and to this section.
+With no decks yet, the home page shows the two commands to publish one with the CLI from this server, with links to Settings for a token and to this section.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
@@ -306,8 +324,8 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
 | Target | What it does |
 |---|---|
 | `make deps` | Downloads the Go modules and installs the UI packages (`npm ci`). |
-| `make test` | Go unit tests, the UI type check and the UI unit tests. |
-| `make build` | Builds the UI into `internal/web/dist` and the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
+| `make test` | Go unit tests, the UI type check and the UI and CLI unit tests. |
+| `make build` | Builds the UI into `internal/web/dist`, packs the CLI (`cli/`) into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |

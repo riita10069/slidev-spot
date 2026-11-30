@@ -138,10 +138,11 @@ function onKeydown(e: KeyboardEvent) {
   search.value?.focus()
 }
 
-// How to publish a first deck to this server.
+// How to publish a first deck to this server: with the CLI it serves, run
+// in the deck's folder.
 const commands = computed(() => [
-  'tar -czf dist.tgz -C dist .',
-  `curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz ${window.location.origin}/api/decks`,
+  `export SLIDEV_SPOT_URL=${window.location.origin} SLIDEV_SPOT_TOKEN=$TOKEN`,
+  `npx ${window.location.origin}/cli/slidev-spot.tgz publish .`,
 ])
 
 onMounted(() => document.addEventListener('keydown', onKeydown))

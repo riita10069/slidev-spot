@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { after, test } from 'node:test'
+import { main } from '../src/main.mjs'
+
+const slides = '---\ntitle: Lumen Analytics\ntags: [sales]\n---\n\n# Lumen Analytics\n'
+
+// A fake server: every request is recorded and answered with the next reply.
+const requests = []
+let reply = { status: 201, body: {} }
+const server = createServer(async (req, res) => {
+  const chunks = []
+  for await (const c of req) chunks.push(c)
+  const raw = Buffer.concat(chunks)
+  const form = await new Response(raw, { headers: { 'content-type': req.headers['content-type'] ?? '' } }).formData().catch(() => undefined)
+  requests.push({ method: req.method, url: req.url, headers: req.headers, form })
+  res.writeHead(reply.status, { 'content-type': 'application/json' })
+  res.end(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body))
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+after(() => server.close())
+const base = `http://127.0.0.1:${server.address().port}`
+const root = mkdtempSync(join(tmpdir(), 'spot-cli-'))
+after(() => rmSync(root, { recursive: true, force: true }))
+
+function deckDir(name = 'sales-pitch', { built = true } = {}) {
+  const dir = join(mkdtempSync(join(root, 'deck-')), name)
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'slides.md'), slides)
+  if (built) {
+    mkdirSync(join(dir, 'dist', 'assets'), { recursive: true })
+    writeFileSync(join(dir, 'dist', 'index.html'), '<html>')
+    writeFileSync(join(dir, 'dist', 'assets', 'app.js'), 'app')
+  }
+  return dir
+}
+
+async function run(args, { env = {}, cwd = root } = {}) {
+  let out = ''
+  let err = ''
+  const code = await main(args, {
+    env: { SLIDEV_SPOT_URL: `${base}/`, SLIDEV_SPOT_TOKEN: 'ssp_test', PATH: '', ...env },
+    cwd,
+    stdout: { write: (s) => (out += s) },
+    stderr: { write: (s) => (err += s) },
+  })
+  return { code, out, err }
+}
+
+// slidev writes a stand-in for slidev into a new directory and returns it.
+function slidev(script) {
+  const bin = mkdtempSync(join(root, 'bin-'))
+  writeFileSync(join(bin, 'slidev'), script)
+  chmodSync(join(bin, 'slidev'), 0o755)
+  return bin
+}
+
+const deck = { id: 'd1', name: 'sales-pitch', title: 'Lumen Analytics', tags: ['sales'], url: 'http://spot/decks/d1', updatedAt: '2026-12-01T00:00:00Z' }
+
+// names lists the members of a ustar archive (without PAX headers).
+function names(tgz) {
+  const tar = gunzipSync(tgz)
+  const list = []
+  for (let at = 0; at + 512 <= tar.length && tar[at] !== 0; ) {
+    const name = tar.subarray(at, at + 100).toString().replace(/\0.*$/s, '')
+    const size = parseInt(tar.subarray(at + 124, at + 136).toString(), 8)
+    list.push(name)
+    at += 512 + Math.ceil(size / 512) * 512
+  }
+  return list
+}
+
+test('publish --prebuilt uploads the build and slides.md with the token', async () => {
+  const dir = deckDir()
+  requests.length = 0
+  reply = { status: 201, body: deck }
+  const { code, out, err } = await run(['publish', '--prebuilt', join(dir, 'dist')])
+  assert.equal(err, '')
+  assert.equal(code, 0)
+  assert.equal(out, 'Published "Lumen Analytics" as sales-pitch [sales]\nhttp://spot/decks/d1\n')
+  assert.equal(requests.length, 1)
+  const [r] = requests
+  assert.equal(r.method, 'POST')
+  assert.equal(r.url, '/api/decks')
+  assert.equal(r.headers.authorization, 'Bearer ssp_test')
+  assert.equal(r.form.get('name'), 'sales-pitch')
+  assert.equal(await r.form.get('slides').text(), slides)
+  assert.equal(r.form.get('slides').name, 'slides.md')
+  const dist = Buffer.from(await r.form.get('dist').arrayBuffer())
+  assert.deepEqual(names(dist), ['assets/', 'assets/app.js', 'index.html'])
+})
+
+test('publish takes the directory and a name, relative to the working directory', async () => {
+  const dir = deckDir('talk')
+  requests.length = 0
+  reply = { status: 200, body: { ...deck, name: 'my-talk', tags: [] } }
+  const { code, out } = await run(['publish', 'talk', '--prebuilt', 'talk/dist', '--name', 'my-talk'], { cwd: join(dir, '..') })
+  assert.equal(code, 0)
+  assert.equal(out, 'Replaced "Lumen Analytics" as my-talk\nhttp://spot/decks/d1\n')
+  assert.equal(requests[0].form.get('name'), 'my-talk')
+})
+
+test('publish without --prebuilt builds with the slidev on PATH, without the token', async () => {
+  const dir = deckDir('built-here', { built: false })
+  // A stand-in for slidev that records its arguments and environment and writes the build.
+  const bin = slidev(
+    '#!/bin/sh\necho "$@" > args.txt\necho "token=$SLIDEV_SPOT_TOKEN url=$SLIDEV_SPOT_URL" > env.txt\nmkdir -p dist && echo "<html>built" > dist/index.html\necho building\n',
+  )
+  requests.length = 0
+  reply = { status: 201, body: deck }
+  const { code, err } = await run(['publish', dir], { env: { PATH: `${bin}:/usr/bin:/bin` } })
+  assert.equal(code, 0, err)
+  assert.equal(readFileSync(join(dir, 'args.txt'), 'utf8'), 'build slides.md --out dist\n')
+  // The deck's build never sees the token.
+  assert.equal(readFileSync(join(dir, 'env.txt'), 'utf8'), `token= url=${base}/\n`)
+  assert.match(err, /building/)
+  assert.equal(requests[0].form.get('name'), 'built-here')
+  assert.deepEqual(names(Buffer.from(await requests[0].form.get('dist').arrayBuffer())), ['index.html'])
+})
+
+test('a failed build publishes nothing', async () => {
+  const dir = deckDir('broken', { built: false })
+  const bin = slidev('#!/bin/sh\necho "theme not found" >&2\nexit 3\n')
+  requests.length = 0
+  const { code, err } = await run(['publish', dir], { env: { PATH: `${bin}:/usr/bin:/bin` } })
+  assert.equal(code, 1)
+  assert.match(err, /theme not found/)
+  assert.match(err, /slidev build failed .*exit 3.*--prebuilt/)
+  assert.equal(requests.length, 0)
+})
+
+test("the server's error is shown with its code", async () => {
+  const dir = deckDir()
+  reply = { status: 401, body: { error: { code: 'invalid_token', message: 'The token is not valid.' } } }
+  const { code, out, err } = await run(['publish', '--prebuilt', join(dir, 'dist')])
+  assert.equal(code, 1)
+  assert.equal(out, '')
+  assert.equal(err, `slidev-spot: ${base} did not publish sales-pitch: The token is not valid. (401 invalid_token)\n`)
+})
+
+test('an answer that is not JSON is reported by its status', async () => {
+  const dir = deckDir()
+  reply = { status: 502, body: '<html>bad gateway' }
+  const { code, err } = await run(['publish', '--prebuilt', join(dir, 'dist')])
+  assert.equal(code, 1)
+  assert.match(err, /did not publish sales-pitch: HTTP 502/)
+})
+
+test('missing settings and files stop before any upload', async () => {
+  const dir = deckDir()
+  requests.length = 0
+  let r = await run(['publish', '--prebuilt', join(dir, 'dist')], { env: { SLIDEV_SPOT_URL: '' } })
+  assert.equal(r.code, 2)
+  assert.match(r.err, /set SLIDEV_SPOT_URL/)
+  r = await run(['publish', '--prebuilt', join(dir, 'dist')], { env: { SLIDEV_SPOT_TOKEN: '' } })
+  assert.equal(r.code, 2)
+  assert.match(r.err, /set SLIDEV_SPOT_TOKEN/)
+  r = await run(['publish', join(dir, 'nowhere')])
+  assert.equal(r.code, 1)
+  assert.match(r.err, /no slides\.md in .*nowhere/)
+  r = await run(['publish', dir, '--prebuilt', dir])
+  assert.equal(r.code, 1)
+  assert.match(r.err, /no index\.html in/)
+  assert.equal(requests.length, 0)
+})
+
+test('an unreadable slides.md is reported before any build or upload', async () => {
+  const dir = deckDir('locked', { built: false })
+  const bin = slidev('#!/bin/sh\ntouch built.txt\n')
+  chmodSync(join(dir, 'slides.md'), 0o000)
+  requests.length = 0
+  const r = await run(['publish', dir], { env: { PATH: `${bin}:/usr/bin:/bin` } })
+  assert.equal(r.code, 1)
+  assert.match(r.err, /^slidev-spot: cannot read .*slides\.md: EACCES/)
+  assert.throws(() => readFileSync(join(dir, 'built.txt')))
+  assert.equal(requests.length, 0)
+})
+
+test('an unreachable server is reported', async () => {
+  const dir = deckDir()
+  const r = await run(['publish', '--prebuilt', join(dir, 'dist')], { env: { SLIDEV_SPOT_URL: 'http://127.0.0.1:9' } })
+  assert.equal(r.code, 1)
+  assert.match(r.err, /cannot reach http:\/\/127\.0\.0\.1:9/)
+})
+
+test('help, unknown commands and options', async () => {
+  let r = await run(['--help'])
+  assert.equal(r.code, 0)
+  assert.match(r.out, /^Usage: slidev-spot publish/)
+  r = await run([])
+  assert.equal(r.code, 2)
+  assert.match(r.err, /^Usage:/)
+  r = await run(['deploy'])
+  assert.equal(r.code, 2)
+  assert.match(r.err, /unknown command: deploy/)
+  r = await run(['publish', '--force'])
+  assert.equal(r.code, 2)
+  assert.match(r.err, /--force/)
+  r = await run(['publish', 'a', 'b'])
+  assert.equal(r.code, 2)
+})

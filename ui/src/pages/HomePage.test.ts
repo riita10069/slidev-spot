@@ -59,12 +59,12 @@ describe('HomePage', () => {
     expect(app.find('.deck-grid').exists()).toBe(false)
   })
 
-  it('shows a curl publish to this origin, and never npx slidev-spot', async () => {
+  it('shows the CLI this origin serves, and never npx slidev-spot', async () => {
     mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
     const { app } = await home()
     expect(app.findAll('code .text').map((c) => c.text())).toEqual([
-      'tar -czf dist.tgz -C dist .',
-      `curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz ${window.location.origin}/api/decks`,
+      `export SLIDEV_SPOT_URL=${window.location.origin} SLIDEV_SPOT_TOKEN=$TOKEN`,
+      `npx ${window.location.origin}/cli/slidev-spot.tgz publish .`,
     ])
     expect(app.html()).not.toContain('npx slidev-spot')
   })

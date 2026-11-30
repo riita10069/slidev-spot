@@ -4,7 +4,7 @@ export const ja: Messages = {
   'home.title': '資料',
   'home.empty.title': 'まだ資料がありません',
   'home.empty.description':
-    'Slidev の資料を build して dist を固め、個人の API トークンで置くと、ここに並んですぐに開けます。',
+    'Slidev の資料のフォルダで、コマンドに build させて個人の API トークンで置くと、ここに並んですぐに開けます。',
   'home.empty.token': '設定でトークンを作る',
   'home.empty.docs': '置き方の説明',
   'home.loading': '資料を読み込んでいます…',

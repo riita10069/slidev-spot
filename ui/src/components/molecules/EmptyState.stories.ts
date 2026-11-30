@@ -9,8 +9,8 @@ const meta = {
   title: 'Molecules/EmptyState',
   component: EmptyState,
   args: { title: '', description: '', commands: [
-      'tar -czf dist.tgz -C dist .',
-      'curl -H "Authorization: Bearer $TOKEN" -F name=my-deck -F slides=@slides.md -F dist=@dist.tgz https://spot.example.com/api/decks',
+      'export SLIDEV_SPOT_URL=https://spot.example.com SLIDEV_SPOT_TOKEN=$TOKEN',
+      'npx https://spot.example.com/cli/slidev-spot.tgz publish .',
     ] },
   render: (args) => ({
     components: { EmptyState },

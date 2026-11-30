@@ -6,13 +6,19 @@
 # ADMIN_USERNAME and ADMIN_PASSWORD are required on the first start (an empty
 # /data) to create the first admin, and ignored once an admin exists.
 
-# The UI, built into internal/web/dist (vite's outDir), which the binary embeds.
+# The UI, built into internal/web/dist (vite's outDir), which the binary embeds,
+# and the CLI's npm package.
 FROM node:26-alpine AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY ui/ ./
 RUN npm run build
+# The CLI, packed next to the UI; the app serves it as /cli/slidev-spot.tgz.
+COPY cli/ /src/cli/
+RUN mkdir -p ../internal/web/dist/cli \
+ && npm pack ../cli --pack-destination ../internal/web/dist/cli --silent >/dev/null \
+ && mv ../internal/web/dist/cli/slidev-spot-*.tgz ../internal/web/dist/cli/slidev-spot.tgz
 
 # The binary, built the same way as `make build`.
 FROM golang:1.26-alpine AS server

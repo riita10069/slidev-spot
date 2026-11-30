@@ -64,9 +64,12 @@ watch(() => props.id, load, { immediate: true })
       {{ t('deck.back') }}
     </RouterLink>
     <template v-if="state === 'ready' && deck">
-      <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
+      <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title">
+        <template #heading>
+          <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
+        </template>
+      </DeckFrame>
       <TagList :tags="deck.tags" class="tags" />
-      <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title" />
     </template>
     <p v-else-if="state === 'loading'" class="loading" role="status">{{ t('deck.loading') }}</p>
     <section v-else-if="state === 'notFound'" class="missing" aria-labelledby="deck-missing-title">
@@ -113,11 +116,10 @@ watch(() => props.id, load, { immediate: true })
   stroke-linejoin: round;
 }
 .title {
-  margin-bottom: var(--space-5);
   overflow-wrap: anywhere;
 }
 .tags {
-  margin: calc(-1 * var(--space-2)) 0 var(--space-5);
+  margin-top: var(--space-4);
 }
 .loading {
   color: var(--color-text-subtle);

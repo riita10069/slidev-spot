@@ -56,6 +56,9 @@ describe('DeckPage', () => {
     })
     const { app } = await open(`/decks/${deck.id}`)
     expect(app.get('h1').text()).toBe(deck.title)
+    // The title shares the row above the deck with Full screen, so the deck gets the height.
+    expect(app.find('.deck-frame .top h1').exists()).toBe(true)
+    expect(app.find('.deck-frame .top .full-screen').exists()).toBe(true)
     expect(app.get('a.back').attributes('href')).toBe('/')
     const iframe = app.get('iframe')
     expect(iframe.attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')

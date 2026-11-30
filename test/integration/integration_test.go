@@ -743,6 +743,101 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+	// The CLI is the server's own npm package, which npx runs from
+	// /cli/slidev-spot.tgz; here node runs it unpacked, against the server.
+	t.Run("CLI from the server publishes a deck", func(t *testing.T) {
+		res, pkg := get(t, client, app+"/cli/slidev-spot.tgz", nil)
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/gzip" {
+			t.Fatalf("GET /cli/slidev-spot.tgz signed out = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+		}
+		cli := t.TempDir()
+		zr, err := gzip.NewReader(strings.NewReader(pkg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr := tar.NewReader(zr)
+		var manifest []byte
+		for {
+			h, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel, ok := strings.CutPrefix(h.Name, "package/")
+			if !ok || h.Typeflag != tar.TypeReg || !filepath.IsLocal(rel) {
+				t.Fatalf("unexpected entry %q in the CLI package", h.Name)
+			}
+			b, err := io.ReadAll(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rel == "package.json" {
+				manifest = b
+			}
+			if err := os.MkdirAll(filepath.Join(cli, filepath.Dir(rel)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(cli, rel), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var meta struct {
+			Name string            `json:"name"`
+			Bin  map[string]string `json:"bin"`
+		}
+		if json.Unmarshal(manifest, &meta) != nil || meta.Name != "slidev-spot" || meta.Bin["slidev-spot"] == "" {
+			t.Fatalf("the package's package.json = %s", manifest)
+		}
+
+		deck := filepath.Join(t.TempDir(), "cli-talk")
+		for path, body := range map[string]string{
+			"slides.md":        "---\ntitle: Made with the CLI\ntags: [cli-made]\n---\n\n# Hello\n\n振り返りの資料です。\n",
+			"dist/index.html":  "<p>cli",
+			"dist/assets/a.js": "console.log(1)",
+		} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(deck, path)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(deck, path), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tokenCmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "cli")
+		tokenCmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		tok, err := tokenCmd.Output()
+		if err != nil {
+			t.Fatalf("token create: %v", err)
+		}
+		token := strings.TrimSpace(string(tok))
+		publish := func() string {
+			t.Helper()
+			cmd := exec.Command("node", filepath.Join(cli, meta.Bin["slidev-spot"]), "publish", "--prebuilt", filepath.Join(deck, "dist"))
+			cmd.Dir = t.TempDir()
+			cmd.Env = append(os.Environ(), "SLIDEV_SPOT_URL="+app, "SLIDEV_SPOT_TOKEN="+token)
+			var out, errOut bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &errOut
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("slidev-spot publish: %v\n%s", err, errOut.String())
+			}
+			return out.String()
+		}
+		out := publish()
+		m := regexp.MustCompile(`^Published "Made with the CLI" as cli-talk \[cli-made\]\n` + regexp.QuoteMeta(app) + `/decks/([^/\n]+)\n$`).FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("slidev-spot publish printed %q", out)
+		}
+		if out := publish(); !strings.HasPrefix(out, `Replaced "Made with the CLI" as cli-talk`) || !strings.Contains(out, "/decks/"+m[1]+"\n") {
+			t.Errorf("publishing again printed %q, want the same deck replaced", out)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + token}
+		res, body := get(t, client, app+"/api/decks?q="+url.QueryEscape("振り返り"), bearer)
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, `"id":"`+m[1]+`"`) || !strings.Contains(body, "振り返りの資料です。") {
+			t.Errorf("searching for the CLI's deck = %d %s", res.StatusCode, body)
+		}
+	})
+
 	t.Run("SIGTERM", func(t *testing.T) {
 		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)
