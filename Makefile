@@ -33,9 +33,14 @@ storybook:
 
 # Built with the Dockerfile's flags, so the size of $(BIN) approximates what
 # the image adds to its distroless base (only the VCS stamp differs: the image
-# is built without .git in its context).
+# is built without .git in its context). The CLI is packed into
+# internal/web/cli (not dist, which vite empties) for the binary to serve
+# at /cli/slidev-spot.tgz.
 build:
 	npm --prefix ui run build
+	npm --prefix cli run build
+	cd cli && tgz=$$(npm pack --silent --pack-destination ../internal/web/cli) && \
+		mv "../internal/web/cli/$$tgz" ../internal/web/cli/slidev-spot.tgz
 	CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o $(BIN) ./cmd/slidev-spot
 
 # The environment (PORT, DECKS_PORT, DATA_DIR, PUBLIC_URL, DECKS_URL, ...) is

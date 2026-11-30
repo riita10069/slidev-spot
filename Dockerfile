@@ -14,6 +14,18 @@ RUN npm ci --no-audit --no-fund
 COPY ui/ ./
 RUN npm run build
 
+# The CLI, packed into the tarball that the binary serves at
+# /cli/slidev-spot.tgz (npx runs it on the publisher's machine, not here).
+FROM node:26-alpine AS cli
+WORKDIR /src/cli
+COPY cli/package.json cli/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY cli/ ./
+RUN mkdir /out \
+ && npm run build \
+ && tgz=$(npm pack --silent --pack-destination /out) \
+ && mv "/out/$tgz" /out/slidev-spot.tgz
+
 # The binary, built the same way as `make build`.
 FROM golang:1.26-alpine AS server
 WORKDIR /src
@@ -22,6 +34,7 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY --from=ui /src/internal/web/dist/ internal/web/dist/
+COPY --from=cli /out/slidev-spot.tgz internal/web/cli/slidev-spot.tgz
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/slidev-spot ./cmd/slidev-spot \
  && mkdir /out/data
 
