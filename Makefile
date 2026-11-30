@@ -12,11 +12,14 @@ endif
 deps:
 	go mod download
 	npm ci --prefix ui
+	npm ci --prefix cli
 
 test:
 	go test ./...
 	npm --prefix ui run typecheck
 	npm --prefix ui run test
+	npm --prefix cli run typecheck
+	npm --prefix cli test
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
 # checks it over HTTP. -count=1: the result depends on the binary, which the

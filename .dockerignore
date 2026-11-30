@@ -5,5 +5,7 @@
 bin
 data
 ui/storybook-static
+cli/dist
+cli/.test-out
 internal/web/dist/*
 !internal/web/dist/.gitkeep

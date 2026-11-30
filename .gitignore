@@ -7,3 +7,5 @@ internal/web/dist/*
 /.cache/
 node_modules/
 /ui/storybook-static/
+/cli/dist/
+/cli/.test-out/

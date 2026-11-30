@@ -1,0 +1,26 @@
+{
+  "name": "slidev-spot",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Publish Slidev decks to a slidev-spot server from the command line",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "slidev-spot": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "rm -rf .test-out && tsc && node --test \".test-out/test/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3"
+  }
+}
