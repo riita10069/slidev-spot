@@ -171,7 +171,19 @@
         "exitCode": 0,
         "contains": "MEASURE"
       },
-      "when": "grep -qE '^image-size:' Makefile"
+      "when": "grep -qE '^image-size:' Makefile",
+      "touches": [
+        "Dockerfile",
+        "Makefile",
+        "go.mod",
+        "go.sum",
+        "cmd/**",
+        "internal/**",
+        "ui/package.json",
+        "ui/package-lock.json",
+        "cli/package.json",
+        "cli/package-lock.json"
+      ]
     },
     {
       "name": "home-loads",
@@ -184,7 +196,12 @@
         "contains": "slidev-spot",
         "noConsoleErrors": true
       },
-      "when": "git ls-files -- '*.vue' | grep -q ."
+      "when": "git ls-files -- '*.vue' | grep -q .",
+      "touches": [
+        "ui/**",
+        "internal/web/**",
+        "internal/appserver/**"
+      ]
     }
   ],
   "explore": [
@@ -194,7 +211,13 @@
       "start": "/",
       "file": "manual/first-visit.md",
       "screenshots": 3,
-      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE '\\bq=|search' -- 'internal/*.go' ':!*_test.go'"
+      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE '\\bq=|search' -- 'internal/*.go' ':!*_test.go'",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cli/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "share-link",
@@ -202,7 +225,12 @@
       "start": "/",
       "file": "manual/share-link.md",
       "screenshots": 2,
-      "when": "git grep -qiE 'share' -- '*.go' ':!*_test.go'"
+      "when": "git grep -qiE 'share' -- '*.go' ':!*_test.go'",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "permissions",
@@ -210,7 +238,12 @@
       "start": "/",
       "file": "manual/permissions.md",
       "screenshots": 2,
-      "when": "git grep -qiE 'visibility' -- '*.go' ':!*_test.go'"
+      "when": "git grep -qiE 'visibility' -- '*.go' ':!*_test.go'",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "ai-agent",
@@ -218,7 +251,11 @@
       "start": "/",
       "file": "manual/ai-agent.md",
       "screenshots": 1,
-      "when": "git grep -qiE 'mcp' -- '*.go' ':!*_test.go'"
+      "when": "git grep -qiE 'mcp' -- '*.go' ':!*_test.go'",
+      "touches": [
+        "internal/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "design-light-en",
@@ -226,7 +263,11 @@
       "start": "/",
       "file": "manual/design.md",
       "screenshots": 3,
-      "when": "git ls-files -- '*.vue' | grep -q ."
+      "when": "git ls-files -- '*.vue' | grep -q .",
+      "touches": [
+        "ui/**",
+        "internal/web/**"
+      ]
     },
     {
       "name": "design-dark-ja",
@@ -234,7 +275,11 @@
       "start": "/",
       "file": "manual/design.md",
       "screenshots": 3,
-      "when": "git ls-files -- '*.vue' | grep -q ."
+      "when": "git ls-files -- '*.vue' | grep -q .",
+      "touches": [
+        "ui/**",
+        "internal/web/**"
+      ]
     }
   ]
 }
