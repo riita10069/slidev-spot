@@ -17,7 +17,9 @@ rules: {
 		meta: maxCostUsd:      50
 		benchmark: maxCostUsd: 30
 	}
-	wip: maxRunningTasks: 2
+	// 依存の無い Issue を三つまで並べて進める。Bedrock の枠は平均で 4% ほどしか使っていなかった。同じファイルを触る Issue どうしは
+	// 衝突しやすいので、spec の Depends on と plan で順を決める。formica:urgent の Issue はこの数に入れない。
+	wip: maxRunningTasks: 3
 	kpi: [{name: "decks_uploaded_per_week", target: 20, unit: "decks"}, {name: "mcp_upload_share", target: 0.5, unit: "ratio"}]
 	judge: threshold: 0.9
 	ci: apps: ["github-actions"]
