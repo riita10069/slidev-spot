@@ -79,45 +79,58 @@ export async function publish(req: PublishRequest, t: Translate, io: BuildIO): P
 async function build(dir: string, slides: string, t: Translate, io: BuildIO): Promise<void> {
   const win = process.platform === "win32";
   const local = join(dir, "node_modules", ".bin", win ? "slidev.cmd" : "slidev");
-  let command: string;
-  let args: string[];
-  let notRun: (reason: string) => string;
+  const env = { ...io.env };
+  delete env.SLIDEV_SPOT_TOKEN;
   if (await isFile(local, t)) {
     // Node runs a .cmd only through the shell, which joins the command line
     // as given, so the path is quoted there.
-    command = win ? `"${local}"` : local;
-    args = ["build"];
-    notRun = (reason) => t("build_not_run", { path: local, reason });
-  } else if (await isFile(join(dir, "package.json"), t)) {
-    throw new CliError("slidev_not_installed", t("slidev_not_installed", { dir }), 1);
-  } else {
-    const packages = ["@slidev/cli", ...slidevPackages(slides)];
-    // The names are npm package names (checked in packageOf), so the
-    // shell that runs npx.cmd on Windows sees no quotes or spaces.
-    command = win ? "npx.cmd" : "npx";
-    args = ["--yes", ...packages.flatMap((p) => ["--package", p]), "--", "slidev", "build"];
-    notRun = (reason) => t("npx_not_run", { dir, reason });
-    if (!io.json) io.stderr.write(`slidev-spot: ${t("building_with_npx", { dir, packages: packages.join(" ") })}\n`);
+    const result = await runChild(win ? `"${local}"` : local, ["build"], dir, env, io);
+    if ("error" in result) throw new CliError("build_failed", t("build_not_run", { path: local, reason: errorCode(result.error) }), 1);
+    if (result.status !== 0) throw new CliError("build_failed", t("build_failed", { dir, status: exitStatus(result) }), 1);
+    return;
   }
-  const env = { ...io.env };
-  delete env.SLIDEV_SPOT_TOKEN;
-  const result = await new Promise<{ status: number | null; signal: string | null } | { error: unknown }>((resolve) => {
-    const child = spawn(command, args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], shell: win });
+  if (await isFile(join(dir, "package.json"), t)) {
+    throw new CliError("slidev_not_installed", t("slidev_not_installed", { dir }), 1);
+  }
+  const packages = ["@slidev/cli", ...slidevPackages(slides)].join(" ");
+  if (!io.json) io.stderr.write(`slidev-spot: ${t("building_with_npx", { dir, packages })}\n`);
+  // The names are npm package names (checked in packageOf), so the shell that
+  // runs npx.cmd on Windows sees no quotes or spaces.
+  const npx = win ? "npx.cmd" : "npx";
+  const withPackages = ["--yes", ...packages.split(" ").flatMap((p) => ["--package", p]), "--", "slidev"];
+  // Two runs of npx: the first fetches the packages (and runs slidev
+  // --version), the second builds from npx's cache. The npm that installs
+  // keeps several hundred MB until it exits, so installing and building in
+  // one run holds both at once, more than a machine with 2 GB has free.
+  for (const step of ["--version", "build"]) {
+    const result = await runChild(npx, [...withPackages, step], dir, env, io);
+    if ("error" in result) throw new CliError("build_failed", t("npx_not_run", { dir, reason: errorCode(result.error) }), 1);
+    if (result.status !== 0) {
+      const status = exitStatus(result);
+      throw new CliError("build_failed", step === "build" ? t("build_failed", { dir, status }) : t("npx_failed", { packages, status }), 1);
+    }
+  }
+}
+
+type ChildResult = { status: number | null; signal: string | null } | { error: unknown };
+
+// runChild runs command in dir and passes both of its output streams on to
+// io.stderr. It resolves on close, not exit: by then all of the output has
+// been passed on.
+function runChild(command: string, args: string[], dir: string, env: NodeJS.ProcessEnv, io: BuildIO): Promise<ChildResult> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
     for (const out of [child.stdout, child.stderr]) {
       out.setEncoding("utf8");
       out.on("data", (chunk: string) => io.stderr.write(chunk));
     }
     child.on("error", (error) => resolve({ error }));
-    // close, not exit: by then all of its output has been passed on.
     child.on("close", (status, signal) => resolve({ status, signal }));
   });
-  if ("error" in result) {
-    throw new CliError("build_failed", notRun(errorCode(result.error)), 1);
-  }
-  if (result.status !== 0) {
-    const status = result.status === null ? String(result.signal) : String(result.status);
-    throw new CliError("build_failed", t("build_failed", { dir, status }), 1);
-  }
+}
+
+function exitStatus(result: { status: number | null; signal: string | null }): string {
+  return result.status === null ? String(result.signal) : String(result.status);
 }
 
 // The npm packages slidev needs for the deck besides @slidev/cli: its theme

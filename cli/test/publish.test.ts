@@ -371,7 +371,8 @@ function makeUnbuiltDeck(script: string | null, head = "title: Talk"): { dir: st
   return { dir, slides };
 }
 
-// A PATH with a stand-in npx that "builds" dist/index.html.
+// A PATH with a stand-in npx: `... slidev build` "builds" dist/index.html,
+// `... slidev --version` fetches; FAIL_FETCH fails the fetch, FAIL_BUILD the build.
 function fakeNpx(): string {
   const bin = mkdtempSync(join(root, "npx-"));
   writeFileSync(
@@ -379,8 +380,11 @@ function fakeNpx(): string {
     [
       "#!/bin/sh",
       'echo "npx args=[$*] cwd=$(pwd) token=${SLIDEV_SPOT_TOKEN-unset}"',
-      "mkdir -p dist && printf '<!doctype html>' > dist/index.html",
-      'echo "npx progress" >&2',
+      "for last; do :; done",
+      'if [ "$last" = build ] && [ -n "$FAIL_BUILD" ]; then echo "build error" >&2; exit 1',
+      'elif [ "$last" = build ]; then mkdir -p dist && printf \'<!doctype html>\' > dist/index.html',
+      'elif [ -n "$FAIL_FETCH" ]; then echo "npm error 404" >&2; exit 1; fi',
+      'echo "npx progress $last" >&2',
     ].join("\n") + "\n",
   );
   chmodSync(join(bin, "npx"), 0o755);
@@ -530,7 +534,7 @@ describe("publish without --prebuilt", () => {
     }
   });
 
-  it("builds a bare slides.md with npx, @slidev/cli and the headmatter's theme, then uploads its dist", async () => {
+  it("builds a bare slides.md with npx, @slidev/cli and the headmatter's theme, fetching first, then uploads its dist", async () => {
     const server = await fakeServer();
     try {
       const deck = makeUnbuiltDeck(null, "theme: seriph\naddons: [slidev-addon-qrcode]\ntitle: Talk");
@@ -543,10 +547,12 @@ describe("publish without --prebuilt", () => {
         got[0],
         `slidev-spot: ${deck.dir} has no slidev of its own; building it with npx and @slidev/cli @slidev/theme-seriph slidev-addon-qrcode from the npm registry`,
       );
-      assert.deepEqual(got.slice(1).sort(), [
-        `npx args=[--yes --package @slidev/cli --package @slidev/theme-seriph --package slidev-addon-qrcode -- slidev build] cwd=${deck.dir} token=unset`,
-        "npx progress",
-      ]);
+      // Two runs of npx, one after the other: fetch, then build (each run's
+      // two streams may interleave, the runs do not).
+      const npxArgs = (step: string) =>
+        `npx args=[--yes --package @slidev/cli --package @slidev/theme-seriph --package slidev-addon-qrcode -- slidev ${step}] cwd=${deck.dir} token=unset`;
+      assert.deepEqual(got.slice(1, 3).sort(), [npxArgs("--version"), "npx progress --version"]);
+      assert.deepEqual(got.slice(3).sort(), [npxArgs("build"), "npx progress build"]);
       const form = await formOf(server.received[0]!);
       assert.deepEqual(Buffer.from(await (form.get("slides") as File).arrayBuffer()), deck.slides);
       const tar = join(root, `npx-${Date.now()}.tar`);
@@ -559,12 +565,61 @@ describe("publish without --prebuilt", () => {
       const json = await cli(["publish", deck.dir, "--json"], env);
       assert.equal(json.status, 0, json.stderr);
       assert.equal(lines(json.stdout).length, 1, json.stdout);
-      assert.deepEqual(lines(json.stderr).map((l) => l.split(" ")[0]).sort(), ["npx", "npx"]);
+      assert.deepEqual(lines(json.stderr).map((l) => l.split(" ")[0]).sort(), ["npx", "npx", "npx", "npx"]);
 
       const ja = await cli(["publish", deck.dir], { ...env, LANG: "ja_JP.UTF-8" });
       assert.match(lines(ja.stderr)[0] ?? "", /には slidev が入っていないので、npm の registry の @slidev\/cli @slidev\/theme-seriph slidev-addon-qrcode を npx で使って build します$/);
       assert.equal(server.received.length, 3);
       noToken(text);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says build_failed and does not build when npx cannot fetch the packages", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeUnbuiltDeck(null);
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token, PATH: fakeNpx(), FAIL_FETCH: "1" };
+      const text = await cli(["publish", deck.dir], env);
+      assert.equal(text.status, 1);
+      assert.equal(text.stdout, "");
+      const got = lines(text.stderr);
+      assert.equal(got.length, 4, text.stderr);
+      assert.ok(!got.some((l) => l.includes("slidev build")), text.stderr);
+      assert.equal(
+        got.at(-1),
+        "slidev-spot: npx could not fetch @slidev/cli @slidev/theme-default from the npm registry (exit status 1); its output is above: check the network, npm's proxy settings and the theme and addons in the headmatter, or pass --prebuilt <dist>",
+      );
+      assert.ok(!existsSync(join(deck.dir, "dist")));
+      const json = await cli(["publish", deck.dir, "--json"], env);
+      assert.equal(json.status, 1);
+      // Only npx's own output on stderr.
+      assert.equal(lines(json.stderr).length, 2, json.stderr);
+      assert.equal((JSON.parse(json.stdout) as { error: { code: string } }).error.code, "build_failed");
+      const ja = await cli(["publish", deck.dir], { ...env, LANG: "ja_JP.UTF-8" });
+      assert.match(lines(ja.stderr).at(-1) ?? "", /^slidev-spot: npx が npm の registry から @slidev\/cli @slidev\/theme-default を取れませんでした \(終了コード 1\)/);
+      assert.equal(server.received.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says build_failed after both npx runs when the build run fails, uploading nothing", async () => {
+    const server = await fakeServer();
+    try {
+      const deck = makeUnbuiltDeck(null);
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token, PATH: fakeNpx(), FAIL_BUILD: "1" };
+      const text = await cli(["publish", deck.dir], env);
+      assert.equal(text.status, 1);
+      assert.equal(text.stdout, "");
+      const got = lines(text.stderr);
+      assert.equal(got.length, 6, text.stderr);
+      assert.ok(got.some((l) => l.endsWith("-- slidev --version] cwd=" + deck.dir + " token=unset")), text.stderr);
+      assert.ok(got.some((l) => l.endsWith("-- slidev build] cwd=" + deck.dir + " token=unset")), text.stderr);
+      assert.equal(got.at(-1), `slidev-spot: slidev build failed in ${deck.dir} (exit status 1); its output is above`);
+      assert.ok(!existsSync(join(deck.dir, "dist")));
+      assert.equal(server.received.length, 0);
     } finally {
       await server.close();
     }

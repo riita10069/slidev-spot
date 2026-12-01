@@ -247,9 +247,10 @@ Which `slidev` builds it:
 - The deck's own, `<dir>/node_modules/.bin/slidev`, when there is one.
 - Otherwise, when `<dir>` has no `package.json` (a bare `slides.md`, which Slidev builds with its global install), the latest `@slidev/cli` and the
   packages of the theme and addons the headmatter names (`theme:`, default `default`; `addons:`), fetched from the npm registry with
-  `npx --yes --package @slidev/cli --package <theme> ... -- slidev build`. The names map to packages as Slidev maps them (`seriph` is
+  `npx --yes --package @slidev/cli --package <theme> ... -- slidev --version` and then built with the same command ending in `slidev build`. The names map to packages as Slidev maps them (`seriph` is
   `@slidev/theme-seriph`, `penguin` is `slidev-theme-penguin`); a local theme such as `./theme` needs none. The first build fetches them (a minute
-  or two); npx caches them after that. Without `--json` the CLI says so on standard error first.
+  or two); npx caches them after that. Without `--json` the CLI says so on standard error first. npx runs twice so that the npm that installs
+  has exited before the build starts from npx's cache: together they would need more memory than a 2 GB machine has free.
 - A `<dir>` with a `package.json` but no `node_modules/.bin/slidev` pins its own packages, so it is not built with others: run `npm install` there
   first (`slidev_not_installed`).
 
