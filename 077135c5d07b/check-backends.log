@@ -1,0 +1,32 @@
+npm --prefix ui run build
+
+> slidev-spot-ui@0.0.0 build
+> vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 131 modules transformed.
+rendering chunks...
+computing gzip size...
+../internal/web/dist/.gitkeep                             0.00 kB
+../internal/web/dist/index.html                           0.51 kB │ gzip:  0.31 kB
+../internal/web/dist/assets/ConfirmButton-Dcc9D9-g.css    0.94 kB │ gzip:  0.44 kB
+../internal/web/dist/assets/SettingsPage-Dzqk8D71.css     4.38 kB │ gzip:  1.12 kB
+../internal/web/dist/assets/AdminPage-CuPNvCEu.css       10.44 kB │ gzip:  2.17 kB
+../internal/web/dist/assets/index-B4IDGrfR.css           18.62 kB │ gzip:  3.97 kB
+../internal/web/dist/assets/ConfirmButton-JMZc_gOb.js     2.09 kB │ gzip:  1.05 kB
+../internal/web/dist/assets/SettingsPage-BLQcp8K5.js      6.82 kB │ gzip:  2.65 kB
+../internal/web/dist/assets/AdminPage-C_rPUjpl.js        15.24 kB │ gzip:  4.87 kB
+../internal/web/dist/assets/index-g1yZnHW-.js           140.05 kB │ gzip: 51.74 kB
+
+✓ built in 414ms
+npm --prefix cli run build
+
+> slidev-spot@0.0.0 build
+> rm -rf dist && tsc -p tsconfig.build.json
+
+cd cli && tgz=$(npm pack --silent --pack-destination ../internal/web/cli) && \
+	mv "../internal/web/cli/$tgz" ../internal/web/cli/slidev-spot.tgz
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
+go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	4.517s
