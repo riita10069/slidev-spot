@@ -225,7 +225,7 @@
       "start": "/",
       "file": "manual/share-link.md",
       "screenshots": 2,
-      "when": "git grep -qiE 'share' -- '*.go' ':!*_test.go'",
+      "when": "git grep -qE \"/s/\" -- \"*.go\" \":!*_test.go\" && git grep -qiE \"share\" -- \"*.vue\"",
       "touches": [
         "ui/**",
         "internal/**",
@@ -238,7 +238,7 @@
       "start": "/",
       "file": "manual/permissions.md",
       "screenshots": 2,
-      "when": "git grep -qiE 'visibility' -- '*.go' ':!*_test.go'",
+      "when": "git grep -qiE \"visibility\" -- \"*.go\" \":!*_test.go\" && git grep -qiE \"visibility\" -- \"*.vue\"",
       "touches": [
         "ui/**",
         "internal/**",
