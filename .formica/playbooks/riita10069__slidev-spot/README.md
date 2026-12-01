@@ -58,7 +58,7 @@ builder は、まだ作っていない Storybook や画面や共有リンクの 
 | measure の手順 | Makefile に image-size の target がある |
 | home-loads の手順、design の charter | Vue の画面のファイルがある |
 | first-visit の charter | CLI (cli/package.json) と画面と、Go のコードの検索 (#5) がある。charter はタグと日本語の検索から資料を辿るので、検索より前の Issue には求めない |
-| share-link の charter | Go のコードに共有の処理 (share) がある |
+| share-link の charter | Go に `/s/` の経路があり、画面に共有の操作がある。画面の操作は、名前に Share を含む `.vue` があるか、ui/src の `.vue` か `.ts` が `/s/` の URL を作ることで見る |
 | permissions の charter | Go のコードに閲覧範囲 (visibility) がある |
 | ai-agent の charter | Go のコードに MCP がある |
 

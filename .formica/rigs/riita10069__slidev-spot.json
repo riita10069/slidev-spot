@@ -225,7 +225,7 @@
       "start": "/",
       "file": "manual/share-link.md",
       "screenshots": 2,
-      "when": "git grep -qE \"/s/\" -- \"*.go\" \":!*_test.go\" && git grep -qiE \"share\" -- \"*.vue\"",
+      "when": "git grep -qE \"/s/\" -- \"*.go\" \":!*_test.go\" && { git ls-files -- \"ui/src/*Share*.vue\" | grep -q . || git grep -qE \"/s/\" -- \"ui/src/*.vue\" \"ui/src/*.ts\" \":!*.test.ts\" \":!*.spec.ts\" \":!*.stories.ts\"; }",
       "touches": [
         "ui/**",
         "internal/**",
