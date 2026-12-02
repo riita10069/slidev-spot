@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { chromePaths, findChrome, screenshotName } from '../harness/browser.ts'
+import { contextEnv, contextFrom, tokenCommand, type Context } from '../harness/context.ts'
+import { errorMessage, resultOf } from '../harness/reporter.ts'
+import { parseImageSize, parseResults, passed, summaryMarkdown, tally, type Measurements } from '../harness/report.ts'
+
+const binary: Context = {
+  target: 'binary',
+  appUrl: 'http://localhost:4100',
+  decksUrl: 'http://localhost:4101',
+  admin: { username: 'admin', password: 'pw-123456' },
+  idp: { issuer: 'http://127.0.0.1:4180', clientId: 'c' },
+  outDir: '/tmp/out',
+  bin: '/repo/bin/slidev-spot',
+  dataDir: '/tmp/data',
+}
+
+test('the context goes through the environment and back', () => {
+  assert.deepEqual(contextFrom(contextEnv(binary)), binary)
+  const image: Context = { ...binary, target: 'image', container: 'c1' }
+  delete image.bin
+  delete image.dataDir
+  assert.deepEqual(contextFrom(contextEnv(image)), image)
+  assert.throws(() => contextFrom({}), /E2E_TARGET is not set: run the end-to-end tests with make e2e/)
+  assert.throws(() => contextFrom({ ...contextEnv(binary), E2E_TARGET: 'vm' }), /must be image or binary/)
+})
+
+test('token create runs in the container or against the DATA_DIR', () => {
+  assert.deepEqual(tokenCommand(binary, { user: 'ben', name: 'e2e' }), {
+    file: '/repo/bin/slidev-spot',
+    args: ['token', 'create', '--user', 'ben', '--name', 'e2e'],
+    env: { DATA_DIR: '/tmp/data' },
+  })
+  assert.deepEqual(tokenCommand({ ...binary, target: 'image', container: 'c1' }, { user: 'ben', name: 'e2e', account: 'sso' }), {
+    file: 'docker',
+    args: ['exec', 'c1', '/slidev-spot', 'token', 'create', '--user', 'ben', '--name', 'e2e', '--sso'],
+  })
+})
+
+test('Chrome comes from CHROME_PATH, else the first system path that exists', () => {
+  assert.equal(findChrome({ CHROME_PATH: '/opt/chrome' }, () => true), '/opt/chrome')
+  assert.equal(findChrome({}, (p) => p === '/usr/bin/chromium'), '/usr/bin/chromium')
+  assert.equal(findChrome({}, () => true), chromePaths[0])
+  assert.equal(findChrome({ CHROME_PATH: '' }, () => false), undefined)
+})
+
+test('screenshot names keep only safe characters', () => {
+  assert.equal(screenshotName('a wrong password / shows "an" error'), 'a-wrong-password-shows-an-error.png')
+  assert.equal(screenshotName('***'), 'test.png')
+})
+
+test('make -s image-size lines parse as image or contents', () => {
+  assert.deepEqual(parseImageSize('31.4MB image\n'), { mb: 31.4, of: 'image' })
+  assert.deepEqual(parseImageSize('28MB contents'), { mb: 28, of: 'contents' })
+  assert.equal(parseImageSize('docker: not found'), null)
+})
+
+test('the reporter keeps tests, not suites, with the message of a failure', () => {
+  const details = (extra: object = {}) => ({ duration_ms: 1500, type: 'test', ...extra })
+  assert.deepEqual(resultOf('test:pass', { name: 'ok', file: '/s.ts', details: details() }), {
+    status: 'pass',
+    name: 'ok',
+    file: '/s.ts',
+    seconds: 1.5,
+  })
+  assert.equal(resultOf('test:pass', { name: 's', details: details({ type: 'suite' }) }), null)
+  assert.equal(resultOf('test:start', { name: 's', details: details() }), null)
+  assert.equal(resultOf('test:pass', { name: 'x', skip: true, details: details() })?.status, 'skip')
+  const failure = Object.assign(new Error('test failed'), { cause: new Error('expected 200') })
+  assert.deepEqual(resultOf('test:fail', { name: 'bad', details: details({ error: failure }) }), {
+    status: 'fail',
+    name: 'bad',
+    seconds: 1.5,
+    error: 'expected 200',
+  })
+  assert.equal(errorMessage({ message: 'plain' }), 'plain')
+  assert.equal(errorMessage('a string'), 'a string')
+})
+
+const measurements = (extra: Partial<Measurements> = {}): Measurements => ({
+  target: 'binary',
+  started_at: '2026-01-01T00:00:00.000Z',
+  startup_seconds: 0.432,
+  image_size: { mb: 30.1, of: 'contents' },
+  tests: { passed: 3, failed: 0, skipped: 0 },
+  duration_seconds: 12.34,
+  failures: [],
+  errors: [],
+  ...extra,
+})
+
+test('results are tallied and a run passes only with tests and no failure', () => {
+  const results = parseResults('{"status":"pass","name":"a","seconds":1}\nnot json\n{"status":"fail","name":"b","seconds":2,"error":"x"}\n\n')
+  assert.deepEqual(tally(results), { passed: 1, failed: 1, skipped: 0 })
+  assert.equal(passed(measurements()), true)
+  assert.equal(passed(measurements({ tests: { passed: 0, failed: 0, skipped: 2 } })), false)
+  assert.equal(passed(measurements({ tests: { passed: 2, failed: 1, skipped: 0 } })), false)
+  assert.equal(passed(measurements({ errors: ['make build failed'] })), false)
+})
+
+test('the summary shows the measurements and names failures and errors', () => {
+  const ok = summaryMarkdown(measurements())
+  assert.match(ok, /^### End-to-end tests \(binary\): passed\n/)
+  assert.match(ok, /\| Tests \| 3 passed, 0 failed, 0 skipped \|/)
+  assert.match(ok, /\| Startup \(launch to first 200 of \/healthz\) \| 0\.43 s \|/)
+  assert.match(ok, /\| Image size \| 30\.1 MB \(contents\) \|/)
+  assert.doesNotMatch(ok, /Failed tests|Errors/)
+
+  const bad = summaryMarkdown(
+    measurements({
+      startup_seconds: null,
+      image_size: null,
+      tests: { passed: 1, failed: 1, skipped: 0 },
+      failures: [{ name: 'a | b', file: 'suite/smoke.test.ts', error: 'expected\n200' }],
+      errors: ['docker run failed'],
+    }),
+  )
+  assert.match(bad, /: failed\n/)
+  assert.match(bad, /\| did not start \|/)
+  assert.match(bad, /\| not measured \|/)
+  assert.match(bad, /- docker run failed/)
+  assert.match(bad, /\| a \\\| b \| suite\/smoke\.test\.ts \| expected \|/)
+})

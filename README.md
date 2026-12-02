@@ -342,8 +342,38 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
 | `make build` | Builds the UI into `internal/web/dist`, compiles the CLI (`cli/`, TypeScript) with `tsc` into `cli/dist` and packs it into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
+| `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |
 | `make image-size` | Prints one line: `<N>MB image` (the image size) when docker can build the Dockerfile, otherwise `<N>MB contents` (the size of `bin/slidev-spot`, about everything the image adds to its base). MB is 10^6 bytes. |
+
+### End-to-end tests
+
+`make e2e` runs `test/e2e/harness/run.ts`, which checks the product from the outside, the way people and agents use it:
+
+1. It builds the product: `docker build -t slidev-spot:local .` with `E2E_TARGET=image` (the default), or `make build` with `E2E_TARGET=binary`.
+2. It starts a test OpenID Connect provider (`test/e2e/harness/idp.ts`, Node.js only): discovery, authorize (with `login_hint` for a sign-in
+   over plain HTTP, otherwise a page with a **Sign in as &lt;name&gt;** button per user), token (checks the client secret and PKCE `S256`) and JWKS,
+   with an RS256 key made at start. Its users are aiko (group `sales`), ben (`engineering`) and chika (both).
+   With the image it listens on all interfaces (`0.0.0.0`) while the run lasts and its issuer is the docker bridge gateway (such as
+   `http://172.17.0.1:<port>`), which the browser and the container both reach on a Linux docker host (as in CI; with Docker Desktop the gateway
+   is inside its VM, so use `E2E_TARGET=binary` there); with the binary it is on `127.0.0.1`.
+3. It starts the product with a new admin and the provider as its `OIDC_*` settings: with the image as in [Run it](#run-it)
+   (`docker run -d -p 3000:3000 -p 3001:3001 -v <new volume>:/data -e ADMIN_USERNAME -e ADMIN_PASSWORD -e OIDC_...`, so the tests use
+   `http://localhost:3000` and `:3001`, which must be free), and with the binary on free ports and a new `DATA_DIR` (the `OIDC_*` of the
+   environment are replaced). It waits for `GET /healthz` to answer `200`.
+4. It runs each `test/e2e/suite/*.test.ts` with `node --test`. The tests get the URLs, the admin and a way to make an API token
+   (`token create` through `docker exec` or the binary) from `harness/context.ts`, and browser tests use `browserTest` from `harness/browser.ts`.
+5. It writes `test/e2e/out/`: `measurements.json` (`startup_seconds` from launch to the first `200` of `/healthz`, `image_size` from
+   `make -s image-size` as `image` or `contents` (with the binary: the size of `bin/slidev-spot` as `contents`), the test counts, the failures),
+   `summary.md` (also appended to `$GITHUB_STEP_SUMMARY` when set), `product.log` (the product's log, from `docker logs` with the image), and
+   `screenshots/<test>.png` of every browser test that failed.
+
+It never retries, always removes what it started (the container and volume, or the process and `DATA_DIR`), and exits non-zero when a test failed
+or the product did not build or start. On `Ctrl-C` (or `SIGTERM`) it stops the running step, cleans up and still writes `out/`; a second one exits at once, without removing anything.
+
+The browser is a Chrome already on the machine: `CHROME_PATH`, else `/usr/bin/google-chrome`, `/usr/bin/chromium` and the other usual places.
+Without one, `npx playwright-core install chromium` in `test/e2e` (optional) installs a Chromium that playwright-core then uses.
+`make deps` installs the package (`npm ci --prefix test/e2e`).
 
 ## Dependencies and licenses
 
@@ -404,7 +434,16 @@ The CLI's package (`/cli/slidev-spot.tgz`) has no dependencies: it is the JavaSc
 `cli/package-lock.json` has 3 packages, all dev-only, for the compile and the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
 The tests run the TypeScript sources directly with `node --test` (Node.js strips the types).
 
-### npm packages of the test tools
+### npm packages of the end-to-end tests
 
-`test/e2e` is a private package for the test tools (now `tools/slowest-tests.ts`, which make test-timed runs), run by Node.js directly with no runtime dependencies.
-`test/e2e/package-lock.json` has the same 3 dev-only packages as the CLI's, for the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
+`test/e2e` is a private package for the end-to-end tests (`make e2e`) and the test tools (`tools/slowest-tests.ts`, which make test-timed runs).
+None of it is shipped: nothing in it is in the binary, the image or the CLI. `test/e2e/package-lock.json` has 4 packages, all dev-only:
+
+| Package | Version | License | Used for |
+|---|---|---|---|
+| playwright-core | 1.65.1 | Apache-2.0 | Driving Chrome in `make e2e`. It never downloads a browser by itself. |
+| typescript | 6.0.3 | Apache-2.0 | The type check. |
+| @types/node | 24.19.4 | MIT | The type check. |
+| undici-types | 7.24.6 | MIT | A dependency of @types/node. |
+
+The test IdP (`test/e2e/harness/idp.ts`) and the rest of the harness use only Node.js's own modules; Node.js runs the TypeScript directly.

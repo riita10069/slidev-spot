@@ -1,4 +1,4 @@
-.PHONY: deps test test-timed test-integration build run storybook image-size
+.PHONY: deps test test-timed test-integration e2e build run storybook image-size
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
@@ -81,6 +81,16 @@ test-timed:
 # test cache does not track.
 test-integration: build
 	go test -count=1 -tags integration ./test/integration/...
+
+# The end-to-end tests (test/e2e/harness/run.ts): builds the product, starts
+# the test IdP and the product with SSO pointed at it, and runs
+# test/e2e/suite/*.test.ts in Chrome and over HTTP, writing
+# test/e2e/out/{measurements.json,summary.md,product.log}. E2E_TARGET=image
+# (default) builds and runs the Docker image on ports 3000 and 3001;
+# E2E_TARGET=binary runs bin/slidev-spot on free ports, without docker.
+E2E_TARGET ?= image
+e2e:
+	E2E_TARGET='$(E2E_TARGET)' node test/e2e/harness/run.ts
 
 # The component catalogue, built to ui/storybook-static.
 storybook:

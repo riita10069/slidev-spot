@@ -2,15 +2,17 @@
   "name": "slidev-spot-e2e",
   "private": true,
   "version": "0.0.0",
-  "description": "Tools for slidev-spot's tests: the slowest-test report of make test-timed.",
+  "description": "slidev-spot's end-to-end tests (make e2e) and test tools: the slowest-test report of make test-timed.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:unit": "node --test tools/*.test.ts"
+    "test:unit": "node --test tools/*.test.ts test/*.test.ts",
+    "e2e": "node harness/run.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
+    "playwright-core": "1.65.1",
     "typescript": "6.0.3"
   }
 }
