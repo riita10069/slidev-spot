@@ -1,8 +1,10 @@
-.PHONY: deps test test-integration build run storybook image-size
+.PHONY: deps test test-timed test-integration build run storybook image-size
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
 CLI_TGZ_DIR := internal/web/dist/cli
+UNIT_BUDGET_SECONDS ?= 120
+UNIT_REPORT_DIR := .cache/unit-report
 
 # npm stops when its cache is not writable (a root-owned ~/.npm, as in some
 # sandbox images); keep the cache inside the repo then.
@@ -23,13 +25,56 @@ deps:
 	go mod download
 	npm ci --prefix ui
 	npm ci --prefix cli
+	npm ci --prefix test/e2e
+
+# With TEST_REPORT_DIR=<dir>, each runner also writes a machine-readable
+# report there (go.jsonl, ui.json, cli.xml; read by
+# test/e2e/tools/slowest-tests.ts) and still prints its failures and keeps its
+# exit status. Without it the runners print as they always have.
+ifdef TEST_REPORT_DIR
+report_dir := $(abspath $(TEST_REPORT_DIR))
+# make runs recipes with /bin/sh, which has no pipefail: go test's status is
+# kept in a variable, and its plain output is printed back from the JSON.
+go_test = mkdir -p '$(report_dir)' && { go test -json ./... > '$(report_dir)/go.jsonl'; status=$$?; \
+	node test/e2e/tools/slowest-tests.ts --go-output '$(report_dir)/go.jsonl' && exit $$status; }
+ui_test = npm --prefix ui run test -- --reporter=default --reporter=json --outputFile.json='$(report_dir)/ui.json'
+cli_test = npm --prefix cli test -- --test-reporter=spec --test-reporter-destination=stdout \
+	--test-reporter=junit --test-reporter-destination='$(report_dir)/cli.xml'
+else
+go_test = go test ./...
+ui_test = npm --prefix ui run test
+cli_test = npm --prefix cli test
+endif
 
 test:
-	go test ./...
+	go vet ./...
+	go vet -tags integration ./...
+	$(go_test)
 	npm --prefix ui run typecheck
-	npm --prefix ui run test
+	$(ui_test)
 	npm --prefix cli run typecheck
-	npm --prefix cli test
+	$(cli_test)
+	npm --prefix test/e2e run typecheck
+	npm --prefix test/e2e run test:unit
+
+# make test with reports in $(UNIT_REPORT_DIR), timed: prints the 10 slowest
+# tests (also when a test failed) and how long make test took, both appended
+# to $$GITHUB_STEP_SUMMARY when it is set, and fails when make test failed,
+# the report could not be made or make test took longer than
+# UNIT_BUDGET_SECONDS.
+test-timed:
+	@rm -rf '$(UNIT_REPORT_DIR)' && mkdir -p '$(UNIT_REPORT_DIR)' || exit 1; \
+	start=$$(date +%s%N); \
+	$(MAKE) --no-print-directory test TEST_REPORT_DIR='$(UNIT_REPORT_DIR)'; status=$$?; \
+	end=$$(date +%s%N); \
+	echo; node test/e2e/tools/slowest-tests.ts '$(UNIT_REPORT_DIR)'; report=$$?; \
+	line=$$(awk -v ns=$$((end - start)) -v budget='$(UNIT_BUDGET_SECONDS)' 'BEGIN { \
+		printf "make test took %.1fs (budget %ss)%s", ns / 1e9, budget, (ns / 1e9 > budget ? ": over the budget" : "") }'); \
+	echo "$$line"; \
+	if [ -n "$$GITHUB_STEP_SUMMARY" ]; then printf '%s\n' "$$line" >> "$$GITHUB_STEP_SUMMARY"; fi; \
+	if [ $$status -ne 0 ]; then echo "make test failed (exit $$status)"; exit $$status; fi; \
+	if [ $$report -ne 0 ]; then echo "the slowest-tests report failed (exit $$report)"; exit $$report; fi; \
+	case "$$line" in *"over the budget") exit 1;; esac
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
 # checks it over HTTP. -count=1: the result depends on the binary, which the

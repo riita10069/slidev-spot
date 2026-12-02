@@ -336,8 +336,9 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
 
 | Target | What it does |
 |---|---|
-| `make deps` | Downloads the Go modules and installs the UI and CLI packages (`npm ci`). |
-| `make test` | Go unit tests, the UI and CLI type checks and the UI and CLI unit tests. |
+| `make deps` | Downloads the Go modules and installs the UI, CLI and test tool (`test/e2e`) packages (`npm ci`). |
+| `make test` | `go vet` (also with `-tags integration`), Go unit tests, the UI, CLI and `test/e2e` type checks and their unit tests. With `TEST_REPORT_DIR=<dir>`, the runners also write `go.jsonl`, `ui.json` and `cli.xml` reports there. |
+| `make test-timed` | Runs `make test` with reports in `.cache/unit-report`, prints its 10 slowest tests (fewer when fewer ran) and `make test took Ns (budget Bs)` (both also appended to `$GITHUB_STEP_SUMMARY` when set), and fails when a test failed, the report could not be made, or `make test` took longer than `UNIT_BUDGET_SECONDS` (default 120). |
 | `make build` | Builds the UI into `internal/web/dist`, compiles the CLI (`cli/`, TypeScript) with `tsc` into `cli/dist` and packs it into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
@@ -402,3 +403,8 @@ and typescript (Apache-2.0).
 The CLI's package (`/cli/slidev-spot.tgz`) has no dependencies: it is the JavaScript that `tsc` compiles from `cli/src`, using only Node.js's own modules.
 `cli/package-lock.json` has 3 packages, all dev-only, for the compile and the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
 The tests run the TypeScript sources directly with `node --test` (Node.js strips the types).
+
+### npm packages of the test tools
+
+`test/e2e` is a private package for the test tools (now `tools/slowest-tests.ts`, which make test-timed runs), run by Node.js directly with no runtime dependencies.
+`test/e2e/package-lock.json` has the same 3 dev-only packages as the CLI's, for the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
