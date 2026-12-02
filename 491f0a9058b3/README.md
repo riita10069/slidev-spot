@@ -1,0 +1,56 @@
+# Evidence for 491f0a9058b312e540b92b3ef6f04104c75e29d8
+
+- [charter first-visit 1](3-charter-first-visit-1.png) (image)
+- [charter first-visit 2](3-charter-first-visit-2.png) (image)
+- [charter first-visit 3](3-charter-first-visit-3.png) (image)
+- [charter first-visit 4](3-charter-first-visit-4.png) (image)
+- [charter first-visit 5](3-charter-first-visit-5.png) (image)
+- [charter first-visit 6](3-charter-first-visit-6.png) (image)
+- [charter first-visit 7](3-charter-first-visit-7.png) (image)
+- [charter first-visit 8](3-charter-first-visit-8.png) (image)
+- [charter first-visit 9](3-charter-first-visit-9.png) (image)
+- [charter first-visit 10](3-charter-first-visit-10.png) (image)
+- [charter first-visit 11](3-charter-first-visit-11.png) (image)
+- [charter first-visit 12](3-charter-first-visit-12.png) (image)
+- [charter first-visit 13](3-charter-first-visit-13.png) (image)
+- [charter first-visit 14](3-charter-first-visit-14.png) (image)
+- [charter first-visit 15](3-charter-first-visit-15.png) (image)
+- [charter first-visit 16](3-charter-first-visit-16.png) (image)
+- [charter first-visit 17](3-charter-first-visit-17.png) (image)
+- [charter first-visit 18](3-charter-first-visit-18.png) (image)
+- [playbook home-loads](3-playbook-home-loads.png) (image)
+- [browser session 1](3-session-1.webm) (video)
+- [product log](product.log) (log)
+- [service-oidc log](service-oidc.log) (log)
+- [service-postgres log](service-postgres.log) (log)
+- [service-s3 log](service-s3.log) (log)
+- [check unit](check-unit.log) (log)
+- [check storybook](check-storybook.log) (log)
+- [check backends](check-backends.log) (log)
+- [charter first-visit 1](2-charter-first-visit-1.png) (image)
+- [browser session 1](1-session-1.webm) (video)
+
+Left out:
+- charter first-visit 2: over the image limit
+- charter first-visit 3: over the image limit
+- charter first-visit 4: over the image limit
+- charter first-visit 5: over the image limit
+- charter first-visit 6: over the image limit
+- charter first-visit 7: over the image limit
+- charter first-visit 8: over the image limit
+- charter first-visit 9: over the image limit
+- charter first-visit 10: over the image limit
+- charter first-visit 11: over the image limit
+- charter design-light-en 1: over the image limit
+- charter design-light-en 2: over the image limit
+- charter design-light-en 3: over the image limit
+- charter design-light-en 4: over the image limit
+- charter design-light-en 5: over the image limit
+- charter design-light-en 6: over the image limit
+- charter design-dark-ja 1: over the image limit
+- charter design-dark-ja 2: over the image limit
+- charter design-dark-ja 3: over the image limit
+- charter design-dark-ja 4: over the image limit
+- charter design-dark-ja 5: over the image limit
+- charter design-dark-ja 6: over the image limit
+- playbook home-loads: over the image limit
