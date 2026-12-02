@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,10 @@ const maxBody = 64 << 10
 // api serves /api/*. A request with an Authorization header is checked as a
 // personal API token; any other request passes the write check and, except
 // for the sign-in, the session check before routing, so a signed-out client
-// gets the same 401 for every path and cannot learn which ones exist.
+// gets the same 401 for every path and cannot learn which ones exist. The
+// one exception is GET /api/decks/{id} (see deckRead), which a signed-out
+// client may call to open a public deck; for any other deck, hidden or
+// missing, it answers that same 401.
 type api struct {
 	users     *auth.Service
 	decks     *decks.Service
@@ -66,12 +70,15 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("POST /api/session", a.signIn)
 	m.HandleFunc("DELETE /api/session", a.signOut)
 	m.HandleFunc("GET /api/me", a.me)
+	m.HandleFunc("GET /api/me/groups", a.myGroups)
 	m.HandleFunc("GET /api/tokens", a.listTokens)
 	m.HandleFunc("POST /api/tokens", a.createToken)
 	m.HandleFunc("DELETE /api/tokens/{id}", a.revokeToken)
 	m.HandleFunc("GET /api/decks", a.listDecks)
 	m.HandleFunc("POST /api/decks", a.publishDeck)
 	m.HandleFunc("GET /api/decks/{id}", a.getDeck)
+	m.HandleFunc("GET /api/decks/{id}/visibility", a.getVisibility)
+	m.HandleFunc("PUT /api/decks/{id}/visibility", a.putVisibility)
 	m.HandleFunc("GET /api/admin/users", a.listUsers)
 	m.HandleFunc("POST /api/admin/users", a.createUser)
 	m.HandleFunc("DELETE /api/admin/users/{id}", a.deleteUser)
@@ -112,6 +119,11 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		user, err = a.users.Authenticate(r.Context(), a.sessionToken(r))
+		if errors.Is(err, auth.ErrUnauthenticated) && deckRead(r) {
+			// Signed out: getDeck shows a public deck, and answers the
+			// same 401 as here for any other.
+			user, err = identity.User{}, nil
+		}
 	}
 	if err != nil {
 		a.fail(w, r, err)
@@ -124,6 +136,16 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+}
+
+// deckRead reports whether r is GET /api/decks/{id}, the one route a
+// signed-out client may call: one clean path element after /api/decks/.
+// Anything else, a trailing slash or a dot segment included, stays behind
+// the session check.
+func deckRead(r *http.Request) bool {
+	id, ok := strings.CutPrefix(r.URL.Path, "/api/decks/")
+	return ok && r.Method == http.MethodGet && id != "" && id != "." && id != ".." &&
+		!strings.Contains(id, "/") && path.Clean(r.URL.Path) == r.URL.Path
 }
 
 func safeMethod(m string) bool {

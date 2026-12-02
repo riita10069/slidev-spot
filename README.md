@@ -23,8 +23,9 @@ Everything it keeps (the SQLite database and the deck files) lives in the `/data
 
 ## Signing in
 
-Every page except the sign-in screen needs a session. Signed out, any page (`/`, `/admin`, a path that does not exist) redirects to `/signin`,
-and every `/api` path answers the same `401` (see [API](#api)). For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
+Every page except the sign-in screen and the page of a public deck needs a session. Signed out, any other page (`/`, `/admin`, a path that does not exist,
+the page of a deck that is not public or does not exist) redirects to `/signin`, and every `/api` path answers the same `401` (see [API](#api)), except
+`GET /api/decks/{id}` of a public deck. For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
 the server's redirect drops the query, while a page the app was already showing keeps it), and signing in opens that page, so a link someone sent you still works after you sign in. A `next` that is not a path on the app opens the home page.
 
 - Sign in with a username and password. Usernames are case-insensitive (`Ben` signs in as `ben`).
@@ -135,7 +136,9 @@ So open the app at exactly `PUBLIC_URL` (with the default, `http://localhost:300
 ## API
 
 The JSON API is on the app origin under `/api`. Every path except `POST /api/session` needs a session; signed out, every `/api` path,
-known or not, answers the same `401 {"error":{"code":"unauthenticated","message":"Sign in to continue."}}`. The one exception comes first: a state-changing request
+known or not, answers the same `401 {"error":{"code":"unauthenticated","message":"Sign in to continue."}}`. The one path that answers more signed out
+is `GET /api/decks/{id}` with no `Authorization` header: a `public` deck answers `200`, and any other deck, hidden or missing, answers that same `401`,
+so a signed-out client still cannot tell which decks exist. One check comes before all of this: a state-changing request
 (`POST`, `PUT`, `DELETE`, ...) whose `Origin` or `Referer` is not on `PUBLIC_URL`'s origin, from a browser without either, or with a body that is not
 `Content-Type: application/json` gets `403 forbidden`, signed in or not (see [above](#why-decks-are-on-a-separate-origin)).
 A multipart publish (`POST /api/decks`) is the one body that is not JSON; with the cookie it needs an `Origin` or `Referer` on `PUBLIC_URL`'s origin, even from curl.
@@ -161,10 +164,13 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
-| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt"}`. |
-| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt","owner","visibility"}`. |
+| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
-| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to every caller who may see the deck, naming the deck, its owner and the caller; the decks origin checks the same rule again on every request. A deck you may not see and a missing one are the same `404 not_found`. A deck starts `private` and keeps its visibility when published again. |
+| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to every caller who may see the deck, naming the deck, its owner and the caller; the decks origin checks the same rule again on every request. A deck you may not see and a missing one are the same `404 not_found`. Signed out (no valid session and no `Authorization` header), a `public` deck answers `200` with a grant for no one, and any other deck, hidden or missing, the same `401 unauthenticated` as every signed-out path. A deck starts `private` and keeps its visibility when published again. |
+| `GET /api/decks/{id}/visibility` | Who besides you may see your deck: `{"level","groups":[{"id","name","source"}]}`. `level` is `private` (only you), `groups` (the members of its groups), `signed_in` (anyone signed in) or `public` (anyone, signed out too); `groups` lists the deck's groups by name for the `groups` level and is `[]` otherwise. Someone else's deck and a missing one are the same `404 not_found`. |
+| `PUT /api/decks/{id}/visibility` `{"level","groups":[ids]}` | Sets it and answers `200` with the same shape; it applies from the next request on, to the app, the API and the decks origin. `groups` is only for `groups`, which needs at least one group you are a member of (`GET /api/me/groups`): `400 invalid_groups` otherwise, `400 invalid_visibility` for another level or for groups sent with another level. Someone else's deck and a missing one are the same `404 not_found`, whatever the body. |
+| `GET /api/me/groups` | The groups you are a member of, the ones you may share a deck with, by name: `{"groups":[{"id","name","source"}]}`. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -205,7 +211,7 @@ a wrong command line and `1` otherwise (no such account, an invalid `--name`, no
 
 The decks origin never sees the app's session. `frameUrl` carries a grant signed with HMAC-SHA256 by a key the server makes on its first start
 and keeps in the database, naming the deck, the deck's owner, the viewer and an expiry 60 seconds away. The viewer is a signed-in user, the holder of a share link
-(the link, no user), or no one (a public deck seen signed out); for now the app issues grants to signed-in users only, as `GET /api/decks/{id}` needs a sign-in. The first request with the grant exchanges it
+(the link, no user), or no one (a public deck seen signed out, through `GET /api/decks/{id}` with no session). The first request with the grant exchanges it
 for an entry of the decks origin's own cookie, `slidev_spot_decks` (`__Host-slidev_spot_decks`, `Secure`, `SameSite=None` and `Partitioned`
 when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 decks of one viewer and one owner for an hour each, the newest first; opening a deck again renews it.
 A deck of another owner, or one opened as another viewer (another user, signed out, or through a share link: each link is a viewer of its own), replaces them all. Every deck in the cookie is served on the same

@@ -622,6 +622,8 @@ func TestDomainStatus(t *testing.T) {
 		identity.ErrInvalidTokenName: http.StatusBadRequest,
 		decks.ErrInvalidArchive:      http.StatusBadRequest,
 		decks.ErrTooLarge:            http.StatusRequestEntityTooLarge,
+		decks.ErrInvalidVisibility:   http.StatusBadRequest,
+		decks.ErrInvalidGroups:       http.StatusBadRequest,
 	} {
 		if got := domainStatus(e); got != want {
 			t.Errorf("domainStatus(%s) = %d, want %d", e.Code(), got, want)

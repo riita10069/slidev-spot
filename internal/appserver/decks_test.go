@@ -110,14 +110,16 @@ func deckForm(t *testing.T, name, slides string) []part {
 }
 
 type deckReply struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Title     string   `json:"title"`
-	Tags      []string `json:"tags"`
-	URL       string   `json:"url"`
-	FrameURL  string   `json:"frameUrl"`
-	UpdatedAt string   `json:"updatedAt"`
-	Snippet   string   `json:"snippet"`
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Title      string          `json:"title"`
+	Tags       []string        `json:"tags"`
+	URL        string          `json:"url"`
+	FrameURL   string          `json:"frameUrl"`
+	UpdatedAt  string          `json:"updatedAt"`
+	Snippet    string          `json:"snippet"`
+	Owner      bool            `json:"owner"`
+	Visibility *visibilityJSON `json:"visibility"`
 }
 
 func decodeDeck(t *testing.T, r reply) deckReply {
@@ -554,9 +556,8 @@ func mustUser(t *testing.T, f *apiFixture, username string) identity.User {
 	return u
 }
 
-// Listing, searching and opening a deck follow its visibility, through the
-// API as it is (no visibility in the replies yet). Only the owner gets a
-// frame URL while the decks origin serves owners only.
+// Listing, searching and opening a deck follow its visibility, and whoever
+// may see it gets a grant of it that names them.
 func TestDecksFollowVisibility(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
 	alice, bob, _ := f.usersWithTokens()
@@ -595,9 +596,10 @@ func TestDecksFollowVisibility(t *testing.T) {
 	if got := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)); got.FrameURL == "" {
 		t.Error("the owner got no frame URL")
 	}
-	// Signed out stays the one 401, public or not.
+	// Signed out, only a public deck opens; see TestSignedOutPublicDeck.
+	want(t, f.sendWith("GET", "/api/decks/"+d.ID, nil, "", nil), http.StatusUnauthorized, errBody("unauthenticated"))
 	if err := f.decks.SetVisibility(t.Context(), owner, d.ID, decks.VisibilityPublic, nil); err != nil {
 		t.Fatal(err)
 	}
-	want(t, f.sendWith("GET", "/api/decks/"+d.ID, nil, "", nil), http.StatusUnauthorized, errBody("unauthenticated"))
+	want(t, f.sendWith("GET", "/api/decks/"+d.ID, nil, "", nil), http.StatusOK, "")
 }

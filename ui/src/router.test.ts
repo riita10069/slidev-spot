@@ -91,6 +91,38 @@ describe('router guard', () => {
     expect(router.currentRoute.value.path).toBe('/')
   })
 
+  it('opens a public deck signed out, without a user', async () => {
+    mockFetch({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'GET /api/decks/abc': () =>
+        json(200, {
+          id: 'abc',
+          name: 'talk',
+          title: 'Public talk',
+          tags: [],
+          url: 'http://app.test/decks/abc',
+          frameUrl: 'http://decks.test/?grant=x',
+          updatedAt: '2026-01-01T00:00:00Z',
+          owner: false,
+        }),
+    })
+    const { router, app } = await start('/decks/abc')
+    expect(router.currentRoute.value.path).toBe('/decks/abc')
+    expect(currentUser.value).toBeNull()
+    expect(app.text()).toContain('Public talk')
+  })
+
+  it('sends a signed-out visitor of a deck they may not see to sign in', async () => {
+    mockFetch({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'GET /api/decks/abc': () => apiError(401, 'unauthenticated'),
+    })
+    const { router } = await start('/decks/abc')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(router.currentRoute.value.query).toEqual({ next: '/decks/abc' })
+  })
+
   it('goes to the sign-in page when a later call finds the session gone', async () => {
     let signedIn = true
     mockFetch({

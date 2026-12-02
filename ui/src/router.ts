@@ -16,6 +16,10 @@ declare module 'vue-router' {
     public?: boolean
     // An admin page sends anyone else home; the server gate does the same.
     admin?: boolean
+    // A guest page opens signed out too, without a user; the server serves
+    // it signed out only when there is something to show (a public deck),
+    // and a later 401 still ends on the sign-in page.
+    guest?: boolean
   }
 }
 
@@ -41,7 +45,7 @@ export async function authGuard(to: RouteLocationNormalized) {
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       currentUser.value = null
-      return signInFor(to.fullPath)
+      return to.meta.guest ? true : signInFor(to.fullPath)
     }
   } finally {
     checking = false
@@ -60,8 +64,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       { path: '/admin', component: () => import('./pages/AdminPage.vue'), meta: { admin: true } },
       // Any signed-in user's own settings (API tokens).
       { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
-      // One deck, framed from the decks origin.
-      { path: '/decks/:id', component: DeckPage, props: true },
+      // One deck, framed from the decks origin; signed out for a public deck.
+      { path: '/decks/:id', component: DeckPage, props: true, meta: { guest: true } },
       // Pages that do not exist (yet) go home; the server has already
       // checked the session for them.
       { path: '/:rest(.*)*', redirect: '/' },

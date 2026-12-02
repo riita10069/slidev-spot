@@ -46,6 +46,8 @@ type Repository interface {
 	SetVisibility(ctx context.Context, deckID string, v Visibility, groupIDs []int64) error
 	// DeckGroups returns the deck's groups, by name.
 	DeckGroups(ctx context.Context, deckID string) ([]identity.Group, error)
+	// UserGroups returns the groups the user is a member of, by name.
+	UserGroups(ctx context.Context, userID int64) ([]identity.Group, error)
 	// CreateShareLink stores l (its ID is ignored) by the digest of its
 	// token and returns it with its ID. A missing deck returns ErrNotFound.
 	CreateShareLink(ctx context.Context, l ShareLink, tokenHash string) (ShareLink, error)

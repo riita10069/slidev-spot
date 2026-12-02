@@ -294,3 +294,25 @@ func TestSetVisibilityStore(t *testing.T) {
 		t.Errorf("UserGroupIDs(no groups) = %#v", got)
 	}
 }
+
+// UserGroups lists the user's own groups, by name, local and IdP alike.
+func TestUserGroups(t *testing.T) {
+	s, ctx := openTest(t)
+	u := mustUser(t, s, ctx, "u", identity.RoleUser)
+	other := mustUser(t, s, ctx, "other", identity.RoleUser)
+	if got := must(s.UserGroups(ctx, u.ID)); got == nil || len(got) != 0 {
+		t.Errorf("UserGroups(no groups) = %#v", got)
+	}
+	zed := mustGroup(t, s, ctx, "zed")
+	alpha := mustGroup(t, s, ctx, "alpha")
+	theirs := mustGroup(t, s, ctx, "theirs")
+	for _, m := range []struct{ g, u int64 }{{zed.ID, u.ID}, {alpha.ID, u.ID}, {theirs.ID, other.ID}} {
+		if err := s.AddMember(ctx, m.g, m.u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := must(s.UserGroups(ctx, u.ID))
+	if len(got) != 2 || got[0] != alpha || got[1] != zed {
+		t.Errorf("UserGroups = %+v, want alpha, zed", got)
+	}
+}

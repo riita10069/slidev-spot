@@ -122,6 +122,15 @@ func (s *Service) Visibility(ctx context.Context, actor identity.User, id string
 	return d.Visibility, groups, nil
 }
 
+// Groups returns the groups the actor is a member of, by name: the ones
+// SetVisibility accepts for the actor's decks. A signed-out actor has none.
+func (s *Service) Groups(ctx context.Context, actor identity.User) ([]identity.Group, error) {
+	if actor.ID <= 0 {
+		return []identity.Group{}, nil
+	}
+	return s.repo.UserGroups(ctx, actor.ID)
+}
+
 // SetVisibility sets who may see the actor's deck. Only the owner may;
 // anyone else gets ErrNotFound. The groups level needs at least one group,
 // each one the actor is a member of (ErrInvalidGroups); other levels take

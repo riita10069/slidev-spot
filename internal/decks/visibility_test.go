@@ -83,6 +83,21 @@ func TestViewerOf(t *testing.T) {
 	}
 }
 
+// Groups lists the actor's own groups, the ones a deck may be shared with.
+func TestGroups(t *testing.T) {
+	f := setup(t)
+	alice, bob := f.user(t, "alice"), f.user(t, "bob")
+	team := f.group(t, "team", alice, bob)
+	f.group(t, "theirs", bob)
+	got, err := f.svc.Groups(f.ctx, alice)
+	if err != nil || len(got) != 1 || got[0] != team {
+		t.Errorf("Groups(alice) = %+v, %v", got, err)
+	}
+	if got, err := f.svc.Groups(f.ctx, identity.User{}); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("Groups(signed out) = %#v, %v", got, err)
+	}
+}
+
 // group creates a local group with the members.
 func (f *fixture) group(t *testing.T, name string, members ...identity.User) identity.Group {
 	t.Helper()

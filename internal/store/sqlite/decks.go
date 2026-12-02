@@ -123,8 +123,19 @@ func (s *Store) SetVisibility(ctx context.Context, deckID string, v decks.Visibi
 
 // DeckGroups implements decks.Repository.
 func (s *Store) DeckGroups(ctx context.Context, deckID string) ([]identity.Group, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.source FROM deck_groups dg
+	return s.groups(ctx, `SELECT g.id, g.name, g.source FROM deck_groups dg
 		JOIN groups g ON g.id = dg.group_id WHERE dg.deck_id = ? ORDER BY g.name, g.id`, deckID)
+}
+
+// UserGroups implements decks.Repository.
+func (s *Store) UserGroups(ctx context.Context, userID int64) ([]identity.Group, error) {
+	return s.groups(ctx, `SELECT g.id, g.name, g.source FROM group_members m
+		JOIN groups g ON g.id = m.group_id WHERE m.user_id = ? ORDER BY g.name, g.id`, userID)
+}
+
+// groups runs query, which selects id, name and source, with arg; never nil.
+func (s *Store) groups(ctx context.Context, query string, arg any) ([]identity.Group, error) {
+	rows, err := s.db.QueryContext(ctx, query, arg)
 	if err != nil {
 		return nil, err
 	}
