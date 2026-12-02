@@ -1,8 +1,12 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+<<<<<<< HEAD
     "rootDir": "src",
     "outDir": "dist"
+=======
+    "rootDir": "src"
+>>>>>>> origin/main
   },
   "include": ["src/**/*.ts"]
 }

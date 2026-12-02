@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -649,6 +650,7 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
+<<<<<<< HEAD
 	// SC-005: anyone can fetch the CLI, and the package holds only the CLI.
 	t.Run("CLI tarball", func(t *testing.T) {
 		res, body := get(t, client, app+"/cli/slidev-spot.tgz", nil)
@@ -662,6 +664,115 @@ func TestProduct(t *testing.T) {
 		}
 		tr := tar.NewReader(zr)
 		var names []string
+=======
+	// SC-002: a search finds the owner's deck by its words and its tag,
+	// and gives another user a reply equal to one that matches nothing.
+	t.Run("search decks", func(t *testing.T) {
+		tokenFor := func(user string) map[string]string {
+			t.Helper()
+			cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "search")
+			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("token create --user %s: %v", user, err)
+			}
+			return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(out))}
+		}
+		send := func(method, url string, body []byte, headers map[string]string) (*http.Response, string) {
+			t.Helper()
+			req, err := http.NewRequest(method, url, bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, string(b)
+		}
+		admin := tokenFor("admin")
+		slides := []byte("---\ntitle: Search case study\ntags: [sales, Field]\n---\n\n# Intro\n\nお客様の導入事例です。\n\n---\n\n# Speed\n\nWe cache everything.\n")
+		body, ct := deckForm(t, "search-study", slides, map[string][]byte{"index.html": []byte("<p>study")})
+		res, out := send("POST", app+"/api/decks", body, map[string]string{"Content-Type": ct, "Authorization": admin["Authorization"]})
+		var d struct {
+			ID, Title string
+			Tags      []string
+		}
+		if res.StatusCode != http.StatusCreated || json.Unmarshal([]byte(out), &d) != nil || !slices.Equal(d.Tags, []string{"sales", "field"}) {
+			t.Fatalf("publish = %d %s", res.StatusCode, out)
+		}
+
+		search := func(who map[string]string, params ...string) (*http.Response, string) {
+			t.Helper()
+			v := url.Values{}
+			for i := 0; i+1 < len(params); i += 2 {
+				v.Add(params[i], params[i+1])
+			}
+			return get(t, client, app+"/api/decks?"+v.Encode(), who)
+		}
+		type found struct {
+			Decks []struct {
+				ID, Snippet string
+				Tags        []string
+			}
+		}
+		for _, tt := range []struct {
+			params  []string
+			snippet string
+		}{
+			{[]string{"q", "導入"}, "お客様の導入事例です。"},
+			{[]string{"q", "CACHE 導入"}, "導入事例"},
+			{[]string{"tag", "sales"}, ""},
+			{[]string{"q", "speed", "tag", "field"}, "Speed"},
+		} {
+			res, out := search(admin, tt.params...)
+			var got found
+			if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil || len(got.Decks) != 1 ||
+				got.Decks[0].ID != d.ID || !strings.Contains(got.Decks[0].Snippet, tt.snippet) || (tt.snippet == "" && got.Decks[0].Snippet != "") {
+				t.Errorf("admin's search %q = %d %s", tt.params, res.StatusCode, out)
+			}
+		}
+		if res, out := search(admin, "q", strings.Repeat("x", 1025)); res.StatusCode != http.StatusBadRequest || !isAPIError(out, "invalid_request") {
+			t.Errorf("a q over 1024 bytes = %d %s, want 400", res.StatusCode, out)
+		}
+
+		res, out = send("POST", app+"/api/admin/users", []byte(`{"username":"carol","password":"carol-password-1","role":"user"}`),
+			map[string]string{"Content-Type": "application/json", "Authorization": admin["Authorization"]})
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("create carol = %d %s", res.StatusCode, out)
+		}
+		carol := tokenFor("carol")
+		emptyRes, empty := search(carol, "q", "zzz-nothing")
+		if emptyRes.StatusCode != http.StatusOK || empty != `{"decks":[]}`+"\n" {
+			t.Fatalf("carol's search for nothing = %d %q", emptyRes.StatusCode, empty)
+		}
+		for _, params := range [][]string{{"q", "導入"}, {"tag", "sales"}, {"q", d.Title}, {"q", "cache", "tag", "field"}} {
+			res, out := search(carol, params...)
+			if res.StatusCode != emptyRes.StatusCode || out != empty || strings.Contains(out, d.ID) || strings.Contains(out, d.Title) {
+				t.Errorf("carol's search %q = %d %q, want %d %q", params, res.StatusCode, out, emptyRes.StatusCode, empty)
+			}
+		}
+	})
+
+	// The CLI is the server's own npm package, which npx runs from
+	// /cli/slidev-spot.tgz; here node runs it unpacked, against the server.
+	t.Run("CLI from the server publishes a deck", func(t *testing.T) {
+		res, pkg := get(t, client, app+"/cli/slidev-spot.tgz", nil)
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/gzip" {
+			t.Fatalf("GET /cli/slidev-spot.tgz signed out = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+		}
+		cli := t.TempDir()
+		zr, err := gzip.NewReader(strings.NewReader(pkg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr := tar.NewReader(zr)
+>>>>>>> origin/main
 		var manifest []byte
 		for {
 			h, err := tr.Next()
@@ -669,6 +780,7 @@ func TestProduct(t *testing.T) {
 				break
 			}
 			if err != nil {
+<<<<<<< HEAD
 				t.Fatalf("reading the tarball after %q: %v", names, err)
 			}
 			names = append(names, h.Name)
@@ -870,6 +982,89 @@ func TestProduct(t *testing.T) {
 		}
 		if out := logs.String(); strings.Contains(out, token) {
 			t.Errorf("the server log shows the npx token:\n%s", out)
+=======
+				t.Fatal(err)
+			}
+			rel, ok := strings.CutPrefix(h.Name, "package/")
+			if !ok || h.Typeflag != tar.TypeReg || !filepath.IsLocal(rel) {
+				t.Fatalf("unexpected entry %q in the CLI package", h.Name)
+			}
+			b, err := io.ReadAll(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rel == "package.json" {
+				manifest = b
+			}
+			if err := os.MkdirAll(filepath.Join(cli, filepath.Dir(rel)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(cli, rel), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var meta struct {
+			Name string            `json:"name"`
+			Bin  map[string]string `json:"bin"`
+		}
+		if json.Unmarshal(manifest, &meta) != nil || meta.Name != "slidev-spot" || meta.Bin["slidev-spot"] == "" {
+			t.Fatalf("the package's package.json = %s", manifest)
+		}
+
+		deck := filepath.Join(t.TempDir(), "cli-talk")
+		for path, body := range map[string]string{
+			"slides.md":        "---\ntitle: Made with the CLI\ntags: [cli-made]\n---\n\n# Hello\n\n振り返りの資料です。\n",
+			"dist/index.html":  "<p>cli",
+			"dist/assets/a.js": "console.log(1)",
+		} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(deck, path)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(deck, path), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tokenCmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "cli")
+		tokenCmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		tok, err := tokenCmd.Output()
+		if err != nil {
+			t.Fatalf("token create: %v", err)
+		}
+		token := strings.TrimSpace(string(tok))
+		run := func(envToken string, args ...string) string {
+			t.Helper()
+			cmd := exec.Command("node", append([]string{filepath.Join(cli, meta.Bin["slidev-spot"])}, args...)...)
+			cmd.Dir = t.TempDir()
+			cmd.Env = append(os.Environ(), "SLIDEV_SPOT_URL="+app, "SLIDEV_SPOT_TOKEN="+envToken)
+			var out, errOut bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &errOut
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("slidev-spot %v: %v\n%s", args, err, errOut.String())
+			}
+			return out.String()
+		}
+		publish := func() string {
+			t.Helper()
+			return run(token, "publish", "--prebuilt", filepath.Join(deck, "dist"))
+		}
+		out := publish()
+		m := regexp.MustCompile(`^Published "Made with the CLI" as cli-talk \[cli-made\]\n` + regexp.QuoteMeta(app) + `/decks/([^/\n]+)\n$`).FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("slidev-spot publish printed %q", out)
+		}
+		if out := publish(); !strings.HasPrefix(out, `Replaced "Made with the CLI" as cli-talk`) || !strings.Contains(out, "/decks/"+m[1]+"\n") {
+			t.Errorf("publishing again printed %q, want the same deck replaced", out)
+		}
+		bearer := map[string]string{"Authorization": "Bearer " + token}
+		res, body := get(t, client, app+"/api/decks?q="+url.QueryEscape("振り返り"), bearer)
+		if res.StatusCode != http.StatusOK || !strings.Contains(body, `"id":"`+m[1]+`"`) || !strings.Contains(body, "振り返りの資料です。") {
+			t.Errorf("searching for the CLI's deck = %d %s", res.StatusCode, body)
+		}
+		// The CLI finds it too, with --token winning over a wrong variable.
+		want := "Made with the CLI [cli-made]\n  " + app + "/decks/" + m[1] + "\n  Hello 振り返りの資料です。\n"
+		if out := run("ssp_wrong", "search", "振り返り", "--tag", "cli-made", "--token", token); out != want {
+			t.Errorf("slidev-spot search printed %q, want %q", out, want)
+>>>>>>> origin/main
 		}
 	})
 

@@ -7,7 +7,9 @@ import AppButton from '../atoms/AppButton.vue'
 // the app, so the sandbox keeps its scripts and its own origin (Slidev
 // needs both) and nothing more: no top navigation, popups or forms. Focus
 // moves into the frame once it loads, so the arrow keys, Space and Page
-// Up/Down turn the slides straight away.
+// Up/Down turn the slides straight away. The heading slot (the deck's
+// title) shares the row above the stage with the Full screen button, so the
+// stage gets the rest of the screen's height.
 defineProps<{ src: string; title: string }>()
 const { t } = useI18n()
 
@@ -31,6 +33,15 @@ async function fullScreen() {
 
 <template>
   <div class="deck-frame">
+    <div class="top">
+      <div class="heading"><slot name="heading" /></div>
+      <AppButton class="full-screen" @click="fullScreen">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+          <path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" />
+        </svg>
+        {{ t('deck.fullscreen') }}
+      </AppButton>
+    </div>
     <div class="stage">
       <iframe
         ref="frame"
@@ -42,21 +53,18 @@ async function fullScreen() {
         @load="focusFrame"
       />
     </div>
-    <div class="bar">
-      <p class="keys">{{ t('deck.keys') }}</p>
-      <AppButton class="full-screen" @click="fullScreen">
-        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-          <path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" />
-        </svg>
-        {{ t('deck.fullscreen') }}
-      </AppButton>
-    </div>
+    <p class="keys">{{ t('deck.keys') }}</p>
   </div>
 </template>
 
 <style scoped>
 .deck-frame {
-  --stage-width: min(100%, max(20rem, calc((100dvh - 20rem) * 16 / 9)));
+  /* 17rem: the app's header, the back link, the row of the title and the
+     Full screen button (one line of title), and a margin below, so the whole
+     stage is in view on a laptop; the key hint and the tags may sit below
+     the fold. A title of two lines pushes the stage's bottom edge down by a
+     line. */
+  --stage-width: min(100%, max(20rem, calc((100dvh - 17rem) * 16 / 9)));
   display: flex;
   flex-direction: column;
   /* On the page's left edge, under the deck's title and the back link. */
@@ -82,7 +90,7 @@ async function fullScreen() {
   height: 100%;
   border: 0;
 }
-.bar {
+.top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -90,8 +98,12 @@ async function fullScreen() {
   gap: var(--space-3) var(--space-5);
   width: var(--stage-width);
 }
-.keys {
+.heading {
   flex: 1 1 16rem;
+  min-width: 0;
+}
+.keys {
+  width: var(--stage-width);
   color: var(--color-text-subtle);
   font-size: var(--text-sm);
   line-height: 1.5;

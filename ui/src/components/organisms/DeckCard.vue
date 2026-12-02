@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { Deck } from '../../api/client'
 import { useI18n } from '../../i18n'
+import TagList from '../molecules/TagList.vue'
 
 // One deck in the home grid: a 16:9 preview with the title in large type
 // (no iframe: a list of live decks would be slow and run every deck's
-// script), then the name and when it was last published. The whole card opens the
-// deck page.
+// script), then the name, when it was last published, the search snippet
+// and the tags. The preview is the deck's link and its ::after stretches
+// over the whole card, so a click anywhere opens the deck page; the tags
+// are their own links on top of it (a link may not hold another).
 const props = defineProps<{ deck: Deck }>()
 const { locale, t } = useI18n()
 
@@ -18,20 +21,23 @@ function updated(): string {
 </script>
 
 <template>
-  <RouterLink class="deck-card" :to="`/decks/${encodeURIComponent(deck.id)}`">
-    <span class="preview">
+  <article class="deck-card">
+    <RouterLink class="deck-link" :to="`/decks/${encodeURIComponent(deck.id)}`">
       <span class="mark" aria-hidden="true" />
       <span class="title">{{ deck.title }}</span>
-    </span>
-    <span class="meta">
+    </RouterLink>
+    <div class="meta">
       <span class="name">{{ deck.name }}</span>
       <time class="updated" :datetime="deck.updatedAt">{{ t('deck.updated', { date: updated() }) }}</time>
-    </span>
-  </RouterLink>
+      <p v-if="deck.snippet" class="snippet">{{ deck.snippet }}</p>
+    </div>
+    <TagList v-if="deck.tags.length > 0" class="tags" :tags="deck.tags" />
+  </article>
 </template>
 
 <style scoped>
 .deck-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -41,7 +47,6 @@ function updated(): string {
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
   color: var(--color-text);
-  text-decoration: none;
   transition:
     transform var(--duration-base) var(--ease-out),
     border-color var(--duration-base) var(--ease-out);
@@ -50,15 +55,16 @@ function updated(): string {
   border-color: var(--color-border-strong);
   transform: translateY(-2px);
 }
-.deck-card:active {
+.deck-card:has(.deck-link:active) {
   transform: translateY(0) scale(0.99);
 }
-.deck-card:focus-visible {
+/* The card shows the link's focus: an outline on the link itself would be
+   cut by the card's rounded overflow. */
+.deck-card:has(.deck-link:focus-visible) {
   outline: 3px solid var(--color-accent);
   outline-offset: 3px;
 }
-.preview {
-  position: relative;
+.deck-link {
   display: flex;
   align-items: flex-end;
   aspect-ratio: 16 / 9;
@@ -67,7 +73,23 @@ function updated(): string {
   background:
     radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 60%),
     var(--color-surface-raised);
-  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+}
+.deck-link:focus-visible {
+  outline: none;
+}
+/* Without :has the link shows its own focus, inside the card's edge. */
+@supports not selector(:has(a)) {
+  .deck-link:focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: -3px;
+  }
+}
+.deck-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 .title {
   display: -webkit-box;
@@ -107,5 +129,24 @@ function updated(): string {
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
+}
+.snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+/* Above the deck link's overlay, so each tag is its own target. */
+.tags {
+  position: relative;
+  z-index: 1;
+  padding: 0 var(--space-5) var(--space-5);
 }
 </style>

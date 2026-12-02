@@ -4,12 +4,25 @@ export const ja: Messages = {
   'home.title': '資料',
   'home.empty.title': 'まだ資料がありません',
   'home.empty.description':
+<<<<<<< HEAD
     '設定で個人の API トークンを作り、Slidev の資料のフォルダでこの 3 行を実行します。資料が build されて置かれ、ここに並んですぐに開けます。',
+=======
+    'Slidev の資料のフォルダで、コマンドに build させて個人の API トークンで置くと、ここに並んですぐに開けます。',
+>>>>>>> origin/main
   'home.empty.token': '設定でトークンを作る',
   'home.empty.docs': '置き方の説明',
   'home.loading': '資料を読み込んでいます…',
   'home.failed': '資料を読み込めませんでした。',
   'home.retry': 'もう一度',
+  'search.label': '資料を検索',
+  'search.placeholder': 'タイトル・本文・タグで検索',
+  'search.clear': '検索語を消す',
+  'search.searching': '検索しています…',
+  'search.empty.title': '見つかりませんでした',
+  'search.empty.description': '短い言葉や別の言葉で試してください。',
+  'tags.label': 'タグ',
+  'tags.heading': 'タグ「{tag}」の資料',
+  'tags.showAll': 'すべての資料を表示',
   'code.copy': 'コピー',
   'publish.copyUrl': 'サーバーの URL を設定する行をコピー',
   'publish.copyToken': 'トークンを設定する行をコピー',

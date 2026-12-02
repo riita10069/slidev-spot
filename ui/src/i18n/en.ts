@@ -4,12 +4,25 @@ export const en = {
   'home.title': 'Decks',
   'home.empty.title': 'No decks yet',
   'home.empty.description':
+<<<<<<< HEAD
     "Create a personal API token in Settings, then run these lines in your Slidev deck's folder. The deck is built, published, and shows up here, ready to open.",
+=======
+    'In your Slidev deck’s folder, let the command line build it and publish it with a personal API token. It shows up here, ready to open.',
+>>>>>>> origin/main
   'home.empty.token': 'Create a token in Settings',
   'home.empty.docs': 'How publishing works',
   'home.loading': 'Loading your decks…',
   'home.failed': 'Could not load your decks.',
   'home.retry': 'Try again',
+  'search.label': 'Search decks',
+  'search.placeholder': 'Search by title, text or tag',
+  'search.clear': 'Clear the search',
+  'search.searching': 'Searching…',
+  'search.empty.title': 'No decks found',
+  'search.empty.description': 'Try a shorter or different word.',
+  'tags.label': 'Tags',
+  'tags.heading': 'Tagged {tag}',
+  'tags.showAll': 'Show all decks',
   'code.copy': 'Copy',
   'code.copied': 'Copied',
   'publish.copyUrl': 'Copy the line that sets the server address',

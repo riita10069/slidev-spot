@@ -1,4 +1,5 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/vue3-vite'
+import { useRouter } from 'vue-router'
 import type { Deck, Me } from '../api/client'
 import { currentUser } from '../session'
 import { fakeDeckFetch, sampleDecks } from '../test/fake-deck-api'
@@ -28,6 +29,22 @@ const failing: Decorator = (story) => {
   return { components: { story }, template: '<story />' }
 }
 
+// Opens Home at an address with a query (a tag link, a search), before the
+// page loads.
+const at =
+  (query: Record<string, string>): Decorator =>
+  (story) => ({
+    components: { story },
+    setup: () => {
+      void useRouter().replace({ path: '/', query })
+    },
+    template: '<story />',
+  })
+
+const tagged = at({ tag: 'sales' })
+const searching = at({ q: 'retail' })
+const nothingFound = at({ q: 'quarterly roadmap' })
+
 const aiko: Me = { id: 2, username: 'aiko', role: 'user', source: 'local' }
 const admin: Me = { id: 1, username: 'admin', role: 'admin', source: 'local' }
 
@@ -44,6 +61,30 @@ type Story = StoryObj<typeof meta>
 export const Decks: Story = {}
 
 export const DecksJapaneseDark: Story = { globals: { locale: 'ja', theme: 'dark' } }
+
+// What a tag link opens: only the decks with that tag.
+export const Tagged: Story = { decorators: [tagged] }
+
+export const TaggedJapaneseDark: Story = { decorators: [tagged], globals: { locale: 'ja', theme: 'dark' } }
+
+// Words in the box: the hits in the server's order, each with a snippet.
+export const Searching: Story = { decorators: [searching] }
+
+export const SearchingJapaneseDark: Story = {
+  decorators: [at({ q: 'リポジトリ' })],
+  globals: { locale: 'ja', theme: 'dark' },
+}
+
+export const SearchingMobile: Story = { decorators: [searching], globals: { viewport: { value: 'mobile1' } } }
+
+// A search within a tag.
+export const TaggedSearch: Story = { decorators: [at({ tag: 'sales', q: 'design' })] }
+
+// No hits: the same answer whether or not some deck the user cannot see
+// would match.
+export const NotFound: Story = { decorators: [nothingFound] }
+
+export const NotFoundJapaneseDark: Story = { decorators: [nothingFound], globals: { locale: 'ja', theme: 'dark' } }
 
 export const DecksMobile: Story = { globals: { viewport: { value: 'mobile1' } } }
 

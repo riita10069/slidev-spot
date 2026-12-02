@@ -30,6 +30,25 @@ describe('DeckPage', () => {
     document.body.innerHTML = ''
   })
 
+  it('links each of the deck\'s tags to Home with that tag', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
+      'GET /api/decks?tag=q4': () => json(200, { decks: [deck] }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    const tags = app.findAll('.tag-list a.tag')
+    expect(tags.map((a) => [a.text(), a.attributes('href')])).toEqual([
+      ['sales', '/?tag=sales'],
+      ['q4', '/?tag=q4'],
+    ])
+    expect(app.find('a.tag[aria-current]').exists()).toBe(false)
+    await tags[1]!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/?tag=q4')
+    expect(app.get('.filter h2').text()).toBe('Tagged q4')
+  })
+
   it('frames the deck with its title and a link home', async () => {
     mockFetch({
       'GET /api/me': () => json(200, aiko),
@@ -37,6 +56,9 @@ describe('DeckPage', () => {
     })
     const { app } = await open(`/decks/${deck.id}`)
     expect(app.get('h1').text()).toBe(deck.title)
+    // The title shares the row above the deck with Full screen, so the deck gets the height.
+    expect(app.find('.deck-frame .top h1').exists()).toBe(true)
+    expect(app.find('.deck-frame .top .full-screen').exists()).toBe(true)
     expect(app.get('a.back').attributes('href')).toBe('/')
     const iframe = app.get('iframe')
     expect(iframe.attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')

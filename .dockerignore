@@ -9,5 +9,9 @@ cli/dist
 cli/.test-out
 internal/web/dist/*
 !internal/web/dist/.gitkeep
+<<<<<<< HEAD
 internal/web/cli/*
 !internal/web/cli/.gitkeep
+=======
+cli/dist
+>>>>>>> origin/main

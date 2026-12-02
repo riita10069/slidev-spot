@@ -168,7 +168,7 @@ describe('deck api', () => {
   })
 
   it('lists decks and gets one with its frame URL', async () => {
-    const deck = { id: 'a1b2', name: 'q4', title: 'Q4 plan', url: '/decks/a1b2', updatedAt: '2026-11-30T09:12:00Z' }
+    const deck = { id: 'a1b2', name: 'q4', title: 'Q4 plan', tags: ['sales'], url: '/decks/a1b2', updatedAt: '2026-11-30T09:12:00Z' }
     const frameUrl = 'http://127.0.0.1:3001/?spot_grant=g'
     const calls = mockFetch({
       'GET /api/decks': () => json(200, { decks: [deck] }),
@@ -177,6 +177,29 @@ describe('deck api', () => {
     expect(await api.listDecks()).toEqual([deck])
     expect(await api.getDeck('a1b2')).toEqual({ ...deck, frameUrl })
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/decks', 'GET /api/decks/a1b2'])
+  })
+
+  it('searches with only the parts of the query that are given', async () => {
+    const hit = { id: 'a1b2', name: 'q4', title: 'Q4 plan', tags: ['導入'], url: '/decks/a1b2', updatedAt: '2026-11-30T09:12:00Z', snippet: '… plan' }
+    const found = () => json(200, { decks: [hit] })
+    const calls = mockFetch({
+      'GET /api/decks': () => json(200, { decks: [] }),
+      'GET /api/decks?q=q4+plan': found,
+      'GET /api/decks?tag=%E5%B0%8E%E5%85%A5': found,
+      'GET /api/decks?q=a%26tag%3Db+%23c&tag=x%2Fy': found,
+    })
+    expect(await api.searchDecks({ q: 'q4 plan' })).toEqual([hit])
+    expect(await api.searchDecks({ q: '', tag: '導入' })).toEqual([hit])
+    expect(await api.searchDecks({ q: 'a&tag=b #c', tag: 'x/y' })).toEqual([hit])
+    expect(await api.searchDecks({ q: '  ', tag: '' })).toEqual([])
+    expect(await api.searchDecks({})).toEqual([])
+    expect(calls.map((c) => c.path)).toEqual([
+      '/api/decks?q=q4+plan',
+      '/api/decks?tag=%E5%B0%8E%E5%85%A5',
+      '/api/decks?q=a%26tag%3Db+%23c&tag=x%2Fy',
+      '/api/decks',
+      '/api/decks',
+    ])
   })
 
   it('escapes the id in the path', async () => {

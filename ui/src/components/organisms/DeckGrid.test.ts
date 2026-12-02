@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Deck } from '../../api/client'
 import { sampleDecks } from '../../test/fake-deck-api'
@@ -10,27 +10,33 @@ function grid(decks: Deck[]) {
     history: createMemoryHistory(),
     routes: [{ path: '/:rest(.*)*', component: { render: () => null } }],
   })
-  return mount(DeckGrid, { props: { decks }, global: { plugins: [router] } })
+  return mount(DeckGrid, { props: { decks }, attachTo: document.body, global: { plugins: [router] } })
 }
 
+type Grid = { focusFirst(): boolean }
+
 describe('DeckGrid', () => {
-  it('shows one card per deck, the newest first, without iframes', () => {
-    const w = grid([sampleDecks[2]!, sampleDecks[0]!, sampleDecks[1]!])
-    expect(w.findAll('li a.deck-card').map((a) => a.attributes('href'))).toEqual(
-      sampleDecks.map((d) => `/decks/${d.id}`),
-    )
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('shows one card per deck in the given order, without iframes', () => {
+    // Not newest first: the server orders search results by how well they match.
+    const decks = [sampleDecks[2]!, sampleDecks[0]!, sampleDecks[1]!]
+    const w = grid(decks)
+    expect(w.findAll('li a.deck-link').map((a) => a.attributes('href'))).toEqual(decks.map((d) => `/decks/${d.id}`))
     expect(w.find('iframe').exists()).toBe(false)
   })
 
-  it('keeps the given order for decks updated in the same second', () => {
-    const at = '2026-11-30T09:12:00Z'
-    const same = sampleDecks.map((d) => ({ ...d, updatedAt: at })).reverse()
-    expect(grid(same).findAll('a.deck-card').map((a) => a.attributes('href'))).toEqual(
-      same.map((d) => `/decks/${d.id}`),
-    )
+  it('focuses the first card link', () => {
+    const w = grid(sampleDecks)
+    expect((w.vm as unknown as Grid).focusFirst()).toBe(true)
+    expect(document.activeElement).toBe(w.get('a.deck-link').element)
   })
 
-  it('shows nothing for no decks', () => {
-    expect(grid([]).findAll('li')).toHaveLength(0)
+  it('shows nothing for no decks, and has nothing to focus', () => {
+    const w = grid([])
+    expect(w.findAll('li')).toHaveLength(0)
+    expect((w.vm as unknown as Grid).focusFirst()).toBe(false)
   })
 })

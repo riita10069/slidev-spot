@@ -42,7 +42,8 @@
     "manual/design.md",
     "e2e/publish.mjs",
     "e2e/session.mjs",
-    "e2e/timed.mjs"
+    "e2e/timed.mjs",
+    "e2e/sql.mjs"
   ],
   "services": [
     {
@@ -87,7 +88,7 @@
     }
   ],
   "launch": {
-    "command": "rm -rf \"$DATA_DIR\" \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
+    "command": "pkill -x slidev-spot 2>/dev/null; for i in $(seq 50); do pgrep -x slidev-spot >/dev/null || break; sleep 0.1; done; pkill -KILL -x slidev-spot 2>/dev/null; if [ -f \"$DATA_DIR/.keep\" ]; then rm -f \"$DATA_DIR/.keep\"; else rm -rf \"$DATA_DIR\"; fi; rm -rf \"$DECKS\" && mkdir -p \"$DATA_DIR\" && sh \"$FORMICA_PLAYBOOK/data/unpack-decks.sh\" \"$DECKS\" >/dev/null && make run",
     "ready": "curl -sf -m 2 \"$BASE/healthz\"",
     "timeoutSeconds": 300
   },
@@ -111,7 +112,7 @@
     {
       "name": "cli",
       "kind": "exec",
-      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\")\" && cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300
     },
     {
@@ -137,6 +138,18 @@
       "kind": "exec",
       "command": "node \"$FORMICA_PLAYBOOK/e2e/timed.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120
+    },
+    {
+      "name": "sql",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/sql.mjs\" {0}",
+      "timeoutSeconds": 60
+    },
+    {
+      "name": "keep-data",
+      "kind": "exec",
+      "command": "mkdir -p \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"the next relaunch keeps $DATA_DIR\"",
+      "timeoutSeconds": 10
     }
   ],
   "playbook": [
@@ -158,7 +171,19 @@
         "exitCode": 0,
         "contains": "MEASURE"
       },
-      "when": "grep -qE '^image-size:' Makefile"
+      "when": "grep -qE '^image-size:' Makefile",
+      "touches": [
+        "Dockerfile",
+        "Makefile",
+        "go.mod",
+        "go.sum",
+        "cmd/**",
+        "internal/**",
+        "ui/package.json",
+        "ui/package-lock.json",
+        "cli/package.json",
+        "cli/package-lock.json"
+      ]
     },
     {
       "name": "home-loads",
@@ -171,7 +196,12 @@
         "contains": "slidev-spot",
         "noConsoleErrors": true
       },
-      "when": "git ls-files -- '*.vue' | grep -q ."
+      "when": "git ls-files -- '*.vue' | grep -q .",
+      "touches": [
+        "ui/**",
+        "internal/web/**",
+        "internal/appserver/**"
+      ]
     }
   ],
   "explore": [
@@ -181,7 +211,13 @@
       "start": "/",
       "file": "manual/first-visit.md",
       "screenshots": 3,
-      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE '\\bq=|search' -- 'internal/*.go' ':!*_test.go'"
+      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE '\\bq=|search' -- 'internal/*.go' ':!*_test.go'",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cli/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "share-link",
@@ -189,7 +225,12 @@
       "start": "/",
       "file": "manual/share-link.md",
       "screenshots": 2,
-      "when": "git grep -qiE 'share' -- '*.go' ':!*_test.go'"
+      "when": "git grep -qE \"/s/\" -- \"*.go\" \":!*_test.go\" && { git ls-files -- \"ui/src/*Share*.vue\" | grep -q . || git grep -qE \"/s/\" -- \"ui/src/*.vue\" \"ui/src/*.ts\" \":!*.test.ts\" \":!*.spec.ts\" \":!*.stories.ts\"; }",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "permissions",
@@ -197,7 +238,12 @@
       "start": "/",
       "file": "manual/permissions.md",
       "screenshots": 2,
-      "when": "git grep -qiE 'visibility' -- '*.go' ':!*_test.go'"
+      "when": "git grep -qiE \"visibility\" -- \"*.go\" \":!*_test.go\" && git grep -qiE \"visibility\" -- \"*.vue\"",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "ai-agent",
@@ -205,7 +251,11 @@
       "start": "/",
       "file": "manual/ai-agent.md",
       "screenshots": 1,
-      "when": "git grep -qiE 'mcp' -- '*.go' ':!*_test.go'"
+      "when": "git grep -qiE 'mcp' -- '*.go' ':!*_test.go'",
+      "touches": [
+        "internal/**",
+        "cmd/**"
+      ]
     },
     {
       "name": "design-light-en",
@@ -213,7 +263,11 @@
       "start": "/",
       "file": "manual/design.md",
       "screenshots": 3,
-      "when": "git ls-files -- '*.vue' | grep -q ."
+      "when": "git ls-files -- '*.vue' | grep -q .",
+      "touches": [
+        "ui/**",
+        "internal/web/**"
+      ]
     },
     {
       "name": "design-dark-ja",
@@ -221,7 +275,11 @@
       "start": "/",
       "file": "manual/design.md",
       "screenshots": 3,
-      "when": "git ls-files -- '*.vue' | grep -q ."
+      "when": "git ls-files -- '*.vue' | grep -q .",
+      "touches": [
+        "ui/**",
+        "internal/web/**"
+      ]
     }
   ]
 }

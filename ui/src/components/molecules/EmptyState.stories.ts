@@ -9,7 +9,14 @@ import EmptyState from './EmptyState.vue'
 const meta = {
   title: 'Molecules/EmptyState',
   component: EmptyState,
+<<<<<<< HEAD
   args: { title: '', description: '' },
+=======
+  args: { title: '', description: '', commands: [
+      'export SLIDEV_SPOT_URL=https://spot.example.com SLIDEV_SPOT_TOKEN=$TOKEN',
+      'npx https://spot.example.com/cli/slidev-spot.tgz publish .',
+    ] },
+>>>>>>> origin/main
   render: (args) => ({
     components: { EmptyState, PublishCommands },
     setup() {
@@ -38,3 +45,14 @@ export const Japanese: Story = { globals: { locale: 'ja' } }
 export const JapaneseDark: Story = { globals: { locale: 'ja', theme: 'dark' } }
 
 export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }
+
+// Nothing found for a tag: only the title, no help to copy.
+export const TitleOnly: Story = {
+  render: () => ({
+    components: { EmptyState },
+    setup: () => ({ t: useI18n().t }),
+    template: `<EmptyState :title="t('search.empty.title')" />`,
+  }),
+}
+
+export const TitleOnlyJapaneseDark: Story = { ...TitleOnly, globals: { locale: 'ja', theme: 'dark' } }
