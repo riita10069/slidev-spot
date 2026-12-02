@@ -357,14 +357,16 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
    With the image it listens on all interfaces (`0.0.0.0`) while the run lasts and its issuer is the docker bridge gateway (such as
    `http://172.17.0.1:<port>`), which the browser and the container both reach on a Linux docker host (as in CI; with Docker Desktop the gateway
    is inside its VM, so use `E2E_TARGET=binary` there); with the binary it is on `127.0.0.1`.
-3. It starts the product with a new admin and the provider as its `OIDC_*` settings: with the image as in [Run it](#run-it)
+3. It starts the product (`test/e2e/harness/launch.ts`) with a new admin and the provider as its `OIDC_*` settings: with the image as in [Run it](#run-it)
    (`docker run -d -p 3000:3000 -p 3001:3001 -v <new volume>:/data -e ADMIN_USERNAME -e ADMIN_PASSWORD -e OIDC_...`, so the tests use
    `http://localhost:3000` and `:3001`, which must be free), and with the binary on free ports and a new `DATA_DIR` (the `OIDC_*` of the
    environment are replaced). It waits for `GET /healthz` to answer `200`.
 4. It runs each `test/e2e/suite/*.test.ts` with `node --test`. The tests get the URLs, the admin and a way to make an API token
    (`token create` through `docker exec` or the binary) from `harness/context.ts`, and browser tests use `browserTest` from `harness/browser.ts`.
-   `harness/product.ts` has what the feature tests share: API calls with a token or a session cookie, new users and tokens, publishing, the
-   test decks and the CLI the product serves (`npx <app>/cli/slidev-spot.tgz`). There is a file per shipped feature:
+   `harness/product.ts` has what the feature tests share: API calls with a token or a session cookie, new users and tokens (also revoked
+   ones), signing a browser in, publishing, the test decks and the CLI the product serves (`npx <app>/cli/slidev-spot.tgz`), all bound to
+   the product of the run, and `helpersFor` gives the same for a product a test starts itself with `launch` from `harness/launch.ts`.
+   `harness/leak.ts` looks for a deck's secrets in an answer or a page. There is a file per shipped feature:
 
    | File | What it checks |
    |---|---|
@@ -374,6 +376,8 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
    | `publish.test.ts` | The CLI's `publish --prebuilt` (two lines on stdout, the deck in `GET /api/decks`, `Replaced` the second time), `POST /api/decks` 201 and 200 |
    | `view.test.ts` | `/decks/<id>` framing the decks origin with the deck's content visible inside the frame, timed as `deck_open_seconds` |
    | `search.test.ts` | Japanese substrings and English parts of words, and tags, on the home page (`/?q=`, `/?tag=`), in `GET /api/decks` with snippets and with the CLI's `search` |
+   | `permissions.test.ts` | The permission matrix: user B's deck with a unique title, word, tag and file, tried every way in by user A with a cookie or a token, signed out and with a revoked token: the home page, `/?q=`, `/?tag=`, `/decks/<id>`; `GET /api/decks`, `?q=`, `?tag=`, `/api/decks/<id>`; the CLI's `search` (the callers without a cookie); the decks origin with the caller's credentials alone (nothing, the app's session cookie or a Bearer token), with A's decks cookie and with a forged or expired `spot_grant`. Nothing shows the deck's title, word, tag, name or id (except what the caller sent); a request naming the deck (its word, tag or id) answers as the same request about a value no deck has, and the decks origin answers every one with the `404` of a missing deck and no `Set-Cookie`. The rows are data (way in, caller, check), so a new way in is a new row; a failure names both |
+   | `isolation.test.ts` | A deck's JavaScript (`fixtures/probe`) fetching the app's `/api/me` and `/api/decks` with credentials fails and the app answers `403` (seen in Chrome's network log), its `document.cookie` has no session cookie; the decks origin answers a valid session cookie as a missing deck and never sets it; and on a second product it starts with `DECKS_URL` on `127.0.0.1` while `PUBLIC_URL` is on `localhost`, no request to the decks origin carries the session cookie |
 
    Each test makes its own local users and decks with new names (only the SSO test uses one of the IdP's fixed users), so the tests do not
    depend on their order, and waits by polling with a deadline, never by sleeping. The decks are the handmade ones in `test/e2e/fixtures/` and the real Slidev build of the sales-pitch deck that is committed
@@ -381,10 +385,12 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
 5. It writes `test/e2e/out/`: `measurements.json` (`startup_seconds` from launch to the first `200` of `/healthz`, `deck_open_seconds` from
    navigating to `/decks/<id>` until the deck's content is visible in its frame, `image_size` from
    `make -s image-size` as `image` or `contents` (with the binary: the size of `bin/slidev-spot` as `contents`), the test counts, the failures),
-   `summary.md` (also appended to `$GITHUB_STEP_SUMMARY` when set), `product.log` (the product's log, from `docker logs` with the image), and
+   `summary.md` (also appended to `$GITHUB_STEP_SUMMARY` when set), `product.log` (the product's log, from `docker logs` with the image),
+   `product-decks-host.log` (the second product's, of `isolation.test.ts`), `launched.jsonl` (what was started, see below) and
    `screenshots/<test>.png` of every browser test that failed.
 
-It never retries, always removes what it started (the container and volume, or the process and `DATA_DIR`), and exits non-zero when a test failed
+It never retries, always removes what it started (the container and volume, or the process and `DATA_DIR`; whatever a test file started and
+left behind, such as when the file was stopped, is in `out/launched.jsonl` and removed at the end), and exits non-zero when a test failed
 or the product did not build or start. On `Ctrl-C` (or `SIGTERM`) it stops the running step, cleans up and still writes `out/`; a second one exits at once, without removing anything.
 
 The browser is a Chrome already on the machine: `CHROME_PATH`, else `/usr/bin/google-chrome`, `/usr/bin/chromium` and the other usual places.

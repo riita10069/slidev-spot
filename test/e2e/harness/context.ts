@@ -8,18 +8,23 @@ import { join } from 'node:path'
 
 export type Target = 'image' | 'binary'
 
-export interface Context {
+// One running product: its URLs, the admin it started with, and the docker
+// container (image mode) or the binary and its DATA_DIR (binary mode) that
+// token create runs against.
+export interface Site {
   target: Target
   appUrl: string
   decksUrl: string
   admin: { username: string; password: string }
-  idp: { issuer: string; clientId: string }
-  outDir: string
-  // The docker container (image mode) or the binary and its DATA_DIR
-  // (binary mode) that token create runs against.
   container?: string
   bin?: string
   dataDir?: string
+}
+
+// The product the suite runs against, with the test IdP and where to write.
+export interface Context extends Site {
+  idp: { issuer: string; clientId: string }
+  outDir: string
 }
 
 export interface TokenRequest {
@@ -86,7 +91,7 @@ export function contextFrom(env: NodeJS.ProcessEnv): Context {
 
 // The command line of `slidev-spot token create` for c: docker exec in the
 // container, or the binary with the product's DATA_DIR.
-export function tokenCommand(c: Context, req: TokenRequest): { file: string; args: string[]; env?: Record<string, string> } {
+export function tokenCommand(c: Site, req: TokenRequest): { file: string; args: string[]; env?: Record<string, string> } {
   const args = ['token', 'create', '--user', req.user, '--name', req.name]
   if (req.account !== undefined) args.push(`--${req.account}`)
   if (c.target === 'image') return { file: 'docker', args: ['exec', c.container ?? '', '/slidev-spot', ...args] }
@@ -96,8 +101,27 @@ export function tokenCommand(c: Context, req: TokenRequest): { file: string; arg
 // The file in outDir where record() appends and run.ts reads.
 export const recordedFile = 'recorded.jsonl'
 
-export interface Product extends Context {
+// A site that can make API tokens with `slidev-spot token create`.
+export interface Running extends Site {
   createToken(req: TokenRequest): string
+}
+
+export function running<S extends Site>(s: S): S & Running {
+  return {
+    ...s,
+    createToken(req) {
+      const cmd = tokenCommand(s, req)
+      const out = execFileSync(cmd.file, cmd.args, {
+        encoding: 'utf8',
+        env: { ...process.env, ...cmd.env },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      return out.trim()
+    },
+  }
+}
+
+export interface Product extends Context, Running {
   // Adds a measurement, such as deck_open_seconds, to measurements.json.
   record(name: string, value: number): void
 }
@@ -109,16 +133,7 @@ export function product(): Product {
   if (cached !== undefined) return cached
   const c = contextFrom(process.env)
   cached = {
-    ...c,
-    createToken(req) {
-      const cmd = tokenCommand(c, req)
-      const out = execFileSync(cmd.file, cmd.args, {
-        encoding: 'utf8',
-        env: { ...process.env, ...cmd.env },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
-      return out.trim()
-    },
+    ...running(c),
     record(name, value) {
       appendFileSync(join(c.outDir, recordedFile), `${JSON.stringify({ name, value })}\n`)
     },

@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { chromePaths, findChrome, screenshotName } from '../harness/browser.ts'
 import { contextEnv, contextFrom, tokenCommand, type Context } from '../harness/context.ts'
+import { parseLedger, sweep } from '../harness/launch.ts'
+import { leaks, masked } from '../harness/leak.ts'
 import { errorMessage, resultOf } from '../harness/reporter.ts'
 import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type Measurements } from '../harness/report.ts'
 
@@ -131,4 +138,51 @@ test('the summary shows the measurements and names failures and errors', () => {
 test('recorded measurements parse, the later line of a name winning', () => {
   const jsonl = '{"name":"deck_open_seconds","value":2.5}\nnot json\n{"name":"x","value":"1"}\n{"name":"deck_open_seconds","value":1.25}\n\n'
   assert.deepEqual(parseRecorded(jsonl), { deck_open_seconds: 1.25 })
+})
+
+test('leaks finds secrets in any case, but not the values the caller supplied', () => {
+  const secrets = ['Merger plan mp12', 'cw34', 'deadbeef00112233']
+  assert.deepEqual(leaks('nothing here', secrets), [])
+  assert.deepEqual(leaks('<h1>MERGER PLAN MP12</h1>', secrets), ['Merger plan mp12'])
+  assert.deepEqual(leaks('/decks/deadbeef00112233 not found', secrets, ['deadbeef00112233']), [])
+  assert.deepEqual(leaks('/signin?next=%2F%3Fq%3Dcw34 cw34!', secrets, ['cw34']), [])
+  assert.deepEqual(leaks('cw34 and deadbeef00112233', secrets, ['cw34']), ['deadbeef00112233'])
+})
+
+test('masked makes two answers about different supplied values comparable', () => {
+  assert.equal(masked('/signin?next=%2Fdecks%2Fa%20b', 'a b'), masked('/signin?next=%2Fdecks%2Fzz', 'zz'))
+  assert.equal(masked('no deck a.b here', 'a.b'), 'no deck <supplied> here')
+  assert.equal(masked('axb', 'a.b'), 'axb', 'a value is matched literally')
+  assert.equal(masked('kept', ''), 'kept')
+})
+
+test('the ledger parses, skipping lines cut short', () => {
+  const container = { container: 'slidev-spot-e2e-1', volume: 'slidev-spot-e2e-1' }
+  const binary = { pid: 12, bin: '/repo/bin/slidev-spot', dataDir: '/tmp/d' }
+  assert.deepEqual(parseLedger(`${JSON.stringify(container)}\n${JSON.stringify(binary)}\n{"pid":12\n{"other":true}\n\n`), [container, binary])
+})
+
+test('a sweep stops a process still running its binary, spares other processes and removes the data', async (t) => {
+  if (!existsSync('/proc/self/cmdline')) return t.skip('no /proc')
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-ledger-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [spared, stopped] = [mkdtempSync(join(dir, 'spared-')), mkdtempSync(join(dir, 'stopped-'))]
+  const sleeper = spawn('/bin/sleep', ['30'], { stdio: 'ignore' })
+  const ended = new Promise<NodeJS.Signals | null>((r) => sleeper.on('close', (_code, signal) => r(signal)))
+  const ledger = join(dir, 'launched.jsonl')
+  writeFileSync(
+    ledger,
+    [
+      // This test's own process, which does not run that binary.
+      { pid: process.pid, bin: '/nonexistent/slidev-spot', dataDir: spared },
+      { pid: sleeper.pid, bin: '/bin/sleep', dataDir: stopped },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join('\n'),
+  )
+  await sweep(ledger)
+  assert.equal(await ended, 'SIGKILL')
+  assert.equal(existsSync(spared), false, 'the data of an entry is removed either way')
+  assert.equal(existsSync(stopped), false)
+  await sweep(join(dir, 'none.jsonl'))
 })
