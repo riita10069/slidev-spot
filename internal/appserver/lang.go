@@ -57,8 +57,8 @@ func pickLang(header string) string {
 	return best
 }
 
-// parseItem parses one element, a tag optionally followed by a ";q" weight
-// such as 0.8, into a lower-cased tag and its weight, which is 1 when absent.
+// parseItem parses one "tag;q=0.8" element into a lower-cased tag and its
+// weight, which is 1 when absent.
 func parseItem(item string) (tag string, q float64, ok bool) {
 	tag, params, _ := strings.Cut(item, ";")
 	tag = strings.ToLower(strings.TrimSpace(tag))
