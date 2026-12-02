@@ -334,6 +334,8 @@ is left in `.staging` and any content the database does not name (from a crash i
 
 Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and vitest accept (22.22.2+ also works). The image builds the UI with Node 26 LTS.
 
+What each CI job checks, how to run it locally and the rules for tests are in [CONTRIBUTING.md](CONTRIBUTING.md) (English and 日本語).
+
 | Target | What it does |
 |---|---|
 | `make deps` | Downloads the Go modules and installs the UI, CLI and test tool (`test/e2e`) packages (`npm ci`). |
