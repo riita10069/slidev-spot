@@ -138,7 +138,7 @@ So open the app at exactly `PUBLIC_URL` (with the default, `http://localhost:300
 The JSON API is on the app origin under `/api`. Every path except `POST /api/session` needs a session; signed out, every `/api` path,
 known or not, answers the same `401 {"error":{"code":"unauthenticated","message":"Sign in to continue."}}`. The one path that answers more signed out
 is `GET /api/decks/{id}` with no `Authorization` header: a `public` deck answers `200`, and any other deck, hidden or missing, answers that same `401`,
-so a signed-out client still cannot tell which decks exist. One check comes before all of this: a state-changing request
+so a signed-out client still cannot tell which decks exist. `GET /api/shared/{token}` needs no session at all (see [Share links](#share-links)). One check comes before all of this: a state-changing request
 (`POST`, `PUT`, `DELETE`, ...) whose `Origin` or `Referer` is not on `PUBLIC_URL`'s origin, from a browser without either, or with a body that is not
 `Content-Type: application/json` gets `403 forbidden`, signed in or not (see [above](#why-decks-are-on-a-separate-origin)).
 A multipart publish (`POST /api/decks`) is the one body that is not JSON; with the cookie it needs an `Origin` or `Referer` on `PUBLIC_URL`'s origin, even from curl.
@@ -171,6 +171,10 @@ means that status with that `code`.
 | `GET /api/decks/{id}/visibility` | Who besides you may see your deck: `{"level","groups":[{"id","name","source"}]}`. `level` is `private` (only you), `groups` (the members of its groups), `signed_in` (anyone signed in) or `public` (anyone, signed out too); `groups` lists the deck's groups by name for the `groups` level and is `[]` otherwise. Someone else's deck and a missing one are the same `404 not_found`. |
 | `PUT /api/decks/{id}/visibility` `{"level","groups":[ids]}` | Sets it and answers `200` with the same shape; it applies from the next request on, to the app, the API and the decks origin. `groups` is only for `groups`, which needs at least one group you are a member of (`GET /api/me/groups`): `400 invalid_groups` otherwise, `400 invalid_visibility` for another level or for groups sent with another level. Someone else's deck and a missing one are the same `404 not_found`, whatever the body. |
 | `GET /api/me/groups` | The groups you are a member of, the ones you may share a deck with, by name: `{"groups":[{"id","name","source"}]}`. |
+| `GET /api/decks/{id}/links` | The live share links of your deck, newest first: `{"links":[{"id","createdAt","expiresAt"}]}`, both RFC 3339. Expired and revoked links are not listed, and the token is never listed. Someone else's deck and a missing one are the same `404 not_found`. |
+| `POST /api/decks/{id}/links` `{"expiresIn"}` | Makes a share link to your deck: `201 {"id","createdAt","expiresAt","url"}`, with `url` = `PUBLIC_URL/s/<token>`. This is the only time the token is shown. `expiresIn` is in seconds, a whole number from `3600` (1 hour) to `7776000` (90 days), `400 invalid_expiry` otherwise; with no body, `{}`, a `null` body or `"expiresIn": null`, the link lasts `604800` (7 days). A body that is not a JSON object, or an `expiresIn` that is not a number, is `400 invalid_request` for any deck. Someone else's deck and a missing one are the same `404 not_found`, whatever the number. |
+| `DELETE /api/decks/{id}/links/{linkId}` | Revokes the link, `204`; the next request with it is refused. An unknown link, one already revoked, or one of another deck is `404 not_found`, as is someone else's deck. An expired link that the hourly sweep has not deleted yet is deleted too, `204`; once swept it is `404 not_found`. |
+| `GET /api/shared/{token}` | For whoever holds a link, signed out or in (any session or `Authorization` header is ignored, the answer is the same): `200 {"title","tags","updatedAt","expiresAt","frameUrl"}`, `expiresAt` being the link's. See [Share links](#share-links). |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -186,9 +190,27 @@ The admin routes answer `403 forbidden` to a signed-in user who is not an admin.
 and a missing user or group is `404 not_found`. No answer contains a password hash.
 
 The server logs one line per request (`method`, `path`, `status`, `ms`; `/healthz` is not logged) and never logs headers, query strings, bodies, passwords or tokens.
+On the app origin, a path with a share link's token is logged without it, as `/s/{token}` or `/api/shared/{token}`, on the request line and on the line of a failed request alike.
 A failed SSO sign-in logs one more line, `sso sign-in failed` with its `stage` and a `category` (such as `invalid_state` or `invalid_token`),
 and an unexpected failure (category `internal`, such as a database error) logs the error on a line of its own before it;
 the authorization code, the ID token and the client secret are never logged.
+
+### Share links
+
+A share link lets anyone who has its URL see one deck, signed in or not, whatever the deck's visibility, until the link expires or its owner revokes it.
+Only the deck's owner makes, lists and revokes its links (`/api/decks/{id}/links` above, with the session or an API token).
+The URL is `PUBLIC_URL/s/<token>`, the token 32 random bytes in base64url; it is shown once, in the answer that makes the link,
+and the server keeps only its SHA-256 hash, so a lost URL cannot be shown again, only revoked and replaced by a new link.
+A link lasts 7 days unless `expiresIn` says otherwise, from 1 hour to 90 days; it cannot be extended. Revoking it, or its expiry,
+refuses the very next request, on the API and on the decks origin, also for frames already open. Expired links are deleted from the database within the hour.
+
+A link is for viewing only: `GET /api/shared/{token}` answers the deck's `title`, `tags` and `updatedAt`, the link's `expiresAt`, and a `frameUrl`
+whose grant names the link (not a user) as the viewer, and nothing more: no deck ID, name or app URL in the reply, no listing, searching, publishing or
+changing the deck. The grant in `frameUrl` is signed, not encrypted, so it does carry the deck's ID and its owner's user ID. Holding a link does not open
+`GET /api/decks/{id}` or the deck's page in the app. An unknown, expired, revoked or malformed token is the same `404 not_found`,
+byte for byte, so a holder cannot tell which.
+The page gate serves the app's `index.html` for `/s/<token>` to everyone, signed out too, without looking at the token; the page asks
+`GET /api/shared/{token}`. The share-link view in the UI is a later step; until then, the API is the way in.
 
 ### Tokens from the command line
 

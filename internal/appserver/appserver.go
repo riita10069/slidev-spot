@@ -99,7 +99,9 @@ const cliPackage = "cli/slidev-spot.tgz"
 // /signin; see signInFor), so the answer tells nothing about which pages
 // exist; the one exception is the page of a public deck (see
 // publicDeckPage), served to them as to anyone, while a hidden or missing
-// deck's page gets the same redirect as any other;
+// deck's page gets the same redirect as any other; and /s/<token>, the page
+// of a share link, served to everyone without looking at the token (see
+// sharedPage);
 // /signin itself is served to them, and redirects a signed-in visitor to /.
 // Paths under /.well-known, where nothing is published yet, are a plain 404
 // to everyone.
@@ -136,7 +138,7 @@ func pages(ui fs.FS, a *api, sso bool) http.HandlerFunc {
 		}
 		user, err := a.users.Authenticate(r.Context(), a.sessionToken(r))
 		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
-			a.log.Error("page request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+			a.log.Error("page request failed", "method", r.Method, "path", logPath(r.URL.Path), "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
@@ -144,10 +146,10 @@ func pages(ui fs.FS, a *api, sso bool) http.HandlerFunc {
 		// The router in the UI matches paths without regard to case, so
 		// /SignIn is the sign-in page too.
 		isSignIn := strings.EqualFold("/"+name, signInPath)
-		if !signedIn && !isSignIn {
+		if !signedIn && !isSignIn && !sharedPage(name) {
 			public, err := a.publicDeckPage(r.Context(), name)
 			if err != nil {
-				a.log.Error("page request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+				a.log.Error("page request failed", "method", r.Method, "path", logPath(r.URL.Path), "err", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
 			}
@@ -214,6 +216,15 @@ func (a *api) publicDeckPage(ctx context.Context, name string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// sharedPage reports whether the page name (cleaned, without the leading
+// slash) is s/<token> (the prefix in any case, as the UI's router matches
+// it): one path element without a dot, so a file name such as s/a.js stays
+// behind the gate. The token is not looked at: the page asks the API.
+func sharedPage(name string) bool {
+	token, ok := cutPrefixFold(name, "s/")
+	return ok && token != "" && !strings.ContainsAny(token, "/.")
 }
 
 // adminPath is the admin screen's page; everything under it is the admin's too.

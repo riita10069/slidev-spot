@@ -36,7 +36,8 @@ const maxBody = 64 << 10
 // gets the same 401 for every path and cannot learn which ones exist. The
 // one exception is GET /api/decks/{id} (see deckRead), which a signed-out
 // client may call to open a public deck; for any other deck, hidden or
-// missing, it answers that same 401.
+// missing, it answers that same 401. GET /api/shared/<token> is answered
+// before any of this (see openShared): the share link is its credential.
 type api struct {
 	users     *auth.Service
 	decks     *decks.Service
@@ -79,6 +80,9 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("GET /api/decks/{id}", a.getDeck)
 	m.HandleFunc("GET /api/decks/{id}/visibility", a.getVisibility)
 	m.HandleFunc("PUT /api/decks/{id}/visibility", a.putVisibility)
+	m.HandleFunc("GET /api/decks/{id}/links", a.listLinks)
+	m.HandleFunc("POST /api/decks/{id}/links", a.createLink)
+	m.HandleFunc("DELETE /api/decks/{id}/links/{linkId}", a.revokeLink)
 	m.HandleFunc("GET /api/admin/users", a.listUsers)
 	m.HandleFunc("POST /api/admin/users", a.createUser)
 	m.HandleFunc("DELETE /api/admin/users/{id}", a.deleteUser)
@@ -100,6 +104,12 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
+	if sharedRead(r) {
+		// A link's holder needs no session; signed in or not, with a
+		// token or not, the answer is the same.
+		a.openShared(w, r)
+		return
+	}
 	var (
 		user identity.User
 		err  error
@@ -501,7 +511,7 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &de):
 		writeError(w, domainStatus(de), de.Code())
 	default:
-		a.log.Error("api request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		a.log.Error("api request failed", "method", r.Method, "path", logPath(r.URL.Path), "err", err)
 		writeError(w, http.StatusInternalServerError, "internal")
 	}
 }
