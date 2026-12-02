@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { chromePaths, findChrome, screenshotName } from '../harness/browser.ts'
 import { contextEnv, contextFrom, tokenCommand, type Context } from '../harness/context.ts'
-import { parseLedger, sweep } from '../harness/launch.ts'
+import { image, parseLedger, repo, skipBuild, sweep } from '../harness/launch.ts'
 import { leaks, masked } from '../harness/leak.ts'
 import { errorMessage, resultOf } from '../harness/reporter.ts'
 import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type Measurements } from '../harness/report.ts'
@@ -62,6 +62,57 @@ test('make -s image-size lines parse as image or contents', () => {
   assert.deepEqual(parseImageSize('31.4MB image\n'), { mb: 31.4, of: 'image' })
   assert.deepEqual(parseImageSize('28MB contents'), { mb: 28, of: 'contents' })
   assert.equal(parseImageSize('docker: not found'), null)
+})
+
+test('E2E_SKIP_BUILD is 1 to skip the build, unset or empty to build, nothing else', () => {
+  assert.equal(skipBuild({ E2E_SKIP_BUILD: '1' }), true)
+  assert.equal(skipBuild({}), false)
+  assert.equal(skipBuild({ E2E_SKIP_BUILD: '' }), false)
+  for (const value of ['0', 'true', 'yes', ' 1']) assert.throws(() => skipBuild({ E2E_SKIP_BUILD: value }), /E2E_SKIP_BUILD must be 1 or empty/)
+})
+
+test('make image-size with E2E_SKIP_BUILD=1 measures the image there without building it', (t) => {
+  // A docker on PATH that notes its arguments: info works (unless down), image inspect
+  // prints a size when the image exists, anything else fails.
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-docker-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const calls = join(dir, 'calls')
+  writeFileSync(
+    join(dir, 'docker'),
+    [
+      '#!/bin/sh',
+      `echo "$*" >> '${calls}'`,
+      'case "$1 $2" in',
+      `  "info "*) [ -f '${dir}/down' ] && exit 1; exit 0 ;;`,
+      `  "image inspect") [ -f '${dir}/exists' ] && echo 123456789 && exit 0; echo "no such image" >&2; exit 1 ;;`,
+      '  *) echo "unexpected docker $*" >&2; exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  )
+  chmodSync(join(dir, 'docker'), 0o755)
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, E2E_SKIP_BUILD: '1', MAKEFLAGS: '' }
+  const size = (e: NodeJS.ProcessEnv) => spawnSync('make', ['-s', 'image-size'], { cwd: repo, env: e, encoding: 'utf8' })
+
+  writeFileSync(join(dir, 'exists'), '')
+  const found = size(env)
+  assert.equal(found.status, 0, found.stderr)
+  assert.equal(found.stdout, '123.5MB image\n')
+  assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n'), ['info', `image inspect -f {{.Size}} ${image}`])
+
+  rmSync(join(dir, 'exists'))
+  const missing = size(env)
+  assert.notEqual(missing.status, 0)
+  assert.equal(missing.stdout, '')
+  assert.match(missing.stderr, /no such image/)
+  assert.doesNotMatch(readFileSync(calls, 'utf8'), /^build/m)
+
+  // No docker daemon: it fails rather than build bin/slidev-spot.
+  writeFileSync(join(dir, 'down'), '')
+  const noDocker = size(env)
+  assert.notEqual(noDocker.status, 0)
+  assert.equal(noDocker.stdout, '')
+  assert.match(noDocker.stderr, /docker is not reachable/)
 })
 
 test('the reporter keeps tests, not suites, with the message of a failure', () => {

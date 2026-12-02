@@ -15,6 +15,8 @@
 //                    Docker Desktop, whose gateway is inside its VM).
 //   binary           `make build`, then bin/slidev-spot on free ports with a
 //                    fresh DATA_DIR; everything on 127.0.0.1.
+// E2E_SKIP_BUILD=1 skips the build and uses the slidev-spot:local image or
+// the bin/slidev-spot already there (CI builds the image beforehand).
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, relative } from 'node:path'
@@ -22,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 
 import { contextEnv, recordedFile, type Context, type Target } from './context.ts'
 import { startIdp, type Idp } from './idp.ts'
-import { children, exec, image, launch, ledgerFile, must, repo, sweep } from './launch.ts'
+import { children, exec, image, launch, ledgerFile, must, repo, skipBuild, sweep } from './launch.ts'
 import type { Result } from './reporter.ts'
 import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type ImageSize, type Measurements } from './report.ts'
 
@@ -66,19 +68,33 @@ function idpEnv(idp: Idp): Record<string, string> {
   }
 }
 
-async function build(target: Target): Promise<ImageSize | null> {
+async function build(target: Target, skip: boolean): Promise<ImageSize | null> {
   if (target === 'image') {
-    log(`docker build -t ${image} .`)
-    await must('docker build', 'docker', ['build', '-t', image, '.'])
+    if (skip) {
+      log(`E2E_SKIP_BUILD=1: using the image ${image} as it is`)
+      const found = await exec('docker', ['image', 'inspect', image], { stdio: ['ignore', 'ignore', 'ignore'] })
+      if (found.code !== 0) throw new Error(`E2E_SKIP_BUILD=1, but there is no image ${image}: build it first (docker build -t ${image} .)`)
+    } else {
+      log(`docker build -t ${image} .`)
+      await must('docker build', 'docker', ['build', '-t', image, '.'])
+    }
+    // With E2E_SKIP_BUILD=1 in the environment, make image-size measures
+    // the image without building it either.
     const line = await must('make -s image-size', 'make', ['-s', 'image-size'], { stdio: ['ignore', 'pipe', 'inherit'] })
     const size = parseImageSize(line)
     if (size === null) throw new Error(`make -s image-size printed ${JSON.stringify(line.trim())}, not "<N>MB image|contents"`)
     return size
   }
-  log('make build')
-  await must('make build', 'make', ['build'], { stdio: ['ignore', process.stderr, 'inherit'] })
+  const bin = join(repo, 'bin', 'slidev-spot')
+  if (skip) {
+    log('E2E_SKIP_BUILD=1: using bin/slidev-spot as it is')
+    if (!existsSync(bin)) throw new Error('E2E_SKIP_BUILD=1, but there is no bin/slidev-spot: build it first (make build)')
+  } else {
+    log('make build')
+    await must('make build', 'make', ['build'], { stdio: ['ignore', process.stderr, 'inherit'] })
+  }
   // What make image-size prints without docker: the binary, in 10^6 bytes.
-  return { mb: Number((statSync(join(repo, 'bin', 'slidev-spot')).size / 1e6).toFixed(1)), of: 'contents' }
+  return { mb: Number((statSync(bin).size / 1e6).toFixed(1)), of: 'contents' }
 }
 
 async function dockerGateway(): Promise<string> {
@@ -130,6 +146,13 @@ async function main(): Promise<number> {
     log(`E2E_TARGET must be image or binary, not ${JSON.stringify(target)}`)
     return 2
   }
+  let skip: boolean
+  try {
+    skip = skipBuild(process.env)
+  } catch (err) {
+    log((err as Error).message)
+    return 2
+  }
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(outDir, { recursive: true })
 
@@ -161,7 +184,7 @@ async function main(): Promise<number> {
   const ledger = join(outDir, ledgerFile)
   run.defer(() => sweep(ledger))
   try {
-    m.image_size = await build(target)
+    m.image_size = await build(target, skip)
     if (run.interrupted) throw new Error('interrupted after the build')
     const admin = { username: 'admin', password: `e2e-${randomBytes(12).toString('base64url')}` }
     const idp =

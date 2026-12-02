@@ -342,15 +342,16 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
 | `make build` | Builds the UI into `internal/web/dist`, compiles the CLI (`cli/`, TypeScript) with `tsc` into `cli/dist` and packs it into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
-| `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. |
+| `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. `E2E_SKIP_BUILD=1` uses the image or binary already built instead of building it. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |
-| `make image-size` | Prints one line: `<N>MB image` (the image size) when docker can build the Dockerfile, otherwise `<N>MB contents` (the size of `bin/slidev-spot`, about everything the image adds to its base). MB is 10^6 bytes. |
+| `make image-size` | Prints one line: `<N>MB image` (the image size) when docker can build the Dockerfile, otherwise `<N>MB contents` (the size of `bin/slidev-spot`, about everything the image adds to its base). With `E2E_SKIP_BUILD=1` it measures the existing `slidev-spot:local` without building it (and fails without docker or that image). MB is 10^6 bytes. |
 
 ### End-to-end tests
 
 `make e2e` runs `test/e2e/harness/run.ts`, which checks the product from the outside, the way people and agents use it:
 
 1. It builds the product: `docker build -t slidev-spot:local .` with `E2E_TARGET=image` (the default), or `make build` with `E2E_TARGET=binary`.
+   With `E2E_SKIP_BUILD=1` it uses the `slidev-spot:local` image or the `bin/slidev-spot` already there and stops when there is none.
 2. It starts a test OpenID Connect provider (`test/e2e/harness/idp.ts`, Node.js only): discovery, authorize (with `login_hint` for a sign-in
    over plain HTTP, otherwise a page with a **Sign in as &lt;name&gt;** button per user), token (checks the client secret and PKCE `S256`) and JWKS,
    with an RS256 key made at start. Its users are aiko (group `sales`), ben (`engineering`) and chika (both).
@@ -396,6 +397,13 @@ or the product did not build or start. On `Ctrl-C` (or `SIGTERM`) it stops the r
 The browser is a Chrome already on the machine: `CHROME_PATH`, else `/usr/bin/google-chrome`, `/usr/bin/chromium` and the other usual places.
 Without one, `npx playwright-core install chromium` in `test/e2e` (optional) installs a Chromium that playwright-core then uses.
 `make deps` installs the package (`npm ci --prefix test/e2e`).
+
+In CI (`.github/workflows/ci.yml`), the `e2e` job runs next to `unit` and `integration`: it builds the image once with
+`docker/build-push-action` (`load: true`, tagged `slidev-spot:local`, never pushed, layers in the GitHub Actions cache), then runs
+`make e2e` with `E2E_TARGET=image`, `E2E_SKIP_BUILD=1` and the runner's Chrome (`CHROME_PATH=/usr/bin/google-chrome`). The job summary
+shows `summary.md`; `measurements.json` is uploaded as the artifact `measurements` on every run, and when the job fails the logs
+(`out/*.log`) and `out/screenshots/` as `e2e-failure`. The workflow only has `contents: read`: the cache is reached with the runner's own
+cache token, not `GITHUB_TOKEN`.
 
 ## Dependencies and licenses
 

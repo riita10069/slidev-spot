@@ -17,6 +17,17 @@ import type { Site, Target } from './context.ts'
 
 export const repo = resolve(fileURLToPath(new URL('..', import.meta.url)), '../..')
 export const image = 'slidev-spot:local'
+
+// E2E_SKIP_BUILD=1: the run uses the image (or bin/slidev-spot) already
+// built, as CI does after building the image with buildx and its cache;
+// unset or empty: the run builds it. Anything else is a mistake, not a no.
+export function skipBuild(env: NodeJS.ProcessEnv): boolean {
+  const value = env.E2E_SKIP_BUILD ?? ''
+  if (value === '1') return true
+  if (value === '') return false
+  throw new Error(`E2E_SKIP_BUILD must be 1 or empty, not ${JSON.stringify(value)}`)
+}
+
 // The file in test/e2e/out where launch() notes what it started.
 export const ledgerFile = 'launched.jsonl'
 const healthTimeoutMs = 90_000

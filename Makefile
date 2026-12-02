@@ -88,6 +88,8 @@ test-integration: build
 # test/e2e/out/{measurements.json,summary.md,product.log}. E2E_TARGET=image
 # (default) builds and runs the Docker image on ports 3000 and 3001;
 # E2E_TARGET=binary runs bin/slidev-spot on free ports, without docker.
+# E2E_SKIP_BUILD=1 uses the image or binary already built (CI builds the
+# image with buildx first).
 E2E_TARGET ?= image
 e2e:
 	E2E_TARGET='$(E2E_TARGET)' node test/e2e/harness/run.ts
@@ -116,7 +118,10 @@ run: build
 	exec ./$(BIN)
 
 # One line for e2e/measure.sh, nothing else on stdout. When docker can build
-# the Dockerfile: `<N>MB image`, the image size. Otherwise (no docker, as in
+# the Dockerfile: `<N>MB image`, the image size; with E2E_SKIP_BUILD=1 (make
+# e2e in CI, after buildx built and loaded the image with its cache) the
+# existing $(IMAGE) is measured without building it (and it fails without
+# docker or the image). Otherwise (no docker, as in
 # the sandbox): `<N>MB contents`, the size of $(BIN) with the UI embedded,
 # about all the image puts on top of distroless. MB is 10^6 bytes. Errors go
 # to stderr. An existing $(BIN) is measured as it is: measure.sh runs this
@@ -124,11 +129,13 @@ run: build
 # a running binary fails with "Text file busy".
 image-size:
 	@if docker info >/dev/null 2>&1; then \
-		if docker build -q -t $(IMAGE) . >/dev/null; then \
-			docker image inspect -f '{{.Size}}' $(IMAGE) | awk '{ printf "%.1fMB image\n", $$1 / 1000000 }'; \
+		if [ "$$E2E_SKIP_BUILD" = 1 ] || docker build -q -t $(IMAGE) . >/dev/null; then \
+			size=$$(docker image inspect -f '{{.Size}}' $(IMAGE)) || exit 1; \
+			echo "$$size" | awk '{ printf "%.1fMB image\n", $$1 / 1000000 }'; \
 			exit 0; \
 		fi; \
 		echo "image-size: docker build failed; printing the size of $(BIN) instead" >&2; \
 	fi; \
+	if [ "$$E2E_SKIP_BUILD" = 1 ]; then echo "image-size: E2E_SKIP_BUILD=1, but docker is not reachable" >&2; exit 1; fi; \
 	test -f $(BIN) || $(MAKE) -s build >/dev/null || exit 1; \
 	wc -c < $(BIN) | awk '{ printf "%.1fMB contents\n", $$1 / 1000000 }'
