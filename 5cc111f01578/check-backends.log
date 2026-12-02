@@ -19,7 +19,7 @@ computing gzip size...
 ../internal/web/dist/assets/AdminPage-CUjQbBcb.js        15.24 kB │ gzip:  4.86 kB
 ../internal/web/dist/assets/index-BhpIYZgR.js           144.30 kB │ gzip: 53.23 kB
 
-✓ built in 394ms
+✓ built in 446ms
 npm --prefix cli run build
 
 > slidev-spot@0.1.0 build
@@ -30,4 +30,4 @@ npm pack ./cli --pack-destination internal/web/dist/cli --silent >/dev/null
 mv internal/web/dist/cli/slidev-spot-*.tgz internal/web/dist/cli/slidev-spot.tgz
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
 go test -count=1 -tags integration ./test/integration/...
-ok  	github.com/riita10069/slidev-spot/test/integration	2.385s
+ok  	github.com/riita10069/slidev-spot/test/integration	2.388s

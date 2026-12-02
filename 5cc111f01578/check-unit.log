@@ -24,37 +24,37 @@ npm --prefix ui run test
 
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/workspace/ui[39m
 
- [32m✓[39m src/components/molecules/ConfirmButton.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 887[2mms[22m[39m
+ [32m✓[39m src/components/molecules/ConfirmButton.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 893[2mms[22m[39m
    [32m✓[39m ConfirmButton [2m(9)[22m
-     [33m[2m✓[22m[39m moves focus to the confirm step and back to Remove[33m 424[2mms[22m[39m
+     [33m[2m✓[22m[39m moves focus to the confirm step and back to Remove[33m 427[2mms[22m[39m
      [33m[2m✓[22m[39m gives focus back to Remove when a pending removal ends[33m 411[2mms[22m[39m
- [32m✓[39m src/pages/AdminPage.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 472[2mms[22m[39m
- [32m✓[39m src/pages/HomePage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 461[2mms[22m[39m
- [32m✓[39m src/pages/SettingsPage.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 282[2mms[22m[39m
- [32m✓[39m src/pages/SignInPage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 260[2mms[22m[39m
- [32m✓[39m src/pages/DeckPage.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 242[2mms[22m[39m
- [32m✓[39m src/router.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 220[2mms[22m[39m
- [32m✓[39m src/components/organisms/DeckFrame.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 88[2mms[22m[39m
- [32m✓[39m src/components/organisms/DeckCard.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 65[2mms[22m[39m
- [32m✓[39m src/components/organisms/DeckGrid.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 62[2mms[22m[39m
- [32m✓[39m src/components/molecules/SearchField.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 63[2mms[22m[39m
- [32m✓[39m src/components/molecules/TagList.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 34[2mms[22m[39m
- [32m✓[39m src/components/organisms/SignInForm.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 43[2mms[22m[39m
- [32m✓[39m src/components/organisms/GroupCard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 43[2mms[22m[39m
- [32m✓[39m src/components/atoms/CodeSnippet.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 38[2mms[22m[39m
- [32m✓[39m src/components/molecules/UserMenu.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 26[2mms[22m[39m
- [32m✓[39m src/components/organisms/UserList.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 26[2mms[22m[39m
- [32m✓[39m src/components/atoms/AppButton.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 19[2mms[22m[39m
- [32m✓[39m src/api/client.test.ts [2m([22m[2m35 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/pages/HomePage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 477[2mms[22m[39m
+ [32m✓[39m src/pages/AdminPage.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 489[2mms[22m[39m
+ [32m✓[39m src/pages/SettingsPage.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 297[2mms[22m[39m
+ [32m✓[39m src/pages/SignInPage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 267[2mms[22m[39m
+ [32m✓[39m src/pages/DeckPage.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 266[2mms[22m[39m
+ [32m✓[39m src/router.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 248[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckFrame.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 87[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckGrid.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckCard.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 68[2mms[22m[39m
+ [32m✓[39m src/components/molecules/SearchField.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m src/components/organisms/GroupCard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+ [32m✓[39m src/components/organisms/SignInForm.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 49[2mms[22m[39m
+ [32m✓[39m src/components/atoms/CodeSnippet.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+ [32m✓[39m src/components/molecules/TagList.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m src/components/molecules/UserMenu.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+ [32m✓[39m src/components/organisms/UserList.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 29[2mms[22m[39m
+ [32m✓[39m src/components/atoms/AppButton.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/api/client.test.ts [2m([22m[2m35 tests[22m[2m)[22m[32m 16[2mms[22m[39m
  [32m✓[39m src/i18n/i18n.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 10[2mms[22m[39m
  [32m✓[39m src/test/fake-deck-api.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m21 passed[39m[22m[90m (21)[39m
 [2m      Tests [22m [1m[32m204 passed[39m[22m[90m (204)[39m
-[2m   Start at [22m 22:16:22
-[2m   Duration [22m 11.77s[2m (environment 58%, tests 33%, import 8%, transform 1%, worker 1%)[22m
+[2m   Start at [22m 22:34:56
+[2m   Duration [22m 12.29s[2m (environment 58%, tests 33%, import 8%, transform 1%, worker 1%)[22m
 
-[2mEnvironment [22m [33mjsdom was created 21 times[39m[2m · 5.88s total, 58% of tracked time[22m
+[2mEnvironment [22m [33mjsdom was created 21 times[39m[2m · 6.20s total, 58% of tracked time[22m
 [2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
 [2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
 
@@ -68,24 +68,24 @@ npm --prefix cli test
 > slidev-spot@0.1.0 test
 > node --test
 
-✔ publish --prebuilt uploads the build and slides.md with the token (22.849761ms)
-✔ publish takes the directory and a name, relative to the working directory (13.607929ms)
-✔ publish without --prebuilt builds with the slidev on PATH, without the token (12.29253ms)
-✔ a failed build publishes nothing (1.658819ms)
-✔ the server's error is shown with its code (2.795897ms)
-✔ an answer that is not JSON is reported by its status (2.069189ms)
-✔ missing settings and files stop before any upload (1.096109ms)
-✔ an unreadable slides.md is reported before any build or upload (0.458329ms)
-✔ an unreachable server is reported (12.64091ms)
-✔ help, unknown commands and options (0.252059ms)
-✔ --token is used instead of SLIDEV_SPOT_TOKEN (5.292836ms)
-✔ search sends the words and the tag and prints each deck (2.842768ms)
-✔ search with no words or tag lists every deck; none is not a failure (7.321833ms)
-✔ search reports the server's error (4.760886ms)
-✔ options of the other command are refused (0.3104ms)
-✔ packs files and directories with index.html at the root (10.430521ms)
-✔ keeps long and non-ASCII paths whole (4.531666ms)
-✔ refuses a symbolic link (0.5865ms)
+✔ publish --prebuilt uploads the build and slides.md with the token (23.674785ms)
+✔ publish takes the directory and a name, relative to the working directory (11.452287ms)
+✔ publish without --prebuilt builds with the slidev on PATH, without the token (12.405919ms)
+✔ a failed build publishes nothing (2.865164ms)
+✔ the server's error is shown with its code (7.071331ms)
+✔ an answer that is not JSON is reported by its status (10.237785ms)
+✔ missing settings and files stop before any upload (0.729831ms)
+✔ an unreadable slides.md is reported before any build or upload (0.611011ms)
+✔ an unreachable server is reported (6.041559ms)
+✔ help, unknown commands and options (0.26616ms)
+✔ --token is used instead of SLIDEV_SPOT_TOKEN (10.063415ms)
+✔ search sends the words and the tag and prints each deck (4.226706ms)
+✔ search with no words or tag lists every deck; none is not a failure (4.223067ms)
+✔ search reports the server's error (6.062809ms)
+✔ options of the other command are refused (0.28026ms)
+✔ packs files and directories with index.html at the root (7.884132ms)
+✔ keeps long and non-ASCII paths whole (4.061886ms)
+✔ refuses a symbolic link (0.5874ms)
 ℹ tests 18
 ℹ suites 0
 ℹ pass 18
@@ -93,7 +93,7 @@ npm --prefix cli test
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 322.730101
+ℹ duration_ms 297.775184
 npm --prefix test/e2e run typecheck
 
 > slidev-spot-e2e@0.0.0 typecheck
@@ -104,44 +104,44 @@ npm --prefix test/e2e run test:unit
 > slidev-spot-e2e@0.0.0 test:unit
 > node --test tools/*.test.ts test/*.test.ts
 
-✔ the context goes through the environment and back (1.260139ms)
-✔ token create runs in the container or against the DATA_DIR (0.164439ms)
-✔ Chrome comes from CHROME_PATH, else the first system path that exists (0.10924ms)
-✔ screenshot names keep only safe characters (0.13844ms)
-✔ make -s image-size lines parse as image or contents (0.16071ms)
-✔ E2E_SKIP_BUILD is 1 to skip the build, unset or empty to build, nothing else (0.12203ms)
-✔ make image-size with E2E_SKIP_BUILD=1 measures the image there without building it (187.923793ms)
-✔ the reporter keeps tests, not suites, with the message of a failure (0.39321ms)
-✔ results are tallied and a run passes only with tests and no failure (0.365259ms)
-✔ the summary shows the measurements and names failures and errors (0.44469ms)
-✔ recorded measurements parse, the later line of a name winning (0.13679ms)
-✔ leaks finds secrets in any case, but not the values the caller supplied (0.733529ms)
-✔ masked makes two answers about different supplied values comparable (0.13373ms)
-✔ the ledger parses, skipping lines cut short (0.14515ms)
-✔ a sweep stops a process still running its binary, spares other processes and removes the data (16.009866ms)
-✔ discovery names the endpoints under the issuer (17.226215ms)
-✔ the issuer uses the host it was given, not the listen address (34.481851ms)
-✔ login_hint signs a user in over HTTP and the ID token verifies with the JWKS (20.385973ms)
-✔ the client secret also works in the form (4.829636ms)
-✔ the token endpoint refuses a wrong verifier, a reused code, another redirect URI and a wrong secret (19.572114ms)
-✔ authorize refuses another client, plain PKCE, no PKCE and an unknown user (5.620775ms)
-✔ without login_hint authorize shows one button per user that keeps the request (2.137978ms)
-✔ the users are in the two groups (0.2898ms)
-slowest-tests: skipping /tmp/slowest-tests-TSJx6L/ui.json: ENOENT: no such file or directory, open '/tmp/slowest-tests-TSJx6L/ui.json'
-✔ go: top-level tests with their package and elapsed seconds (1.683678ms)
-✔ go: the output without -json, failures indented under their parents (0.40106ms)
-✔ go: failed subtests whose names have a slash (0.15467ms)
-✔ go: a failed subtest named like the child of a sibling that has ended (0.09809ms)
-✔ go: a failed parallel subtest named like the child of a paused sibling (0.09501ms)
-✔ go: a failed parallel subtest comes after its parent's lines (0.08733ms)
-✔ ui: vitest tests with their file, in seconds (0.127119ms)
-✔ cli: junit test cases with their file and suite (0.83309ms)
-✔ slowest sorts by seconds and keeps n (0.244069ms)
-✔ markdown table escapes pipes (0.18406ms)
-✔ report reads the three files and leaves out a missing one (2.318588ms)
-✔ the command prints the table and appends it to the step summary (52.754626ms)
-✔ the command prints the go output and refuses other arguments (101.301796ms)
-✔ the command runs through a symlink too (48.195169ms)
+✔ the context goes through the environment and back (1.136642ms)
+✔ token create runs in the container or against the DATA_DIR (0.14768ms)
+✔ Chrome comes from CHROME_PATH, else the first system path that exists (0.118451ms)
+✔ screenshot names keep only safe characters (0.30015ms)
+✔ make -s image-size lines parse as image or contents (0.296101ms)
+✔ E2E_SKIP_BUILD is 1 to skip the build, unset or empty to build, nothing else (0.14027ms)
+✔ make image-size with E2E_SKIP_BUILD=1 measures the image there without building it (191.245275ms)
+✔ the reporter keeps tests, not suites, with the message of a failure (0.493471ms)
+✔ results are tallied and a run passes only with tests and no failure (0.423381ms)
+✔ the summary shows the measurements and names failures and errors (0.43935ms)
+✔ recorded measurements parse, the later line of a name winning (0.135561ms)
+✔ leaks finds secrets in any case, but not the values the caller supplied (0.660001ms)
+✔ masked makes two answers about different supplied values comparable (0.13186ms)
+✔ the ledger parses, skipping lines cut short (0.1447ms)
+✔ a sweep stops a process still running its binary, spares other processes and removes the data (26.221919ms)
+✔ discovery names the endpoints under the issuer (17.462126ms)
+✔ the issuer uses the host it was given, not the listen address (27.523901ms)
+✔ login_hint signs a user in over HTTP and the ID token verifies with the JWKS (21.177762ms)
+✔ the client secret also works in the form (9.668194ms)
+✔ the token endpoint refuses a wrong verifier, a reused code, another redirect URI and a wrong secret (7.417601ms)
+✔ authorize refuses another client, plain PKCE, no PKCE and an unknown user (14.825153ms)
+✔ without login_hint authorize shows one button per user that keeps the request (2.864314ms)
+✔ the users are in the two groups (0.30293ms)
+slowest-tests: skipping /tmp/slowest-tests-1YQOmJ/ui.json: ENOENT: no such file or directory, open '/tmp/slowest-tests-1YQOmJ/ui.json'
+✔ go: top-level tests with their package and elapsed seconds (2.564323ms)
+✔ go: the output without -json, failures indented under their parents (0.983981ms)
+✔ go: failed subtests whose names have a slash (0.16486ms)
+✔ go: a failed subtest named like the child of a sibling that has ended (0.096671ms)
+✔ go: a failed parallel subtest named like the child of a paused sibling (0.09875ms)
+✔ go: a failed parallel subtest comes after its parent's lines (0.08928ms)
+✔ ui: vitest tests with their file, in seconds (0.13637ms)
+✔ cli: junit test cases with their file and suite (1.341112ms)
+✔ slowest sorts by seconds and keeps n (0.411441ms)
+✔ markdown table escapes pipes (0.29029ms)
+✔ report reads the three files and leaves out a missing one (1.670232ms)
+✔ the command prints the table and appends it to the step summary (53.36849ms)
+✔ the command prints the go output and refuses other arguments (104.425095ms)
+✔ the command runs through a symlink too (50.544536ms)
 ℹ tests 37
 ℹ suites 0
 ℹ pass 37
@@ -149,4 +149,4 @@ slowest-tests: skipping /tmp/slowest-tests-TSJx6L/ui.json: ENOENT: no such file 
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 1054.54065
+ℹ duration_ms 1080.612071

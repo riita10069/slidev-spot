@@ -1,4 +1,4 @@
-time=2026-12-02T22:16:51.064Z level=INFO msg="shutting down"
+time=2026-12-02T22:35:25.384Z level=INFO msg="shutting down"
 npm --prefix ui run build
 
 > slidev-spot-ui@0.0.0 build
@@ -20,7 +20,7 @@ computing gzip size...
 ../internal/web/dist/assets/AdminPage-CUjQbBcb.js        15.24 kB │ gzip:  4.86 kB
 ../internal/web/dist/assets/index-BhpIYZgR.js           144.30 kB │ gzip: 53.23 kB
 
-✓ built in 397ms
+✓ built in 420ms
 npm --prefix cli run build
 
 > slidev-spot@0.1.0 build
@@ -31,5 +31,5 @@ npm pack ./cli --pack-destination internal/web/dist/cli --silent >/dev/null
 mv internal/web/dist/cli/slidev-spot-*.tgz internal/web/dist/cli/slidev-spot.tgz
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
 exec ./bin/slidev-spot
-time=2026-12-02T22:16:53.413Z level=INFO msg="created the first admin" username=admin
-time=2026-12-02T22:16:53.414Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/slidev-spot-data oidc_issuer=http://127.0.0.1:4180 startup_ms=363
+time=2026-12-02T22:35:27.764Z level=INFO msg="created the first admin" username=admin
+time=2026-12-02T22:35:27.765Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/slidev-spot-data oidc_issuer=http://127.0.0.1:4180 startup_ms=367

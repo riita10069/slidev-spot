@@ -258,7 +258,7 @@ computing gzip size...
 │  ]8;;https://rolldown.rs/reference/OutputOptions.codeSplittinghttps://rolldown.rs/reference/OutputOptions.codeSplitting]8;;
 │  - Adjust chunk size limit for this warning via
 │  build.chunkSizeWarningLimit.
-│  Vite ✓ built in 1.34s
+│  Vite ✓ built in 1.39s
 │
 ◇  Output directory: /workspace/ui/storybook-static
 │
