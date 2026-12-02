@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { chromePaths, findChrome, screenshotName } from '../harness/browser.ts'
 import { contextEnv, contextFrom, tokenCommand, type Context } from '../harness/context.ts'
 import { errorMessage, resultOf } from '../harness/reporter.ts'
-import { parseImageSize, parseResults, passed, summaryMarkdown, tally, type Measurements } from '../harness/report.ts'
+import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type Measurements } from '../harness/report.ts'
 
 const binary: Context = {
   target: 'binary',
@@ -83,6 +83,7 @@ const measurements = (extra: Partial<Measurements> = {}): Measurements => ({
   target: 'binary',
   started_at: '2026-01-01T00:00:00.000Z',
   startup_seconds: 0.432,
+  deck_open_seconds: 1.234,
   image_size: { mb: 30.1, of: 'contents' },
   tests: { passed: 3, failed: 0, skipped: 0 },
   duration_seconds: 12.34,
@@ -106,11 +107,13 @@ test('the summary shows the measurements and names failures and errors', () => {
   assert.match(ok, /\| Tests \| 3 passed, 0 failed, 0 skipped \|/)
   assert.match(ok, /\| Startup \(launch to first 200 of \/healthz\) \| 0\.43 s \|/)
   assert.match(ok, /\| Image size \| 30\.1 MB \(contents\) \|/)
+  assert.match(ok, /\| Deck open \(navigation to the deck's content in its frame\) \| 1\.23 s \|/)
   assert.doesNotMatch(ok, /Failed tests|Errors/)
 
   const bad = summaryMarkdown(
     measurements({
       startup_seconds: null,
+      deck_open_seconds: null,
       image_size: null,
       tests: { passed: 1, failed: 1, skipped: 0 },
       failures: [{ name: 'a | b', file: 'suite/smoke.test.ts', error: 'expected\n200' }],
@@ -119,7 +122,13 @@ test('the summary shows the measurements and names failures and errors', () => {
   )
   assert.match(bad, /: failed\n/)
   assert.match(bad, /\| did not start \|/)
-  assert.match(bad, /\| not measured \|/)
+  assert.match(bad, /\| Image size \| not measured \|/)
+  assert.match(bad, /\| Deck open [^\n]*\| not measured \|/)
   assert.match(bad, /- docker run failed/)
   assert.match(bad, /\| a \\\| b \| suite\/smoke\.test\.ts \| expected \|/)
+})
+
+test('recorded measurements parse, the later line of a name winning', () => {
+  const jsonl = '{"name":"deck_open_seconds","value":2.5}\nnot json\n{"name":"x","value":"1"}\n{"name":"deck_open_seconds","value":1.25}\n\n'
+  assert.deepEqual(parseRecorded(jsonl), { deck_open_seconds: 1.25 })
 })

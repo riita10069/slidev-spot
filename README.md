@@ -363,7 +363,23 @@ Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and 
    environment are replaced). It waits for `GET /healthz` to answer `200`.
 4. It runs each `test/e2e/suite/*.test.ts` with `node --test`. The tests get the URLs, the admin and a way to make an API token
    (`token create` through `docker exec` or the binary) from `harness/context.ts`, and browser tests use `browserTest` from `harness/browser.ts`.
-5. It writes `test/e2e/out/`: `measurements.json` (`startup_seconds` from launch to the first `200` of `/healthz`, `image_size` from
+   `harness/product.ts` has what the feature tests share: API calls with a token or a session cookie, new users and tokens, publishing, the
+   test decks and the CLI the product serves (`npx <app>/cli/slidev-spot.tgz`). There is a file per shipped feature:
+
+   | File | What it checks |
+   |---|---|
+   | `smoke.test.ts` | `/healthz`, the admin signing in on the sign-in screen and with `POST /api/session`, a wrong password |
+   | `auth.test.ts` | Sign-out ending the session, `/signin?next=` and back, SSO through the test IdP (`/api/me` has `source` `sso`, the IdP's groups show for the admin) |
+   | `tokens.test.ts` | A token made on `/settings` (shown once, works as Bearer), with `POST /api/tokens` (revoked: `401 invalid_token`), with the binary's `token create` |
+   | `publish.test.ts` | The CLI's `publish --prebuilt` (two lines on stdout, the deck in `GET /api/decks`, `Replaced` the second time), `POST /api/decks` 201 and 200 |
+   | `view.test.ts` | `/decks/<id>` framing the decks origin with the deck's content visible inside the frame, timed as `deck_open_seconds` |
+   | `search.test.ts` | Japanese substrings and English parts of words, and tags, on the home page (`/?q=`, `/?tag=`), in `GET /api/decks` with snippets and with the CLI's `search` |
+
+   Each test makes its own local users and decks with new names (only the SSO test uses one of the IdP's fixed users), so the tests do not
+   depend on their order, and waits by polling with a deadline, never by sleeping. The decks are the handmade ones in `test/e2e/fixtures/` and the real Slidev build of the sales-pitch deck that is committed
+   under `.formica` (`git ls-files`), decoded into a temporary directory.
+5. It writes `test/e2e/out/`: `measurements.json` (`startup_seconds` from launch to the first `200` of `/healthz`, `deck_open_seconds` from
+   navigating to `/decks/<id>` until the deck's content is visible in its frame, `image_size` from
    `make -s image-size` as `image` or `contents` (with the binary: the size of `bin/slidev-spot` as `contents`), the test counts, the failures),
    `summary.md` (also appended to `$GITHUB_STEP_SUMMARY` when set), `product.log` (the product's log, from `docker logs` with the image), and
    `screenshots/<test>.png` of every browser test that failed.

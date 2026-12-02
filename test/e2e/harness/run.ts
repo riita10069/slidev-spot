@@ -22,10 +22,10 @@ import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { contextEnv, type Context, type Target } from './context.ts'
+import { contextEnv, recordedFile, type Context, type Target } from './context.ts'
 import { startIdp, type Idp } from './idp.ts'
 import type { Result } from './reporter.ts'
-import { parseImageSize, parseResults, passed, summaryMarkdown, tally, type ImageSize, type Measurements } from './report.ts'
+import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type ImageSize, type Measurements } from './report.ts'
 
 const e2eDir = fileURLToPath(new URL('..', import.meta.url))
 const repo = resolve(e2eDir, '../..')
@@ -291,6 +291,7 @@ async function main(): Promise<number> {
     target,
     started_at: startedAt.toISOString(),
     startup_seconds: null,
+    deck_open_seconds: null,
     image_size: null,
     tests: { passed: 0, failed: 0, skipped: 0 },
     duration_seconds: 0,
@@ -328,6 +329,11 @@ async function main(): Promise<number> {
     m.failures = results.filter((r) => r.status === 'fail').map((r) => ({ name: r.name, file: r.file, error: r.error ?? '' }))
     run.errors.push(...broken)
     if (m.tests.passed + m.tests.failed === 0) run.errors.push('no test ran')
+    const recorded = join(outDir, recordedFile)
+    if (existsSync(recorded)) {
+      const seconds = parseRecorded(readFileSync(recorded, 'utf8')).deck_open_seconds
+      if (seconds !== undefined) m.deck_open_seconds = Number(seconds.toFixed(3))
+    }
   } catch (err) {
     run.errors.push((err as Error).message)
   } finally {

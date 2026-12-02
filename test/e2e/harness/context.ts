@@ -3,6 +3,8 @@
 // API token. run.ts passes it as E2E_* environment variables (contextEnv);
 // the tests read it with product().
 import { execFileSync } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 export type Target = 'image' | 'binary'
 
@@ -91,8 +93,13 @@ export function tokenCommand(c: Context, req: TokenRequest): { file: string; arg
   return { file: c.bin ?? '', args, env: { DATA_DIR: c.dataDir ?? '' } }
 }
 
+// The file in outDir where record() appends and run.ts reads.
+export const recordedFile = 'recorded.jsonl'
+
 export interface Product extends Context {
   createToken(req: TokenRequest): string
+  // Adds a measurement, such as deck_open_seconds, to measurements.json.
+  record(name: string, value: number): void
 }
 
 let cached: Product | undefined
@@ -111,6 +118,9 @@ export function product(): Product {
         stdio: ['ignore', 'pipe', 'pipe'],
       })
       return out.trim()
+    },
+    record(name, value) {
+      appendFileSync(join(c.outDir, recordedFile), `${JSON.stringify({ name, value })}\n`)
     },
   }
   return cached
