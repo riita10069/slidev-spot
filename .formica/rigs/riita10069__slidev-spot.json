@@ -211,7 +211,7 @@
       "start": "/",
       "file": "manual/first-visit.md",
       "screenshots": 3,
-      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE '\\bq=|search' -- 'internal/*.go' ':!*_test.go'",
+      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE 'search' -- 'internal/*.go' ':!*_test.go'",
       "touches": [
         "ui/**",
         "internal/**",
