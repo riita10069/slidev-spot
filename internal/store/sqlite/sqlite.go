@@ -149,6 +149,19 @@ var migrations = []string{
 		PRIMARY KEY (deck_id, group_id)
 	);
 	CREATE INDEX deck_groups_group_id ON deck_groups (group_id);`,
+
+	// 7: share links. A link opens one deck to whoever holds its token
+	// until expires_at; only the SHA-256 hex of the token is stored. A deck
+	// that goes takes its links with it.
+	`CREATE TABLE share_links (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		deck_id    TEXT NOT NULL REFERENCES decks (id) ON DELETE CASCADE,
+		token_hash TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL
+	);
+	CREATE INDEX share_links_deck_id ON share_links (deck_id);
+	CREATE INDEX share_links_expires_at ON share_links (expires_at);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

@@ -44,6 +44,24 @@ type Repository interface {
 	SetVisibility(ctx context.Context, deckID string, v Visibility, groupIDs []int64) error
 	// DeckGroups returns the deck's groups, by name.
 	DeckGroups(ctx context.Context, deckID string) ([]identity.Group, error)
+	// CreateShareLink stores l (its ID is ignored) by the digest of its
+	// token and returns it with its ID. A missing deck returns ErrNotFound.
+	CreateShareLink(ctx context.Context, l ShareLink, tokenHash string) (ShareLink, error)
+	// ListShareLinks returns the deck's links that expire after now,
+	// newest first.
+	ListShareLinks(ctx context.Context, deckID string, now time.Time) ([]ShareLink, error)
+	// DeleteShareLink removes the deck's link of the id; ErrNotFound when
+	// the deck has no link of that id.
+	DeleteShareLink(ctx context.Context, deckID string, id int64) error
+	// GetShareLinkByHash returns the link of the token digest; ErrNotFound
+	// when there is none or it expired at or before now.
+	GetShareLinkByHash(ctx context.Context, tokenHash string, now time.Time) (ShareLink, error)
+	// GetShareLink returns the link of the id; ErrNotFound when there is
+	// none or it expired at or before now.
+	GetShareLink(ctx context.Context, id int64, now time.Time) (ShareLink, error)
+	// DeleteExpiredShareLinks removes the links that expired at or before
+	// now and returns how many it removed.
+	DeleteExpiredShareLinks(ctx context.Context, now time.Time) (int64, error)
 	// UnindexedDecks returns the decks that have no searchable text, which
 	// are the decks published before the search index existed.
 	UnindexedDecks(ctx context.Context) ([]Deck, error)

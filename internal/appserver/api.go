@@ -523,6 +523,7 @@ var errorMessages = map[string]string{
 	"too_large":           "The upload is too large.",
 	"invalid_visibility":  "The visibility must be private, groups, signed_in or public, with groups only for groups.",
 	"invalid_groups":      "Choose at least one group you are a member of.",
+	"invalid_expiry":      "A share link lasts from 1 hour to 90 days.",
 }
 
 // genericErrorMessage is sent with a code that has no sentence of its own.

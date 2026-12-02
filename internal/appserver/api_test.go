@@ -211,7 +211,7 @@ func TestErrorShape(t *testing.T) {
 		identity.ErrLastAdmin, identity.ErrNotFound, identity.ErrIdPGroup,
 		identity.ErrInvalidTokenName,
 		decks.ErrInvalidName, decks.ErrMissingSlides, decks.ErrMissingIndex, decks.ErrInvalidArchive, decks.ErrTooLarge,
-		decks.ErrInvalidVisibility, decks.ErrInvalidGroups,
+		decks.ErrInvalidVisibility, decks.ErrInvalidGroups, decks.ErrInvalidExpiry,
 	} {
 		codes = append(codes, e.Code())
 	}
