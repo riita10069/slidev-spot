@@ -172,7 +172,7 @@ func TestPublishWithToken(t *testing.T) {
 	if second.ID != first.ID || second.Title != "Sales pitch v2" {
 		t.Fatalf("republish = %s, want the same id %s", r.body, first.ID)
 	}
-	d, err := f.decks.Get(t.Context(), mustUser(t, f, "alice"), first.ID)
+	d, err := f.decks.Get(t.Context(), decks.Viewer{UserID: mustUser(t, f, "alice").ID}, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestPublishWithCookie(t *testing.T) {
 			want(t, r, http.StatusForbidden, "")
 		})
 	}
-	if list, _ := f.decks.List(t.Context(), mustUser(t, f, "alice")); len(list) != 0 {
+	if list, _ := f.decks.List(t.Context(), decks.Viewer{UserID: mustUser(t, f, "alice").ID}); len(list) != 0 {
 		t.Fatalf("decks = %v, want none", list)
 	}
 	// Multipart elsewhere is still refused.
@@ -539,7 +539,7 @@ func TestPublishRefuses(t *testing.T) {
 		maxPublishBytes = int64(len(body))
 		want(t, f.raw("POST", "/api/decks", body, auth, ""), http.StatusCreated, "")
 	})
-	if list, _ := f.decks.List(t.Context(), mustUser(t, f, "alice")); len(list) != 1 {
+	if list, _ := f.decks.List(t.Context(), decks.Viewer{UserID: mustUser(t, f, "alice").ID}); len(list) != 1 {
 		t.Errorf("decks = %v, want only the one at the limit", list)
 	}
 }
@@ -551,4 +551,48 @@ func mustUser(t *testing.T, f *apiFixture, username string) identity.User {
 		t.Fatal(err)
 	}
 	return u
+}
+
+// Listing, searching and opening a deck follow its visibility, through the
+// API as it is (no visibility in the replies yet). Only the owner gets a
+// frame URL while the decks origin serves owners only.
+func TestDecksFollowVisibility(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, bob, _ := f.usersWithTokens()
+	d := decodeDeck(t, f.publish(alice, deckForm(t, "plans", "# Team plans")...))
+	owner := mustUser(t, f, "alice")
+	g, err := f.store.CreateGroup(t.Context(), "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.AddMember(t.Context(), g.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.decks.SetVisibility(t.Context(), owner, d.ID, decks.VisibilityGroups, []int64{g.ID}); err != nil {
+		t.Fatal(err)
+	}
+	want(t, f.bearer("GET", "/api/decks/"+d.ID, nil, bob), http.StatusNotFound, errBody("not_found"))
+	want(t, f.bearer("GET", searchPath("q", "plans"), nil, bob), http.StatusOK, `{"decks":[]}`)
+
+	// Bob joins the group: the next request sees the deck.
+	if err := f.store.AddMember(t.Context(), g.ID, mustUser(t, f, "bob").ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/api/decks", searchPath("q", "plans"), searchPath("q", "team plans")} {
+		if got := deckIDs(decodeDecks(t, f.bearer("GET", p, nil, bob))); !slices.Equal(got, []string{d.ID}) {
+			t.Errorf("GET %s as bob = %v", p, got)
+		}
+	}
+	got := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, bob))
+	if got.ID != d.ID || got.Title != "Team plans" || got.FrameURL != "" {
+		t.Errorf("GET deck as bob = %+v, want it without a frame URL", got)
+	}
+	if got := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)); got.FrameURL == "" {
+		t.Error("the owner got no frame URL")
+	}
+	// Signed out stays the one 401, public or not.
+	if err := f.decks.SetVisibility(t.Context(), owner, d.ID, decks.VisibilityPublic, nil); err != nil {
+		t.Fatal(err)
+	}
+	want(t, f.sendWith("GET", "/api/decks/"+d.ID, nil, "", nil), http.StatusUnauthorized, errBody("unauthenticated"))
 }

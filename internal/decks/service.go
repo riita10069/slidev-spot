@@ -28,14 +28,22 @@ type Repository interface {
 	GetDeck(ctx context.Context, id string) (Deck, error)
 	// GetDeckByName finds the owner's deck of the (normalized) name.
 	GetDeckByName(ctx context.Context, ownerID int64, name string) (Deck, error)
-	// ListVisibleDecks returns the decks the viewer may see, the latest
-	// updated first.
-	ListVisibleDecks(ctx context.Context, viewerID int64) ([]Deck, error)
+	// ListVisibleDecks returns the decks the viewer may see (Deck.VisibleTo;
+	// none for a signed-out viewer), the latest updated first.
+	ListVisibleDecks(ctx context.Context, viewer Viewer) ([]Deck, error)
 	// SearchDecks returns the decks the viewer may see in which every term
 	// occurs, ASCII case ignored, in the title, the body or the tags, and
 	// that have the tag when tag is not "". Decks whose title has a term
 	// come first, then the latest updated. Without terms Body is "".
-	SearchDecks(ctx context.Context, viewerID int64, terms []string, tag string) ([]SearchHit, error)
+	SearchDecks(ctx context.Context, viewer Viewer, terms []string, tag string) ([]SearchHit, error)
+	// UserGroupIDs returns the IDs of the groups the user is a member of.
+	UserGroupIDs(ctx context.Context, userID int64) ([]int64, error)
+	// SetVisibility sets the deck's level and replaces its groups with
+	// groupIDs, in one transaction. A missing deck returns ErrNotFound and
+	// a missing group ErrInvalidGroups.
+	SetVisibility(ctx context.Context, deckID string, v Visibility, groupIDs []int64) error
+	// DeckGroups returns the deck's groups, by name.
+	DeckGroups(ctx context.Context, deckID string) ([]identity.Group, error)
 	// UnindexedDecks returns the decks that have no searchable text, which
 	// are the decks published before the search index existed.
 	UnindexedDecks(ctx context.Context) ([]Deck, error)
@@ -190,9 +198,10 @@ func writeSlides(path string, slides io.Reader) ([]byte, error) {
 	return md, os.WriteFile(path, md, 0o644)
 }
 
-// List returns the actor's decks, the latest updated first.
-func (s *Service) List(ctx context.Context, actor identity.User) ([]Deck, error) {
-	return s.repo.ListVisibleDecks(ctx, actor.ID)
+// List returns the decks the viewer may see (see ViewerOf), the latest
+// updated first.
+func (s *Service) List(ctx context.Context, viewer Viewer) ([]Deck, error) {
+	return s.repo.ListVisibleDecks(ctx, viewer)
 }
 
 // SearchHit is a deck found by Repository.SearchDecks, with the text of its
@@ -210,13 +219,13 @@ type Result struct {
 	Snippet string
 }
 
-// Search returns the actor's decks in which every word of q occurs (see
+// Search returns the decks the viewer may see in which every word of q occurs (see
 // ParseQuery), ASCII case ignored, in the title, slides.md or the tags, and
 // that have the tag when tag is not blank. Decks whose title matches come
 // first, then the latest updated. With no words and no tag it is the List.
-func (s *Service) Search(ctx context.Context, actor identity.User, q, tag string) ([]Result, error) {
+func (s *Service) Search(ctx context.Context, viewer Viewer, q, tag string) ([]Result, error) {
 	terms := ParseQuery(q)
-	hits, err := s.repo.SearchDecks(ctx, actor.ID, terms, normalizeTag(tag))
+	hits, err := s.repo.SearchDecks(ctx, viewer, terms, normalizeTag(tag))
 	if err != nil {
 		return nil, err
 	}
@@ -227,14 +236,15 @@ func (s *Service) Search(ctx context.Context, actor identity.User, q, tag string
 	return results, nil
 }
 
-// Get returns the deck with the id when the actor owns it, and ErrNotFound
-// both when there is no such deck and when the actor may not see it.
-func (s *Service) Get(ctx context.Context, actor identity.User, id string) (Deck, error) {
+// Get returns the deck with the id when the viewer may see it
+// (Deck.VisibleTo), and ErrNotFound both when there is no such deck and
+// when the viewer may not see it.
+func (s *Service) Get(ctx context.Context, viewer Viewer, id string) (Deck, error) {
 	d, err := s.repo.GetDeck(ctx, id)
 	if err != nil {
 		return Deck{}, err
 	}
-	if d.OwnerID != actor.ID {
+	if !d.VisibleTo(viewer) {
 		return Deck{}, ErrNotFound
 	}
 	return d, nil

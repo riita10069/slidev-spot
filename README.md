@@ -162,9 +162,9 @@ means that status with that `code`.
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
 | `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt"}`. |
-| `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
-| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only. Another user's deck and a missing one are the same `404 not_found`. |
+| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only; another user who may see the deck gets it without `frameUrl` for now. A deck you may not see and a missing one are the same `404 not_found`. A deck starts `private` and keeps its visibility when published again. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -263,7 +263,7 @@ deck's `id` and replaces its files. The `dist` streams into `DATA_DIR/decks` as 
 (see [Where the data lives](#where-the-data-lives)).
 With the session cookie instead of a token, the request must carry an `Origin` (or `Referer`) on `PUBLIC_URL`'s origin, else `403 forbidden`.
 
-Your decks show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
+The decks you may see (your own, and those shared with you by their visibility) show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
 With no decks yet, the home page shows the two commands to publish one with the CLI from this server, with links to Settings for a token and to this section.
@@ -282,7 +282,7 @@ A search uses at most 8 words and 200 characters for all of them together: words
 Decks whose title matches come first, then the latest updated. A result whose slides.md text contains a word shows the text around the first such match,
 as a reader sees it: slide separators, code fences, Slidev slot lines, HTML and Vue tags, the heading, list and quote markers, link and image addresses, `**`, `__` and backticks are left out (single `*` and `_` stay), while the words of headings, lists, code and speaker notes stay.
 A deck found only by its title, its tags or a word in that markup (a class name, say) shows none.
-The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only their own results.
+The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only the decks visible to them.
 
 The CLI searches the same way, with the same `SLIDEV_SPOT_URL` and token as `publish`:
 
@@ -291,7 +291,7 @@ npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
 ```
 
 `search [<words>...] [--tag <tag>]` prints, for each deck found, its title with its tags in brackets, then indented the address of its page and
-the snippet, with a blank line between decks; with no words and no tag it lists all your decks, the latest updated first. When nothing matches,
+the snippet, with a blank line between decks; with no words and no tag it lists all the decks you may see, the latest updated first. When nothing matches,
 standard output stays empty, standard error says `no decks match` (or `no decks yet`) and the exit code is still `0`; a failure is `1`, as for `publish`.
 
 Tags come from the `tags:` list of the headmatter, written either way YAML allows:

@@ -211,7 +211,7 @@ func TestPublishRefuses(t *testing.T) {
 		})
 	}
 	// Nothing is kept: no row and no files but the empty staging dir.
-	if list, _ := f.svc.List(f.ctx, alice); len(list) != 0 {
+	if list, _ := f.svc.List(f.ctx, as(alice)); len(list) != 0 {
 		t.Errorf("List() = %v", list)
 	}
 	if got := f.tree(t); len(got) > 1 || (len(got) == 1 && got[0] != ".staging") {
@@ -249,27 +249,27 @@ func TestListAndGet(t *testing.T) {
 	b, _ := f.publish(t, alice, "b", "# B")
 	f.publish(t, bob, "c", "# C")
 
-	list, err := f.svc.List(f.ctx, alice)
+	list, err := f.svc.List(f.ctx, as(alice))
 	if err != nil || len(list) != 2 || list[0].ID != b.ID || list[1].ID != a.ID {
 		t.Fatalf("List() = %+v, %v; want b then a", list, err)
 	}
 	f.now = f.now.Add(time.Second)
 	f.publish(t, alice, "a", "# A again")
-	if list, _ := f.svc.List(f.ctx, alice); list[0].ID != a.ID {
+	if list, _ := f.svc.List(f.ctx, as(alice)); list[0].ID != a.ID {
 		t.Errorf("after republishing a, List()[0] = %+v", list[0])
 	}
-	if list, err := f.svc.List(f.ctx, identity.User{ID: 999}); err != nil || list == nil || len(list) != 0 {
+	if list, err := f.svc.List(f.ctx, decks.Viewer{UserID: 999}); err != nil || list == nil || len(list) != 0 {
 		t.Errorf("List() for nobody = %#v, %v; want an empty list", list, err)
 	}
 
-	got, err := f.svc.Get(f.ctx, alice, a.ID)
+	got, err := f.svc.Get(f.ctx, as(alice), a.ID)
 	if err != nil || got.ID != a.ID || got.Title != "A again" {
 		t.Errorf("Get() = %+v, %v", got, err)
 	}
-	if _, err := f.svc.Get(f.ctx, bob, a.ID); !errors.Is(err, decks.ErrNotFound) {
+	if _, err := f.svc.Get(f.ctx, as(bob), a.ID); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("Get() of another's deck error = %v, want ErrNotFound", err)
 	}
-	if _, err := f.svc.Get(f.ctx, alice, "0123456789abcdef"); !errors.Is(err, decks.ErrNotFound) {
+	if _, err := f.svc.Get(f.ctx, as(alice), "0123456789abcdef"); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("Get() of a missing deck error = %v, want ErrNotFound", err)
 	}
 }
@@ -376,7 +376,7 @@ func TestUpload(t *testing.T) {
 	if err := u.Close(); err != nil || stages() != 0 {
 		t.Errorf("Close() = %v, %d stages", err, stages())
 	}
-	if list, _ := f.svc.List(f.ctx, alice); len(list) != 1 {
+	if list, _ := f.svc.List(f.ctx, as(alice)); len(list) != 1 {
 		t.Errorf("decks = %v, want only a", list)
 	}
 }
@@ -404,7 +404,7 @@ func TestSearch(t *testing.T) {
 	if !slices.Equal(cases.Tags, []string{"sales", "導入"}) || !slices.Equal(cache.Tags, []string{"tech"}) || tips.Tags == nil || len(tips.Tags) != 0 {
 		t.Fatalf("tags = %q, %q, %#v", cases.Tags, cache.Tags, tips.Tags)
 	}
-	if got, _ := f.svc.Get(f.ctx, alice, cases.ID); !slices.Equal(got.Tags, cases.Tags) {
+	if got, _ := f.svc.Get(f.ctx, as(alice), cases.ID); !slices.Equal(got.Tags, cases.Tags) {
 		t.Errorf("Get().Tags = %q", got.Tags)
 	}
 
@@ -426,7 +426,7 @@ func TestSearch(t *testing.T) {
 		{"tag and query", "cache", "tech", []string{cache.ID}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := f.svc.Search(f.ctx, alice, tt.q, tt.tag)
+			got, err := f.svc.Search(f.ctx, as(alice), tt.q, tt.tag)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -441,11 +441,11 @@ func TestSearch(t *testing.T) {
 		})
 	}
 
-	got, err := f.svc.Search(f.ctx, alice, "導入", "")
+	got, err := f.svc.Search(f.ctx, as(alice), "導入", "")
 	if err != nil || len(got) != 1 || got[0].Snippet != "事例集 うちの導入事例を紹介します。" {
 		t.Errorf("Search(導入) = %+v, %v", got, err)
 	}
-	if got, _ := f.svc.Search(f.ctx, alice, "", "sales"); got[0].Snippet != "" {
+	if got, _ := f.svc.Search(f.ctx, as(alice), "", "sales"); got[0].Snippet != "" {
 		t.Errorf("snippet without a query = %q", got[0].Snippet)
 	}
 
@@ -453,11 +453,11 @@ func TestSearch(t *testing.T) {
 	f.now = f.now.Add(time.Second)
 	f.publish(t, alice, "cases", "# Roadmap\n\n新しい計画")
 	for q, want := range map[string]int{"導入": 0, "事例集": 0, "計画": 1, "roadmap": 1} {
-		if got, _ := f.svc.Search(f.ctx, alice, q, ""); len(got) != want {
+		if got, _ := f.svc.Search(f.ctx, as(alice), q, ""); len(got) != want {
 			t.Errorf("after republishing, Search(%q) = %v", q, resultIDs(got))
 		}
 	}
-	if got, _ := f.svc.Search(f.ctx, alice, "", "sales"); len(got) != 0 {
+	if got, _ := f.svc.Search(f.ctx, as(alice), "", "sales"); len(got) != 0 {
 		t.Errorf("after republishing, tag sales = %v", resultIDs(got))
 	}
 
@@ -465,7 +465,7 @@ func TestSearch(t *testing.T) {
 	if err := f.store.DeleteUser(f.ctx, bob.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.svc.Search(f.ctx, bob, "cache", ""); err != nil || len(got) != 0 {
+	if got, err := f.svc.Search(f.ctx, as(bob), "cache", ""); err != nil || len(got) != 0 {
 		t.Errorf("deleted bob's Search() = %v, %v", got, err)
 	}
 }
@@ -492,7 +492,7 @@ func TestReindex(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.storage.ContentDir(gone.ID, gone.ContentID), "slides.md")); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := f.svc.Search(f.ctx, alice, "導入", ""); !slices.Equal(resultIDs(got), []string{kept.ID}) {
+	if got, _ := f.svc.Search(f.ctx, as(alice), "導入", ""); !slices.Equal(resultIDs(got), []string{kept.ID}) {
 		t.Fatalf("before Reindex Search() = %v", resultIDs(got))
 	}
 
@@ -518,7 +518,7 @@ func TestReindex(t *testing.T) {
 		deckAfter.ContentID != deckBefore.ContentID || !slices.Equal(deckAfter.Tags, []string{"sales"}) {
 		t.Errorf("deck after Reindex = %+v, %v; before %+v", deckAfter, err, deckBefore)
 	}
-	got, err := f.svc.Search(f.ctx, alice, "導入", "sales")
+	got, err := f.svc.Search(f.ctx, as(alice), "導入", "sales")
 	if err != nil || !slices.Equal(resultIDs(got), []string{old.ID}) || got[0].Snippet != "Old うちの導入事例" ||
 		!slices.Equal(got[0].Tags, []string{"sales"}) {
 		t.Errorf("after Reindex Search() = %+v, %v", got, err)
@@ -527,3 +527,6 @@ func TestReindex(t *testing.T) {
 		t.Errorf("second Reindex() = %d, %v; want only the unreadable deck skipped", n, err)
 	}
 }
+
+// as is the viewer of the user with no groups.
+func as(u identity.User) decks.Viewer { return decks.Viewer{UserID: u.ID} }

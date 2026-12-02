@@ -521,6 +521,8 @@ var errorMessages = map[string]string{
 	"missing_index":       "The dist archive needs index.html at its root.",
 	"invalid_archive":     "The dist must be a gzip-compressed tar of plain files and directories with safe paths.",
 	"too_large":           "The upload is too large.",
+	"invalid_visibility":  "The visibility must be private, groups, signed_in or public, with groups only for groups.",
+	"invalid_groups":      "Choose at least one group you are a member of.",
 }
 
 // genericErrorMessage is sent with a code that has no sentence of its own.

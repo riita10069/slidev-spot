@@ -66,9 +66,14 @@ func (a *api) listDecks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
+	viewer, err := a.decks.ViewerOf(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	var out []deckJSON
 	if q == "" && tag == "" {
-		list, err := a.decks.List(r.Context(), actor(r))
+		list, err := a.decks.List(r.Context(), viewer)
 		if err != nil {
 			a.fail(w, r, err)
 			return
@@ -78,7 +83,7 @@ func (a *api) listDecks(w http.ResponseWriter, r *http.Request) {
 			out[i] = a.toDeckJSON(d)
 		}
 	} else {
-		results, err := a.decks.Search(r.Context(), actor(r), q, tag)
+		results, err := a.decks.Search(r.Context(), viewer, q, tag)
 		if err != nil {
 			a.fail(w, r, err)
 			return
@@ -93,15 +98,23 @@ func (a *api) listDecks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
-	d, err := a.decks.Get(r.Context(), actor(r), r.PathValue("id"))
+	viewer, err := a.decks.ViewerOf(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	d, err := a.decks.Get(r.Context(), viewer, r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
 	out := a.toDeckJSON(d)
-	// Get returns only the owner's deck, so only the owner gets a grant;
-	// each call issues a new one, valid for decks.GrantTTL.
-	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(d.ID, actor(r).ID)
+	// The decks origin still serves a deck to its owner only, so only the
+	// owner gets a grant; each call issues a new one, valid for
+	// decks.GrantTTL.
+	if d.OwnerID == viewer.UserID {
+		out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(d.ID, viewer.UserID)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

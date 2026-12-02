@@ -136,6 +136,19 @@ var migrations = []string{
 	CREATE TRIGGER decks_search_ad AFTER DELETE ON decks BEGIN
 		DELETE FROM deck_search WHERE deck_id = old.id;
 	END;`,
+
+	// 6: who may see a deck. A deck starts private, and keeps its level
+	// and groups when it is published again. deck_groups holds the groups
+	// of a deck of the groups level; a deck or group that goes takes its
+	// rows with it, so a deleted group never lets anyone new in.
+	`ALTER TABLE decks ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'
+		CHECK (visibility IN ('private', 'groups', 'signed_in', 'public'));
+	CREATE TABLE deck_groups (
+		deck_id  TEXT NOT NULL REFERENCES decks (id) ON DELETE CASCADE,
+		group_id INTEGER NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
+		PRIMARY KEY (deck_id, group_id)
+	);
+	CREATE INDEX deck_groups_group_id ON deck_groups (group_id);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

@@ -29,4 +29,7 @@ var (
 	// ErrInvalidTokenName refuses an API token name that is empty, longer
 	// than 64 characters or has control characters.
 	ErrInvalidTokenName = &Error{"invalid_token_name"}
+	// ErrInvalidGroups refuses a deck's groups: none for the groups level,
+	// or a group the owner is not a member of.
+	ErrInvalidGroups = &Error{"invalid_groups"}
 )
