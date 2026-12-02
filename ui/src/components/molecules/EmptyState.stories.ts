@@ -9,14 +9,7 @@ import EmptyState from './EmptyState.vue'
 const meta = {
   title: 'Molecules/EmptyState',
   component: EmptyState,
-<<<<<<< HEAD
   args: { title: '', description: '' },
-=======
-  args: { title: '', description: '', commands: [
-      'export SLIDEV_SPOT_URL=https://spot.example.com SLIDEV_SPOT_TOKEN=$TOKEN',
-      'npx https://spot.example.com/cli/slidev-spot.tgz publish .',
-    ] },
->>>>>>> origin/main
   render: (args) => ({
     components: { EmptyState, PublishCommands },
     setup() {

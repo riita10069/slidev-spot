@@ -4,11 +4,7 @@ export const en = {
   'home.title': 'Decks',
   'home.empty.title': 'No decks yet',
   'home.empty.description':
-<<<<<<< HEAD
     "Create a personal API token in Settings, then run these lines in your Slidev deck's folder. The deck is built, published, and shows up here, ready to open.",
-=======
-    'In your Slidev deck’s folder, let the command line build it and publish it with a personal API token. It shows up here, ready to open.',
->>>>>>> origin/main
   'home.empty.token': 'Create a token in Settings',
   'home.empty.docs': 'How publishing works',
   'home.loading': 'Loading your decks…',

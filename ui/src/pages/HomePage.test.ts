@@ -59,7 +59,6 @@ describe('HomePage', () => {
     expect(app.find('.deck-grid').exists()).toBe(false)
   })
 
-<<<<<<< HEAD
   it('shows the CLI publish lines for this origin, and never npx slidev-spot', async () => {
     mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
     const { app } = await home()
@@ -68,14 +67,6 @@ describe('HomePage', () => {
       'export SLIDEV_SPOT_URL=http://localhost:3000',
       'export SLIDEV_SPOT_TOKEN=<token>',
       'npx http://localhost:3000/cli/slidev-spot.tgz publish .',
-=======
-  it('shows the CLI this origin serves, and never npx slidev-spot', async () => {
-    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': noDecks })
-    const { app } = await home()
-    expect(app.findAll('code .text').map((c) => c.text())).toEqual([
-      `export SLIDEV_SPOT_URL=${window.location.origin} SLIDEV_SPOT_TOKEN=$TOKEN`,
-      `npx ${window.location.origin}/cli/slidev-spot.tgz publish .`,
->>>>>>> origin/main
     ])
     expect(app.html()).not.toContain('npx slidev-spot')
     expect(app.html()).not.toContain('curl')

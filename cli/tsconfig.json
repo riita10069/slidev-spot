@@ -1,34 +1,18 @@
 {
   "compilerOptions": {
-<<<<<<< HEAD
     "target": "ES2023",
     "lib": ["ES2023"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-=======
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "lib": ["ES2022"],
->>>>>>> origin/main
     "types": ["node"],
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noUncheckedIndexedAccess": true,
-<<<<<<< HEAD
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "rootDir": ".",
     "outDir": ".test-out"
-=======
-    "isolatedModules": true,
-    "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
-    "rewriteRelativeImportExtensions": true,
-    "skipLibCheck": true,
-    "outDir": "dist"
->>>>>>> origin/main
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

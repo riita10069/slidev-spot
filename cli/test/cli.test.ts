@@ -48,9 +48,13 @@ describe("command line", () => {
       assert.equal(r.status, 0);
       assert.match(r.stdout, /^Usage: slidev-spot publish <dir>/);
       assert.match(r.stdout, /--prebuilt <dist>/);
+      assert.match(r.stdout, /slidev-spot search \[<words>\.\.\.\] \[--tag <tag>\]/);
       assert.equal(r.stderr, "");
     }
     assert.match(cliRun(["publish", "--help"]).stdout, /^Usage:/);
+    const help = cliRun(["help"]);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /^Usage: slidev-spot publish <dir>/);
   });
 
   it("prints the help as one JSON object with --json", () => {
@@ -78,6 +82,8 @@ describe("command line", () => {
       [["publish", ".", "--bogus"], /unknown option --bogus/],
       [["publish", ".", "--url"], /--url needs a value/],
       [["publish", ".", "--json=yes"], /--json takes no value/],
+      [["search", "x", "--tag"], /--tag needs a value/],
+      [["search", "x", "--name", "n"], /search takes no --name/],
     ];
     for (const [args, message] of cases) {
       const r = cliRun(args, server);

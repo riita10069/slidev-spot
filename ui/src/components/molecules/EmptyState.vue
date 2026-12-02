@@ -1,25 +1,16 @@
 <script setup lang="ts">
 import AppHeading from '../atoms/AppHeading.vue'
 
-<<<<<<< HEAD
 // The commands slot holds what to run, such as the shell lines to copy; the
-// default slot holds links under it.
-defineProps<{
-  title: string
-  description: string
-}>()
-=======
-// commands are shell lines to copy, one snippet each; the default slot
-// holds links under them. A short answer (nothing found) has only a title.
+// default slot holds links under it. A short answer (nothing found) has only
+// a title.
 withDefaults(
   defineProps<{
     title: string
     description?: string
-    commands?: string[]
   }>(),
-  { description: '', commands: () => [] },
+  { description: '' },
 )
->>>>>>> origin/main
 </script>
 
 <template>
@@ -34,15 +25,9 @@ withDefaults(
       <circle cx="132" cy="54" r="6" class="dot" />
     </svg>
     <AppHeading id="empty-state-title" :level="2" size="2xl">{{ title }}</AppHeading>
-<<<<<<< HEAD
-    <p class="description">{{ description }}</p>
+    <p v-if="description" class="description">{{ description }}</p>
     <div v-if="$slots.commands" class="commands">
       <slot name="commands" />
-=======
-    <p v-if="description" class="description">{{ description }}</p>
-    <div v-if="commands.length > 0" class="commands">
-      <CodeSnippet v-for="command in commands" :key="command" :code="command" />
->>>>>>> origin/main
     </div>
     <div v-if="$slots.default" class="links">
       <slot />

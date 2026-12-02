@@ -1,5 +1,5 @@
-// What the CLI prints. Text mode: the deck's URL on stdout, or one error line
-// on stderr. --json: exactly one JSON object on stdout and nothing of the
+// What the CLI prints. Text mode: the deck's URL (publish) or the decks found
+// (search) on stdout, or one error line on stderr. --json: exactly one JSON object on stdout and nothing of the
 // CLI's own on stderr, so an agent can parse stdout whatever happened
 // (--help --json gives {"help": "..."}). In both modes the output of the
 // deck's slidev build, when the CLI runs it, goes to stderr.
@@ -18,6 +18,17 @@ export interface Published {
   name: string;
   title: string;
   url: string;
+}
+
+// A deck that search found. snippet: the text around the first match in its
+// slides.md, when the server gave one.
+export interface Found {
+  id: string;
+  name: string;
+  title: string;
+  tags: string[];
+  url: string;
+  snippet?: string;
 }
 
 // An expected failure: a stable code for --json, a localized message for
@@ -41,6 +52,27 @@ export function printPublished(io: Streams, json: boolean, deck: Published): voi
   } else {
     io.stdout.write(deck.url + "\n");
   }
+}
+
+// Text mode: per deck its title (with its tags in brackets), then indented
+// the address of its page and the snippet, a blank line between decks. No
+// decks prints nothing on stdout and the note on stderr; it is not a failure.
+// --json: {"decks":[...]}, also when there are none.
+export function printFound(io: Streams, json: boolean, decks: readonly Found[], none: string): void {
+  if (json) {
+    io.stdout.write(JSON.stringify({ decks }) + "\n");
+    return;
+  }
+  if (decks.length === 0) {
+    io.stderr.write(`slidev-spot: ${none}\n`);
+    return;
+  }
+  const blocks = decks.map((d) => {
+    const lines = [d.tags.length > 0 ? `${d.title} [${d.tags.join(", ")}]` : d.title, `  ${d.url}`];
+    for (const line of d.snippet?.split("\n") ?? []) lines.push(`  ${line}`.trimEnd());
+    return lines.join("\n");
+  });
+  io.stdout.write(blocks.join("\n\n") + "\n");
 }
 
 export function printError(io: Streams, json: boolean, err: CliError): void {

@@ -355,23 +355,6 @@ func TestAssetCaching(t *testing.T) {
 	}
 }
 
-// npx fetches the CLI's package without a session; it keeps its name across
-// versions, so it is revalidated on every fetch.
-func TestCLIPackage(t *testing.T) {
-	pkg := []byte("\x1f\x8b package")
-	f := newUIFixture(t, fstest.MapFS{
-		"index.html":          {Data: []byte(`<html lang="en"></html>`)},
-		"cli/slidev-spot.tgz": {Data: pkg},
-	})
-	r := f.sendWith(http.MethodGet, "/cli/slidev-spot.tgz", nil, "", nil)
-	if r.status != http.StatusOK || r.body != string(pkg) {
-		t.Fatalf("GET /cli/slidev-spot.tgz signed out = %d %q, want 200 and the package", r.status, r.body)
-	}
-	if ct, cc := r.header.Get("Content-Type"), r.header.Get("Cache-Control"); ct != "application/gzip" || cc != "no-cache" {
-		t.Errorf("Content-Type %q, Cache-Control %q; want application/gzip, no-cache", ct, cc)
-	}
-}
-
 // The language rewrite looks for the literal <html lang="en" that
 // ui/index.html ships; keep the two in step.
 func TestUIIndexShipsRewritableLang(t *testing.T) {

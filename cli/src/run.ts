@@ -5,8 +5,9 @@
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pickLang, translator, type Translate } from "./i18n.js";
-import { CliError, printError, printPublished, type Streams } from "./output.js";
+import { CliError, printError, printFound, printPublished, type Streams } from "./output.js";
 import { publish } from "./publish.js";
+import { search, type SearchRequest } from "./search.js";
 
 export interface IO extends Streams {
   env: NodeJS.ProcessEnv;
@@ -16,7 +17,8 @@ export interface IO extends Streams {
 // What the command line asked for, before the environment fills in the rest.
 export type Command =
   | { kind: "help" }
-  | { kind: "publish"; dir: string; url?: string; token?: string; name?: string; prebuilt?: string };
+  | { kind: "publish"; dir: string; url?: string; token?: string; name?: string; prebuilt?: string }
+  | { kind: "search"; words: string[]; url?: string; token?: string; tag?: string };
 
 // A publish with everything it needs.
 export interface PublishRequest {
@@ -32,11 +34,15 @@ const options = {
   token: { type: "string" },
   name: { type: "string" },
   prebuilt: { type: "string" },
+  tag: { type: "string" },
   json: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
 type OptionName = keyof typeof options;
+
+// The options only one command takes.
+const only: Partial<Record<OptionName, Command["kind"]>> = { name: "publish", prebuilt: "publish", tag: "search" };
 
 function isOption(name: string): name is OptionName {
   return Object.hasOwn(options, name);
@@ -65,6 +71,7 @@ export function parseCommandLine(argv: readonly string[], t: Translate): Command
     tokens: true,
   });
   const values: Partial<Record<OptionName, string | true>> = {};
+  const typed: Partial<Record<OptionName, string>> = {};
   const positionals: string[] = [];
   for (const token of tokens) {
     if (token.kind === "positional") {
@@ -84,18 +91,24 @@ export function parseCommandLine(argv: readonly string[], t: Translate): Command
       throw usage(t("needs_value", { option: token.rawName }));
     }
     values[token.name] = token.value;
+    typed[token.name] = token.rawName;
   }
-  if (values.help) return { kind: "help" };
-
-  const [command, dir, ...rest] = positionals;
+  const [command, ...args] = positionals;
+  if (values.help || command === "help") return { kind: "help" };
   if (command === undefined) throw usage(t("no_command"));
-  if (command !== "publish") throw usage(t("unknown_command"));
-  if (dir === undefined || dir === "") throw usage(t("no_dir"));
-  if (rest.length > 0) throw usage(t("extra_arguments"));
+  if (command !== "publish" && command !== "search") throw usage(t("unknown_command"));
+  for (const [name, kind] of Object.entries(only)) {
+    const option = typed[name as OptionName];
+    if (kind !== command && option !== undefined) throw usage(t("not_for_command", { option, command }));
+  }
   const str = (name: OptionName) => {
     const v = values[name];
     return typeof v === "string" ? v : undefined;
   };
+  if (command === "search") return { kind: "search", words: args, url: str("url"), token: str("token"), tag: str("tag") };
+  const [dir, ...rest] = args;
+  if (dir === undefined || dir === "") throw usage(t("no_dir"));
+  if (rest.length > 0) throw usage(t("extra_arguments"));
   return { kind: "publish", dir, url: str("url"), token: str("token"), name: str("name"), prebuilt: str("prebuilt") };
 }
 
@@ -113,18 +126,24 @@ function isHTTP(url: string): boolean {
   }
 }
 
-// Flags beat the environment; an empty value counts as not given.
+// The server and the token of either command. Flags beat the environment;
+// an empty value counts as not given.
+function resolveServer(command: { url?: string; token?: string }, env: NodeJS.ProcessEnv, t: Translate) {
+  const url = (given(command.url) ?? given(env.SLIDEV_SPOT_URL))?.replace(/\/+$/, "");
+  if (url === undefined || url === "") throw new CliError("missing_url", t("missing_url"), 2);
+  if (!isHTTP(url)) throw new CliError("invalid_url", t("invalid_url"), 2);
+  const token = given(command.token) ?? given(env.SLIDEV_SPOT_TOKEN);
+  if (token === undefined) throw new CliError("missing_token", t("missing_token", { url }), 2);
+  return { url, token };
+}
+
 export function resolvePublish(
   command: Extract<Command, { kind: "publish" }>,
   env: NodeJS.ProcessEnv,
   cwd: string,
   t: Translate,
 ): PublishRequest {
-  const url = (given(command.url) ?? given(env.SLIDEV_SPOT_URL))?.replace(/\/+$/, "");
-  if (url === undefined || url === "") throw new CliError("missing_url", t("missing_url"), 2);
-  if (!isHTTP(url)) throw new CliError("invalid_url", t("invalid_url"), 2);
-  const token = given(command.token) ?? given(env.SLIDEV_SPOT_TOKEN);
-  if (token === undefined) throw new CliError("missing_token", t("missing_token", { url }), 2);
+  const { url, token } = resolveServer(command, env, t);
   const dir = resolve(cwd, command.dir);
   const name = given(command.name) ?? basename(dir);
   // basename of the filesystem root is empty.
@@ -133,6 +152,11 @@ export function resolvePublish(
   const prebuilt =
     command.prebuilt === undefined || command.prebuilt === "" ? undefined : resolve(cwd, command.prebuilt);
   return { dir, url, token, name, ...(prebuilt === undefined ? {} : { prebuilt }) };
+}
+
+// The words as one string and the tag, trimmed; "" when not given.
+export function resolveSearch(command: Extract<Command, { kind: "search" }>, env: NodeJS.ProcessEnv, t: Translate): SearchRequest {
+  return { ...resolveServer(command, env, t), words: command.words.join(" ").trim(), tag: command.tag?.trim() ?? "" };
 }
 
 function mask(text: string, secrets: readonly (string | undefined)[]): string {
@@ -155,9 +179,24 @@ export async function run(argv: readonly string[], io: IO): Promise<number> {
       return 0;
     }
     secrets.push(given(command.token));
+    const masked = (s: string) => mask(s, secrets);
+    if (command.kind === "search") {
+      const req = resolveSearch(command, io.env, t);
+      // The server echoes what was published, which could hold a token.
+      const decks = (await search(req, t)).map((d) => ({
+        ...d,
+        id: masked(d.id),
+        name: masked(d.name),
+        title: masked(d.title),
+        tags: d.tags.map(masked),
+        url: masked(d.url),
+        ...(d.snippet === undefined ? {} : { snippet: masked(d.snippet) }),
+      }));
+      printFound(io, json, decks, t(req.words === "" && req.tag === "" ? "no_decks" : "no_match"));
+      return 0;
+    }
     const deck = await publish(resolvePublish(command, io.env, io.cwd, t), t, { env: io.env, stderr: io.stderr, json });
     // The server echoes the name, which could be a token typed as --name.
-    const masked = (s: string) => mask(s, secrets);
     printPublished(io, json, { id: masked(deck.id), name: masked(deck.name), title: masked(deck.title), url: masked(deck.url) });
     return 0;
   } catch (err) {

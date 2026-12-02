@@ -1,20 +1,13 @@
 <script setup lang="ts">
-<<<<<<< HEAD
-import { onMounted, ref } from 'vue'
-=======
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
->>>>>>> origin/main
 import { api, type Deck } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
 import EmptyState from '../components/molecules/EmptyState.vue'
-<<<<<<< HEAD
 import PublishCommands from '../components/molecules/PublishCommands.vue'
-=======
 import SearchField from '../components/molecules/SearchField.vue'
->>>>>>> origin/main
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckGrid from '../components/organisms/DeckGrid.vue'
@@ -70,9 +63,6 @@ async function load() {
   }
 }
 
-<<<<<<< HEAD
-onMounted(load)
-=======
 watch([q, tag], load, { immediate: true })
 
 // The search box follows the address, and typing writes it back after a
@@ -150,19 +140,11 @@ function onKeydown(e: KeyboardEvent) {
   search.value?.focus()
 }
 
-// How to publish a first deck to this server: with the CLI it serves, run
-// in the deck's folder.
-const commands = computed(() => [
-  `export SLIDEV_SPOT_URL=${window.location.origin} SLIDEV_SPOT_TOKEN=$TOKEN`,
-  `npx ${window.location.origin}/cli/slidev-spot.tgz publish .`,
-])
-
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   cancelTyping()
 })
->>>>>>> origin/main
 </script>
 
 <template>

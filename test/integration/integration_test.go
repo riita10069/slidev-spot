@@ -650,21 +650,6 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
-<<<<<<< HEAD
-	// SC-005: anyone can fetch the CLI, and the package holds only the CLI.
-	t.Run("CLI tarball", func(t *testing.T) {
-		res, body := get(t, client, app+"/cli/slidev-spot.tgz", nil)
-		if res.StatusCode != http.StatusOK {
-			t.Fatalf("signed-out GET /cli/slidev-spot.tgz = %d %q, want 200", res.StatusCode, body)
-		}
-		noCookie(t, "GET /cli/slidev-spot.tgz", res)
-		zr, err := gzip.NewReader(strings.NewReader(body))
-		if err != nil {
-			t.Fatalf("the tarball is not gzip: %v", err)
-		}
-		tr := tar.NewReader(zr)
-		var names []string
-=======
 	// SC-002: a search finds the owner's deck by its words and its tag,
 	// and gives another user a reply equal to one that matches nothing.
 	t.Run("search decks", func(t *testing.T) {
@@ -759,20 +744,19 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
-	// The CLI is the server's own npm package, which npx runs from
-	// /cli/slidev-spot.tgz; here node runs it unpacked, against the server.
-	t.Run("CLI from the server publishes a deck", func(t *testing.T) {
-		res, pkg := get(t, client, app+"/cli/slidev-spot.tgz", nil)
-		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/gzip" {
-			t.Fatalf("GET /cli/slidev-spot.tgz signed out = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	// SC-005: anyone can fetch the CLI, and the package holds only the CLI.
+	t.Run("CLI tarball", func(t *testing.T) {
+		res, body := get(t, client, app+"/cli/slidev-spot.tgz", nil)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("signed-out GET /cli/slidev-spot.tgz = %d %q, want 200", res.StatusCode, body)
 		}
-		cli := t.TempDir()
-		zr, err := gzip.NewReader(strings.NewReader(pkg))
+		noCookie(t, "GET /cli/slidev-spot.tgz", res)
+		zr, err := gzip.NewReader(strings.NewReader(body))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("the tarball is not gzip: %v", err)
 		}
 		tr := tar.NewReader(zr)
->>>>>>> origin/main
+		var names []string
 		var manifest []byte
 		for {
 			h, err := tr.Next()
@@ -780,7 +764,6 @@ func TestProduct(t *testing.T) {
 				break
 			}
 			if err != nil {
-<<<<<<< HEAD
 				t.Fatalf("reading the tarball after %q: %v", names, err)
 			}
 			names = append(names, h.Name)
@@ -868,11 +851,11 @@ func TestProduct(t *testing.T) {
 		// server had the same port. The CLI has no dependencies, so npm needs
 		// nothing but the tarball URL.
 		cache, cwd := t.TempDir(), t.TempDir()
-		npxPublish := func(token string, args ...string) (code int, stdout, stderr string) {
+		npxRun := func(token string, args ...string) (code int, stdout, stderr string) {
 			t.Helper()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, npx, append([]string{"-y", app + "/cli/slidev-spot.tgz", "publish", deck, "--prebuilt", filepath.Join(deck, "dist")}, args...)...)
+			cmd := exec.CommandContext(ctx, npx, append([]string{"-y", app + "/cli/slidev-spot.tgz"}, args...)...)
 			cmd.Dir = cwd
 			cmd.Env = append(os.Environ(),
 				"SLIDEV_SPOT_URL="+app,
@@ -891,6 +874,10 @@ func TestProduct(t *testing.T) {
 				t.Fatal(err)
 			}
 			return cmd.ProcessState.ExitCode(), o.String(), e.String()
+		}
+		npxPublish := func(token string, args ...string) (code int, stdout, stderr string) {
+			t.Helper()
+			return npxRun(token, append([]string{"publish", deck, "--prebuilt", filepath.Join(deck, "dist")}, args...)...)
 		}
 
 		code, stdout, stderr := npxPublish(token, "--json")
@@ -922,6 +909,12 @@ func TestProduct(t *testing.T) {
 			if res.StatusCode != http.StatusOK || body != string(want) {
 				t.Errorf("decks GET /%s = %d, %d bytes; want 200 and dist/%s byte for byte (%d bytes)", name, res.StatusCode, len(body), name, len(want))
 			}
+		}
+
+		// The same CLI finds the deck by a word of its title, as the search box
+		// does.
+		if code, stdout, stderr := npxRun(token, "search", "置いた"); code != 0 || stdout != d.Title+"\n  "+d.URL+"\n" {
+			t.Errorf("npx search 置いた = exit %d, stdout %q, stderr %q; want the deck's title and address", code, stdout, stderr)
 		}
 
 		// Revoke the token with itself, then try it and a token the server
@@ -977,94 +970,14 @@ func TestProduct(t *testing.T) {
 				t.Errorf("npx publish --json with %s: stdout %q, stderr %q; want {\"error\":{\"code\":\"invalid_token\",...}} on stdout only", c.what, stdout, stderr)
 			}
 		}
+		if code, stdout, stderr := npxRun(token, "search", "--json"); code != 1 || stderr != "" || !isAPIError(stdout, "invalid_token") || strings.Contains(stdout, token) {
+			t.Errorf("npx search --json with the revoked token = exit %d, stdout %q, stderr %q; want {\"error\":{\"code\":\"invalid_token\",...}} without the token", code, stdout, stderr)
+		}
 		if res, body := get(t, client, app+"/api/decks", bearer); res.StatusCode != http.StatusUnauthorized {
 			t.Errorf("GET /api/decks with the revoked token = %d %s, want 401", res.StatusCode, body)
 		}
 		if out := logs.String(); strings.Contains(out, token) {
 			t.Errorf("the server log shows the npx token:\n%s", out)
-=======
-				t.Fatal(err)
-			}
-			rel, ok := strings.CutPrefix(h.Name, "package/")
-			if !ok || h.Typeflag != tar.TypeReg || !filepath.IsLocal(rel) {
-				t.Fatalf("unexpected entry %q in the CLI package", h.Name)
-			}
-			b, err := io.ReadAll(tr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rel == "package.json" {
-				manifest = b
-			}
-			if err := os.MkdirAll(filepath.Join(cli, filepath.Dir(rel)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(cli, rel), b, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		var meta struct {
-			Name string            `json:"name"`
-			Bin  map[string]string `json:"bin"`
-		}
-		if json.Unmarshal(manifest, &meta) != nil || meta.Name != "slidev-spot" || meta.Bin["slidev-spot"] == "" {
-			t.Fatalf("the package's package.json = %s", manifest)
-		}
-
-		deck := filepath.Join(t.TempDir(), "cli-talk")
-		for path, body := range map[string]string{
-			"slides.md":        "---\ntitle: Made with the CLI\ntags: [cli-made]\n---\n\n# Hello\n\n振り返りの資料です。\n",
-			"dist/index.html":  "<p>cli",
-			"dist/assets/a.js": "console.log(1)",
-		} {
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(deck, path)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(deck, path), []byte(body), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		tokenCmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "cli")
-		tokenCmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
-		tok, err := tokenCmd.Output()
-		if err != nil {
-			t.Fatalf("token create: %v", err)
-		}
-		token := strings.TrimSpace(string(tok))
-		run := func(envToken string, args ...string) string {
-			t.Helper()
-			cmd := exec.Command("node", append([]string{filepath.Join(cli, meta.Bin["slidev-spot"])}, args...)...)
-			cmd.Dir = t.TempDir()
-			cmd.Env = append(os.Environ(), "SLIDEV_SPOT_URL="+app, "SLIDEV_SPOT_TOKEN="+envToken)
-			var out, errOut bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &out, &errOut
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("slidev-spot %v: %v\n%s", args, err, errOut.String())
-			}
-			return out.String()
-		}
-		publish := func() string {
-			t.Helper()
-			return run(token, "publish", "--prebuilt", filepath.Join(deck, "dist"))
-		}
-		out := publish()
-		m := regexp.MustCompile(`^Published "Made with the CLI" as cli-talk \[cli-made\]\n` + regexp.QuoteMeta(app) + `/decks/([^/\n]+)\n$`).FindStringSubmatch(out)
-		if m == nil {
-			t.Fatalf("slidev-spot publish printed %q", out)
-		}
-		if out := publish(); !strings.HasPrefix(out, `Replaced "Made with the CLI" as cli-talk`) || !strings.Contains(out, "/decks/"+m[1]+"\n") {
-			t.Errorf("publishing again printed %q, want the same deck replaced", out)
-		}
-		bearer := map[string]string{"Authorization": "Bearer " + token}
-		res, body := get(t, client, app+"/api/decks?q="+url.QueryEscape("振り返り"), bearer)
-		if res.StatusCode != http.StatusOK || !strings.Contains(body, `"id":"`+m[1]+`"`) || !strings.Contains(body, "振り返りの資料です。") {
-			t.Errorf("searching for the CLI's deck = %d %s", res.StatusCode, body)
-		}
-		// The CLI finds it too, with --token winning over a wrong variable.
-		want := "Made with the CLI [cli-made]\n  " + app + "/decks/" + m[1] + "\n  Hello 振り返りの資料です。\n"
-		if out := run("ssp_wrong", "search", "振り返り", "--tag", "cli-made", "--token", token); out != want {
-			t.Errorf("slidev-spot search printed %q, want %q", out, want)
->>>>>>> origin/main
 		}
 	})
 

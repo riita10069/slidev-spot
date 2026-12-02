@@ -116,12 +116,8 @@ func cliTarball(tgz []byte) http.HandlerFunc {
 // signInPath is the one app page a signed-out visitor can open.
 const signInPath = "/signin"
 
-// cliPackage is the CLI's npm package in ui, which the build puts there.
-const cliPackage = "cli/slidev-spot.tgz"
-
-// pages serves ui. Its files (assets/, favicon.svg, the CLI's package) are
-// public: the sign-in page needs them, and npx fetches the CLI without a
-// session. Every other path is an app page, answered with index.html
+// pages serves ui. Its files (assets/, favicon.svg) are public: the sign-in
+// page needs them. Every other path is an app page, answered with index.html
 // so the SPA can route, with <html lang> set from Accept-Language ("en" or
 // "ja"). The gate: a signed-out visitor of any page, missing or not, is
 // redirected to /signin, with next= that page's own path for app pages
@@ -152,11 +148,6 @@ func pages(ui fs.FS, a *api, sso bool) http.HandlerFunc {
 				// Vite puts content hashes in the names under assets/.
 				if strings.HasPrefix(name, "assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-				}
-				// It keeps its name across versions, so npx must ask again.
-				if name == cliPackage {
-					w.Header().Set("Content-Type", "application/gzip")
-					w.Header().Set("Cache-Control", "no-cache")
 				}
 				http.ServeFileFS(w, r, ui, name)
 				return

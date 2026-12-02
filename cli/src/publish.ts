@@ -17,6 +17,7 @@ import { createGzip } from "node:zlib";
 import type { MessageKey, Translate } from "./i18n.js";
 import { CliError, type Published, type Sink } from "./output.js";
 import type { PublishRequest } from "./run.js";
+import { call, errorCodeOf, isRecord } from "./api.js";
 import { ChangedWhileReading, collect, tarStream, UnsupportedEntry, type Entry } from "./tar.js";
 
 // Where the build runs: the environment it inherits and where its output goes.
@@ -271,18 +272,6 @@ export async function pack(entries: readonly Entry[], dist: string, archive: str
   }
 }
 
-// What a failed fetch says about the network, without its message: that may
-// hold the URL or a header. Only an error code such as ECONNREFUSED is kept.
-function networkReason(err: unknown): string {
-  const cause = (err as { cause?: unknown } | null)?.cause;
-  const nested = (cause as { errors?: unknown[] } | null)?.errors?.[0];
-  for (const e of [cause, nested, err]) {
-    const code = (e as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)) return code;
-  }
-  return "fetch failed";
-}
-
 // The server's error codes and the message for each; any other code gets
 // refused_other.
 const refusals: Record<string, MessageKey> = {
@@ -298,48 +287,22 @@ const refusals: Record<string, MessageKey> = {
   internal: "refused_internal",
 };
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
 async function upload(req: PublishRequest, form: FormData, t: Translate): Promise<Published> {
-  const { url } = req;
   // Relative to the URL as a directory, so a server under a path prefix
   // works too.
-  const endpoint = new URL("api/decks", url + "/");
-  let status: number;
-  let text: string;
-  try {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${req.token}`, Accept: "application/json" },
-      body: form,
-      // A redirect would carry the upload, and maybe the token, elsewhere;
-      // it is reported as an unexpected answer instead.
-      redirect: "manual",
-    });
-    status = res.status;
-    text = await res.text();
-  } catch (err) {
-    throw new CliError("unreachable", t("unreachable", { url, reason: networkReason(err) }), 1);
-  }
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    body = undefined;
-  }
+  const endpoint = new URL("api/decks", req.url + "/");
+  const { status, body } = await call(req, endpoint, { method: "POST", body: form }, t);
   if (status === 200 || status === 201) {
     if (isRecord(body) && ["id", "name", "title", "url"].every((k) => typeof body[k] === "string")) {
       return { id: body.id as string, name: body.name as string, title: body.title as string, url: body.url as string };
     }
-  } else if (isRecord(body) && isRecord(body.error)) {
-    const code = body.error.code;
-    if (typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)) {
+  } else {
+    const code = errorCodeOf(body);
+    if (code !== undefined) {
       const key = Object.hasOwn(refusals, code) ? (refusals[code] as MessageKey) : "refused_other";
-      const params = { url, name: req.name, dir: req.dir, status: String(status), code };
+      const params = { url: req.url, name: req.name, dir: req.dir, status: String(status), code };
       throw new CliError(code, t(key, params), 1);
     }
   }
-  throw new CliError("unexpected_response", t("unexpected_response", { url, status: String(status) }), 1);
+  throw new CliError("unexpected_response", t("unexpected_response", { url: req.url, status: String(status) }), 1);
 }

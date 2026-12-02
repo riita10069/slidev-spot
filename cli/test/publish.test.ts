@@ -798,6 +798,27 @@ describe("publish failures", () => {
     chmodSync(locked, 0o644);
   });
 
+  it("says slides.md cannot be read before any build or request", { skip: process.getuid?.() === 0 }, async () => {
+    const server = await fakeServer();
+    const deck = makeDeck();
+    const marker = join(deck.dir, "built");
+    const bin = join(deck.dir, "node_modules", ".bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "slidev"), `#!/bin/sh\ntouch "${marker}"\n`);
+    chmodSync(join(bin, "slidev"), 0o755);
+    const slides = join(deck.dir, "slides.md");
+    chmodSync(slides, 0);
+    const r = await cli(["publish", deck.dir, "--json"], { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token });
+    chmodSync(slides, 0o644);
+    await server.close();
+    assert.equal(r.status, 1);
+    const err = jsonError(r);
+    assert.equal(err.code, "unreadable");
+    assert.match(err.message, /^cannot read .*slides\.md \(EACCES\)/);
+    assert.equal(existsSync(marker), false);
+    assert.equal(server.received.length, 0);
+  });
+
   it("says the server cannot be reached, without the token", async () => {
     const server = await fakeServer();
     await server.close();
