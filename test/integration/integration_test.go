@@ -862,6 +862,8 @@ func TestProduct(t *testing.T) {
 				"SLIDEV_SPOT_TOKEN="+token,
 				"npm_config_cache="+cache,
 				"npm_config_update_notifier=false",
+				// The CLI's messages in English, whatever the machine's locale.
+				"LC_ALL=C",
 			)
 			var o, e bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &o, &e
@@ -881,13 +883,21 @@ func TestProduct(t *testing.T) {
 		}
 
 		code, stdout, stderr := npxPublish(token, "--json")
-		var d struct{ ID, Name, Title, URL string }
+		var d struct {
+			ID, Name, Title, URL string
+			Created              bool
+		}
 		line, ok := strings.CutSuffix(stdout, "\n")
 		if code != 0 || !ok || strings.Contains(line, "\n") || json.Unmarshal([]byte(line), &d) != nil || d.ID == "" || d.URL == "" {
 			t.Fatalf("npx publish --json = exit %d, stdout %q, stderr %q; want exit 0 and one JSON object with id and url", code, stdout, stderr)
 		}
-		if d.URL != app+"/decks/"+d.ID || d.Name != "npx-deck" || d.Title != "npx で置いた資料" {
-			t.Errorf("npx publish --json = %s, want url %s/decks/<id>, name npx-deck and the slides' title", line, app)
+		if d.URL != app+"/decks/"+d.ID || d.Name != "npx-deck" || d.Title != "npx で置いた資料" || !d.Created {
+			t.Errorf("npx publish --json = %s, want url %s/decks/<id>, name npx-deck, the slides' title and created", line, app)
+		}
+		// Again in text mode: the same deck, replaced, and only its URL on stdout.
+		if code, stdout, stderr := npxPublish(token); code != 0 || stdout != d.URL+"\n" ||
+			stderr != "slidev-spot: published \"npx で置いた資料\", replacing your deck npx-deck\n" {
+			t.Errorf("npx publish again = exit %d, stdout %q, stderr %q; want %s and the note that it replaced npx-deck", code, stdout, stderr, d.URL)
 		}
 
 		res, body := get(t, client, app+"/api/decks/"+d.ID, bearer)

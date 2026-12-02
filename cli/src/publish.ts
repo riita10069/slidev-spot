@@ -294,7 +294,8 @@ async function upload(req: PublishRequest, form: FormData, t: Translate): Promis
   const { status, body } = await call(req, endpoint, { method: "POST", body: form }, t);
   if (status === 200 || status === 201) {
     if (isRecord(body) && ["id", "name", "title", "url"].every((k) => typeof body[k] === "string")) {
-      return { id: body.id as string, name: body.name as string, title: body.title as string, url: body.url as string };
+      const deck = { id: body.id as string, name: body.name as string, title: body.title as string, url: body.url as string };
+      return { ...deck, created: status === 201 };
     }
   } else {
     const code = errorCodeOf(body);

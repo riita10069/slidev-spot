@@ -184,7 +184,11 @@ describe("publish --prebuilt", () => {
     try {
       const deck = makeDeck();
       const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist], { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token });
-      assert.deepEqual(r, { status: 0, stdout: "http://spot.example.com/decks/d-1\n", stderr: "" });
+      assert.deepEqual(r, {
+        status: 0,
+        stdout: "http://spot.example.com/decks/d-1\n",
+        stderr: 'slidev-spot: published "Quarterly pitch" as the new deck q4-pitch\n',
+      });
 
       assert.equal(server.received.length, 1);
       const req = server.received[0]!;
@@ -217,18 +221,41 @@ describe("publish --prebuilt", () => {
   });
 
   it("prints the deck as one JSON object with --json, also for a replaced deck (200)", async () => {
-    const server = await fakeServer((r) => ({ ...created(r), status: 200 }));
+    const server = await fakeServer((r) => ({ ...created(r), status: r.body.includes("again") ? 200 : 201 }));
     try {
       const deck = makeDeck();
-      const r = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--json", "--url", server.url, "--token", token]);
+      const flags = ["--prebuilt", deck.dist, "--json", "--url", server.url, "--token", token];
+      const first = await cli(["publish", deck.dir, ...flags]);
+      assert.equal(first.status, 0);
+      assert.equal(first.stderr, "");
+      const want = { id: "d-1", name: "q4-pitch", title: "Quarterly pitch", url: "http://spot.example.com/decks/d-1" };
+      assert.deepEqual(JSON.parse(first.stdout), { ...want, created: true });
+      const r = await cli(["publish", deck.dir, ...flags, "--name", "again"]);
       assert.equal(r.status, 0);
       assert.equal(r.stderr, "");
-      assert.deepEqual(JSON.parse(r.stdout), {
-        id: "d-1",
-        name: "q4-pitch",
-        title: "Quarterly pitch",
-        url: "http://spot.example.com/decks/d-1",
+      assert.deepEqual(JSON.parse(r.stdout), { ...want, name: "again", created: false });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says on stderr which deck it published and whether it replaced one, in the user's language", async () => {
+    const server = await fakeServer((r) => ({ ...created(r), status: nameOf(r) === "q4-pitch" ? 200 : 201 }));
+    try {
+      const deck = makeDeck();
+      const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
+      const replaced = await cli(["publish", deck.dir, "--prebuilt", deck.dist], env);
+      assert.deepEqual(replaced, {
+        status: 0,
+        stdout: "http://spot.example.com/decks/d-1\n",
+        stderr: 'slidev-spot: published "Quarterly pitch", replacing your deck q4-pitch\n',
       });
+      const ja = { ...env, LANG: "ja_JP.UTF-8" };
+      const jaNew = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--name", "新しい名前"], ja);
+      assert.equal(jaNew.stdout, "http://spot.example.com/decks/d-1\n");
+      assert.equal(jaNew.stderr, "slidev-spot: 「Quarterly pitch」を新しい資料 新しい名前 として置きました\n");
+      const jaReplaced = await cli(["publish", deck.dir, "--prebuilt", deck.dist], ja);
+      assert.equal(jaReplaced.stderr, "slidev-spot: 「Quarterly pitch」で、あなたの資料 q4-pitch を置き換えました\n");
     } finally {
       await server.close();
     }
@@ -438,9 +465,11 @@ describe("publish without --prebuilt", () => {
       // The build's stdout and stderr are two pipes, so their lines may come
       // in either order.
       assert.deepEqual(lines(text.stderr).sort(), [
+        'slidev-spot: published "Quarterly pitch" as the new deck talk',
         `stand-in args=[build] cwd=${deck.dir} token=unset`,
         "stand-in warning",
       ]);
+      assert.equal(lines(text.stderr).at(-1), 'slidev-spot: published "Quarterly pitch" as the new deck talk');
 
       const form = await formOf(server.received[0]!);
       assert.equal(form.get("name"), "talk");
@@ -552,7 +581,8 @@ describe("publish without --prebuilt", () => {
       const npxArgs = (step: string) =>
         `npx args=[--yes --package @slidev/cli --package @slidev/theme-seriph --package slidev-addon-qrcode -- slidev ${step}] cwd=${deck.dir} token=unset`;
       assert.deepEqual(got.slice(1, 3).sort(), [npxArgs("--version"), "npx progress --version"]);
-      assert.deepEqual(got.slice(3).sort(), [npxArgs("build"), "npx progress build"]);
+      assert.deepEqual(got.slice(3, 5).sort(), [npxArgs("build"), "npx progress build"]);
+      assert.deepEqual(got.slice(5), ['slidev-spot: published "Quarterly pitch" as the new deck talk']);
       const form = await formOf(server.received[0]!);
       assert.deepEqual(Buffer.from(await (form.get("slides") as File).arrayBuffer()), deck.slides);
       const tar = join(root, `npx-${Date.now()}.tar`);

@@ -237,7 +237,7 @@ export SLIDEV_SPOT_TOKEN=<token>
 npx http://localhost:3000/cli/slidev-spot.tgz publish .
 ```
 
-It prints the deck's page in the app (`http://localhost:3000/decks/<id>`). The CLI itself needs only Node.js 22 or later: it has no
+It prints the deck's page in the app (`http://localhost:3000/decks/<id>`), after a line on standard error that names the deck and says whether it was new or replaced your deck of that name. The CLI itself needs only Node.js 22 or later: it has no
 runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs Slidev, see below). Do not run plain `npx slidev-spot`: the CLI is not on npm yet (#11), and `npx` would
 fetch and run whatever package has that name on the npm registry. `npx` caches the tarball by its URL; after upgrading the server,
 run `npm cache npx rm` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
@@ -269,11 +269,13 @@ The build's output, both of its streams, goes to standard error, and it does not
 | `--json` | Print exactly one JSON object on standard output, whatever happens, and nothing of the CLI's own on standard error. |
 | `-h`, `--help` | Show the help (with `--json`: `{"help": "..."}`); so does the command `help`. |
 
-A flag beats its variable, and an empty value counts as not given. Without `--json`, success prints the deck's URL on standard output,
-and a failure prints one line, `slidev-spot: <message>`, on standard error. With `--json`:
+A flag beats its variable, and an empty value counts as not given. Without `--json`, success prints the deck's URL on standard output
+(alone, so `URL=$(...)` captures it) and one line on standard error, `slidev-spot: published "<title>" as the new deck <name>` or
+`slidev-spot: published "<title>", replacing your deck <name>`; a failure prints one line, `slidev-spot: <message>`, on standard error.
+With `--json` (`created` is `false` when the publish replaced your deck of that name):
 
 ```json
-{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60"}
+{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true}
 {"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have been revoked: ..."}}
 ```
 

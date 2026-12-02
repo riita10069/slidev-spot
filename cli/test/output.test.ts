@@ -12,21 +12,24 @@ function streams(): Streams & { out: string; err: string } {
   return s;
 }
 
-const deck = { id: "d1", name: "q4", title: "Q4 pitch", url: "https://spot.example.com/decks/d1" };
+const deck = { id: "d1", name: "q4", title: "Q4 pitch", url: "https://spot.example.com/decks/d1", created: true };
 
 describe("output", () => {
-  it("prints the deck URL in text mode", () => {
+  it("prints the deck URL in text mode, after the note in one line on stderr", () => {
     const s = streams();
-    printPublished(s, false, deck);
+    printPublished(s, false, deck, "published\n  Q4 pitch");
     assert.equal(s.out, "https://spot.example.com/decks/d1\n");
-    assert.equal(s.err, "");
+    assert.equal(s.err, "slidev-spot: published Q4 pitch\n");
   });
 
-  it("prints exactly {id,name,title,url} with --json", () => {
+  it("prints exactly {id,name,title,url,created} with --json, and no note", () => {
     const s = streams();
-    printPublished(s, true, { ...deck, extra: "x" } as typeof deck);
-    assert.equal(s.out.split("\n").length, 2);
-    assert.deepEqual(JSON.parse(s.out), deck);
+    for (const created of [true, false]) {
+      s.out = "";
+      printPublished(s, true, { ...deck, created, extra: "x" } as typeof deck, "a note");
+      assert.equal(s.out.split("\n").length, 2);
+      assert.deepEqual(JSON.parse(s.out), { ...deck, created });
+    }
     assert.equal(s.err, "");
   });
 

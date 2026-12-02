@@ -1,5 +1,6 @@
-// What the CLI prints. Text mode: the deck's URL (publish) or the decks found
-// (search) on stdout, or one error line on stderr. --json: exactly one JSON object on stdout and nothing of the
+// What the CLI prints. Text mode: the deck's URL (publish, after one line on
+// stderr saying what was published and whether it replaced a deck) or the
+// decks found (search) on stdout, or one error line on stderr. --json: exactly one JSON object on stdout and nothing of the
 // CLI's own on stderr, so an agent can parse stdout whatever happened
 // (--help --json gives {"help": "..."}). In both modes the output of the
 // deck's slidev build, when the CLI runs it, goes to stderr.
@@ -18,6 +19,9 @@ export interface Published {
   name: string;
   title: string;
   url: string;
+  // false when the name was already taken by one of the user's decks, which
+  // this publish replaced (the server answered 200, not 201).
+  created: boolean;
 }
 
 // A deck that search found. snippet: the text around the first match in its
@@ -45,13 +49,19 @@ export class CliError extends Error {
   }
 }
 
-export function printPublished(io: Streams, json: boolean, deck: Published): void {
+// note: the localized line saying what was published, for text mode.
+export function printPublished(io: Streams, json: boolean, deck: Published, note: string): void {
   if (json) {
-    const { id, name, title, url } = deck;
-    io.stdout.write(JSON.stringify({ id, name, title, url }) + "\n");
+    const { id, name, title, url, created } = deck;
+    io.stdout.write(JSON.stringify({ id, name, title, url, created }) + "\n");
   } else {
+    io.stderr.write(`slidev-spot: ${oneLine(note)}\n`);
     io.stdout.write(deck.url + "\n");
   }
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s*\n\s*/g, " ");
 }
 
 // Text mode: per deck its title (with its tags in brackets), then indented
@@ -77,7 +87,7 @@ export function printFound(io: Streams, json: boolean, decks: readonly Found[], 
 
 export function printError(io: Streams, json: boolean, err: CliError): void {
   // One line, whatever the message holds.
-  const message = err.message.replace(/\s*\n\s*/g, " ");
+  const message = oneLine(err.message);
   if (json) {
     io.stdout.write(JSON.stringify({ error: { code: err.code, message } }) + "\n");
   } else {
