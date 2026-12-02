@@ -141,7 +141,7 @@ func run(start time.Time, log *slog.Logger) error {
 			Log:       log,
 		}))},
 		{decksLn, newServer(decksorigin.New(decksorigin.Options{
-			Decks:     store,
+			Decks:     deckService,
 			Files:     deckFiles,
 			Grants:    grants,
 			DecksURL:  cfg.DecksURL,

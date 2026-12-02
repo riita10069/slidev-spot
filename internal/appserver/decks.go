@@ -109,12 +109,11 @@ func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := a.toDeckJSON(d)
-	// The decks origin still serves a deck to its owner only, so only the
-	// owner gets a grant; each call issues a new one, valid for
-	// decks.GrantTTL.
-	if d.OwnerID == viewer.UserID {
-		out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(d.ID, viewer.UserID)
-	}
+	// Whoever may see the deck gets a grant for the decks origin, which
+	// checks the same rule again on every request (decks.Service.ForGrant);
+	// each call issues a new one, valid for decks.GrantTTL.
+	g := decks.Grant{DeckID: d.ID, OwnerID: d.OwnerID, UserID: viewer.UserID}
+	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g)
 	writeJSON(w, http.StatusOK, out)
 }
 

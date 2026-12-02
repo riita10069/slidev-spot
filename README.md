@@ -164,7 +164,7 @@ means that status with that `code`.
 | `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt"}`. |
 | `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
-| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only; another user who may see the deck gets it without `frameUrl` for now. A deck you may not see and a missing one are the same `404 not_found`. A deck starts `private` and keeps its visibility when published again. |
+| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to every caller who may see the deck, naming the deck, its owner and the caller; the decks origin checks the same rule again on every request. A deck you may not see and a missing one are the same `404 not_found`. A deck starts `private` and keeps its visibility when published again. |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -204,10 +204,13 @@ a wrong command line and `1` otherwise (no such account, an invalid `--name`, no
 ### How the decks origin serves a deck
 
 The decks origin never sees the app's session. `frameUrl` carries a grant signed with HMAC-SHA256 by a key the server makes on its first start
-and keeps in the database, naming the deck, its owner and an expiry 60 seconds away. The first request with the grant exchanges it
+and keeps in the database, naming the deck, the deck's owner, the viewer and an expiry 60 seconds away. The viewer is a signed-in user, the holder of a share link
+(the link, no user), or no one (a public deck seen signed out); for now the app issues grants to signed-in users only, as `GET /api/decks/{id}` needs a sign-in. The first request with the grant exchanges it
 for an entry of the decks origin's own cookie, `slidev_spot_decks` (`__Host-slidev_spot_decks`, `Secure`, `SameSite=None` and `Partitioned`
-when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 decks of one user for an hour each, the newest first; opening a deck again renews it, and a deck of another user
-(say, from someone else's link) replaces them all, so its script cannot fetch the files of the decks opened before it.
+when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 decks of one viewer and one owner for an hour each, the newest first; opening a deck again renews it.
+A deck of another owner, or one opened as another viewer (another user, signed out, or through a share link: each link is a viewer of its own), replaces them all. Every deck in the cookie is served on the same
+origin, so a deck's script can fetch any file the cookie opens; with one owner per cookie, it can only ever reach decks of the person who wrote it,
+never another owner's deck opened in the same browser.
 On `http` the cookie is `SameSite=Lax`, so `PUBLIC_URL` and `DECKS_URL` must be on the same site there (one host on two ports, as in the `docker run` above);
 with different sites, use `https`, and prefer sibling subdomains of one site anyway (see [Configuration](#configuration)).
 `DECKS_URL` has no path: decks are served at the root of their origin.
@@ -216,14 +219,21 @@ The deck's own requests send the frame URL as their `Referer` (the deck is serve
 getting its own deck's files after the grant expires, even when two decks have files of the same path. A request without a grant in its URL or
 `Referer` (a font named in a stylesheet, say) gets the file from the newest of those decks that has it. A page path without an extension, such as `/3`,
 is the deck's `index.html`. Signing out of the app does not end these entries; they expire within the hour.
+A live grant of another viewer or owner ends the cookie's entries even when its deck is refused (a revoked link, say), so the decks of the viewer who
+was there before do not stay open behind it; a refused grant of the same viewer, or an expired one from a stale frame, leaves the cookie as it was.
 
 A deck built with Slidev's default `routerMode: history` turns its pages by changing the path (`/?spot_grant=...` becomes `/2?spot_grant=...`).
 Slidev keeps the query while it does that, so the deck keeps its identity. If the address loses the query (a link in the deck to a path without it,
 say), the deck's requests carry no grant any more and get the newest deck's files, which belong to another deck when two are open in two tabs.
 A deck built with `routerMode: hash` keeps the query on every page (`/?spot_grant=...#/2`).
 
-Every request checks again that the deck still belongs to that user and that the user still exists. `slides.md` and `slidev.md` are never served.
-Anything refused, whether missing, another user's, forged, or an expired grant whose deck has no live entry in the cookie, gets the same `404` with no cookie. Responses carry
+Every request checks again, by the same rule as the app (the one behind `GET /api/decks/{id}`, see [API](#api)), that the viewer may still see the deck
+and that the deck still has the owner the grant names: the user must still exist and the deck's visibility and the user's groups are read fresh, and a share link
+must still be live and be a link to that deck. So narrowing a deck's visibility, removing a member from a group, deleting a user, and revoking a link or its expiry
+refuse the very next request, also for frames already open. Cookie entries made before grants named the owner open nothing. `slides.md` and `slidev.md` are never served.
+Anything refused, whether missing, not visible to the viewer, of another owner, forged, or an expired grant whose deck has no live entry in the cookie, gets the same `404` with no cookie,
+except that the `404` for a live grant of another viewer or owner than the cookie's also clears the cookie. That is decided from the signed grant and the cookie alone, before any lookup,
+so a missing deck and a hidden one still get the same bytes. Responses carry
 `Content-Security-Policy: frame-ancestors` with `PUBLIC_URL`, so only the app can frame a deck, and `Cache-Control: private, no-cache` with an `ETag`.
 
 ### Publishing decks

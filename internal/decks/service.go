@@ -36,6 +36,8 @@ type Repository interface {
 	// that have the tag when tag is not "". Decks whose title has a term
 	// come first, then the latest updated. Without terms Body is "".
 	SearchDecks(ctx context.Context, viewer Viewer, terms []string, tag string) ([]SearchHit, error)
+	// GetUserByID returns the user of the id.
+	GetUserByID(ctx context.Context, id int64) (identity.User, error)
 	// UserGroupIDs returns the IDs of the groups the user is a member of.
 	UserGroupIDs(ctx context.Context, userID int64) ([]int64, error)
 	// SetVisibility sets the deck's level and replaces its groups with

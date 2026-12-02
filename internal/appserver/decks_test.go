@@ -210,7 +210,8 @@ func TestPublishWithToken(t *testing.T) {
 }
 
 // The deck's own GET gives a frame URL on the decks origin with a fresh
-// grant for the owner; the list and the publish give none.
+// grant of the deck and its owner for the caller; the list and the publish
+// give none.
 func TestFrameURL(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
 	alice, bob, aliceSession := f.usersWithTokens()
@@ -236,7 +237,7 @@ func TestFrameURL(t *testing.T) {
 			t.Fatalf("frameUrl = %q, want %s/?%s=<grant>", frame, decksURL, decks.GrantParam)
 		}
 		g, ok := f.grants.Parse(key)
-		if !ok || g.DeckID != d.ID || g.UserID != owner.ID || !f.grants.Live(g) {
+		if !ok || g.DeckID != d.ID || g.OwnerID != owner.ID || g.UserID != owner.ID || g.LinkID != 0 || !f.grants.Live(g) {
 			t.Errorf("grant of %q = %+v, %v; want a live grant of the deck for alice", frame, g, ok)
 		}
 		if seen[key] {
@@ -583,9 +584,13 @@ func TestDecksFollowVisibility(t *testing.T) {
 			t.Errorf("GET %s as bob = %v", p, got)
 		}
 	}
+	// Bob gets a grant of alice's deck that names him, for the decks
+	// origin to check again.
 	got := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, bob))
-	if got.ID != d.ID || got.Title != "Team plans" || got.FrameURL != "" {
-		t.Errorf("GET deck as bob = %+v, want it without a frame URL", got)
+	key, _ := strings.CutPrefix(got.FrameURL, decksURL+"/?"+decks.GrantParam+"=")
+	if g, ok := f.grants.Parse(key); got.ID != d.ID || got.Title != "Team plans" || !ok ||
+		g.DeckID != d.ID || g.OwnerID != owner.ID || g.UserID != mustUser(t, f, "bob").ID || g.LinkID != 0 {
+		t.Errorf("GET deck as bob = %+v, grant %+v %v; want a grant of alice's deck for bob", got, g, ok)
 	}
 	if got := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)); got.FrameURL == "" {
 		t.Error("the owner got no frame URL")
