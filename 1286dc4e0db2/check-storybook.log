@@ -1,0 +1,321 @@
+npm --prefix ui run build-storybook
+
+> slidev-spot-ui@0.0.0 build-storybook
+> storybook build --quiet --output-dir storybook-static
+
+
+┌  Building storybook v10.6.9
+│
+◇  Cleaning outputDir: storybook-static
+│
+◇  Loading presets
+│
+◇  Building manager..
+│
+●  Building open services..
+│
+●  Building preview..
+│
+▲  `vue-docgen-api` is deprecated and will be removed in the next major
+│  release of Storybook. It is still the default docgen engine, so this
+│  also applies when you have not set the `docgen` framework option.
+│  Enable server-side docgen with `features: { experimentalDocgenServer:
+│  true }` in your `.storybook/main.ts`, which becomes the default in
+│  Storybook 11, or set `framework: { name: '@storybook/vue3-vite',
+│  options: { docgen: 'vue-component-meta' } }` to keep docgen in the
+│  builder.
+│  Vite vite v8.4.0 building client environment for production...
+transforming...
+✓ 264 modules transformed.
+rendering chunks...
+computing gzip size...
+│  Vite storybook-static/.gitkeep
+│  0.00 kB
+│  storybook-static/iframe.html
+│  18.66 kB │ gzip:   5.27 kB
+│  storybook-static/assets/TextField-Cu9BRYBT.css
+│  0.19 kB │ gzip:   0.15 kB
+│  storybook-static/assets/DeckGrid-C8C7Mu1C.css
+│  0.19 kB │ gzip:   0.17 kB
+│  storybook-static/assets/BrandMark-IgwrVsYx.css
+│  0.21 kB │ gzip:   0.13 kB
+│  storybook-static/assets/PageLayout-BvXCrj3y.css
+│  0.31 kB │ gzip:   0.19 kB
+│  storybook-static/assets/GroupCreateForm-DCc7oDq3.css
+│  0.34 kB │ gzip:   0.20 kB
+│  storybook-static/assets/SignInForm-BsCMYzHb.css
+│  0.38 kB │ gzip:   0.22 kB
+│  storybook-static/assets/AppHeading-yyM7TkbU.css
+│  0.39 kB │ gzip:   0.18 kB
+│  storybook-static/assets/ConfirmButton-CCRdwo5S.css
+│  0.43 kB │ gzip:   0.22 kB
+│  storybook-static/assets/PublishCommands-C8xquPdX.css
+│  0.44 kB │ gzip:   0.25 kB
+│  storybook-static/assets/SharedDeckPage-DPY_Ng-E.css
+│  0.47 kB │ gzip:   0.24 kB
+│  storybook-static/assets/FormError-DFsh7P8D.css
+│  0.48 kB │ gzip:   0.28 kB
+│  storybook-static/assets/StatusMessage-BRukt-A8.css
+│  0.51 kB │ gzip:   0.30 kB
+│  storybook-static/assets/UserCreateForm-BRNnP3g8.css
+│  0.51 kB │ gzip:   0.25 kB
+│  storybook-static/assets/GroupList-BObxZO8e.css
+│  0.59 kB │ gzip:   0.30 kB
+│  storybook-static/assets/AppHeader-Bho2n8hU.css
+│  0.69 kB │ gzip:   0.35 kB
+│  storybook-static/assets/AppInput-R8d3x5Ja.css
+│  0.75 kB │ gzip:   0.36 kB
+│  storybook-static/assets/SegmentedTabs-F3YUymyF.css
+│  0.77 kB │ gzip:   0.33 kB
+│  storybook-static/assets/AppCheckbox-CF0__qt1.css
+│  1.04 kB │ gzip:   0.42 kB
+│  storybook-static/assets/TagList-D6ixdcNv.css
+│  1.09 kB │ gzip:   0.45 kB
+│  storybook-static/assets/AppSelect-BQEU9ktT.css
+│  1.11 kB │ gzip:   0.51 kB
+│  storybook-static/assets/DeckFrame-DnnsQNdF.css
+│  1.11 kB │ gzip:   0.50 kB
+│  storybook-static/assets/UserMenu-CTivfoVx.css
+│  1.17 kB │ gzip:   0.46 kB
+│  storybook-static/assets/EmptyState-dOiNZRKJ.css
+│  1.20 kB │ gzip:   0.47 kB
+│  storybook-static/assets/CodeSnippet-BnekYEuv.css
+│  1.26 kB │ gzip:   0.49 kB
+│  storybook-static/assets/AdminPage-DLfGNVdq.css
+│  1.27 kB │ gzip:   0.47 kB
+│  storybook-static/assets/AppButton-C_pwXkf9.css
+│  1.33 kB │ gzip:   0.47 kB
+│  storybook-static/assets/SignInPage-Ca0JndA3.css
+│  1.35 kB │ gzip:   0.52 kB
+│  storybook-static/assets/TokenList-BCgNHfp0.css
+│  1.36 kB │ gzip:   0.56 kB
+│  storybook-static/assets/McpClientList-Bbbhtfj0.css
+│  1.36 kB │ gzip:   0.56 kB
+│  storybook-static/assets/HomePage-DiYBWRLy.css
+│  1.39 kB │ gzip:   0.53 kB
+│  storybook-static/assets/BarChart-CelxIiPf.css
+│  1.46 kB │ gzip:   0.58 kB
+│  storybook-static/assets/VersionHistory-FW6TgjvO.css
+│  1.57 kB │ gzip:   0.54 kB
+│  storybook-static/assets/ShareLinkList-BB7NMAph.css
+│  1.63 kB │ gzip:   0.60 kB
+│  storybook-static/assets/TokenCreateForm-CWZRlN4V.css
+│  1.64 kB │ gzip:   0.54 kB
+│  storybook-static/assets/SettingsPage-xXpiUmNS.css
+│  1.74 kB │ gzip:   0.56 kB
+│  storybook-static/assets/DeckStats-B2EidS_2.css
+│  1.79 kB │ gzip:   0.55 kB
+│  storybook-static/assets/SearchField-_hQhWjDH.css
+│  1.81 kB │ gzip:   0.63 kB
+│  storybook-static/assets/UserList-CWlSeQQu.css
+│  1.91 kB │ gzip:   0.62 kB
+│  storybook-static/assets/DeckPage-DIeIdsxp.css
+│  2.24 kB │ gzip:   0.65 kB
+│  storybook-static/assets/DeckCard-BxIWzHLP.css
+│  2.38 kB │ gzip:   0.82 kB
+│  storybook-static/assets/GroupCard-DUUZJc1Z.css
+│  2.90 kB │ gzip:   0.86 kB
+│  storybook-static/assets/ShareControl-DynNZ4xL.css
+│  3.05 kB │ gzip:   0.93 kB
+│  storybook-static/assets/VisibilityPicker-CNI5aip3.css
+│  3.07 kB │ gzip:   0.87 kB
+│  storybook-static/assets/iframe-CJtXNGFh.css
+│  3.50 kB │ gzip:   1.16 kB
+│  storybook-static/assets/iframe-BjA0RV9t.js
+│  0.04 kB │ gzip:   0.06 kB
+│  storybook-static/assets/_plugin-vue_export-helper-C_tqwjXC.js
+│  0.17 kB │ gzip:   0.16 kB
+│  storybook-static/assets/views-4SHhC06I.js
+│  0.30 kB │ gzip:   0.23 kB
+│  storybook-static/assets/BrandMark.stories-DFrnpza6.js
+│  0.39 kB │ gzip:   0.29 kB
+│  storybook-static/assets/ConfirmButton.stories-Bht_Hubd.js
+│  0.51 kB │ gzip:   0.36 kB
+│  storybook-static/assets/AppHeader.stories-BadsGvn0.js
+│  0.53 kB │ gzip:   0.35 kB
+│  storybook-static/assets/DeckFrame.stories-BhD1q3fI.js
+│  0.55 kB │ gzip:   0.37 kB
+│  storybook-static/assets/DeckGrid.stories-CX09eeyO.js
+│  0.56 kB │ gzip:   0.37 kB
+│  storybook-static/assets/FormError.stories-DrLKrAN7.js
+│  0.58 kB │ gzip:   0.39 kB
+│  storybook-static/assets/StatusMessage.stories-Cxu7mgHd.js
+│  0.64 kB │ gzip:   0.42 kB
+│  storybook-static/assets/CodeSnippet.stories-CVUoarmW.js
+│  0.64 kB │ gzip:   0.46 kB
+│  storybook-static/assets/AppInput.stories-C5KEhSyS.js
+│  0.68 kB │ gzip:   0.41 kB
+│  storybook-static/assets/TextField.stories-CvmN8GQb.js
+│  0.68 kB │ gzip:   0.45 kB
+│  storybook-static/assets/rolldown-runtime-CAAxsfMU.js
+│  0.69 kB │ gzip:   0.44 kB
+│  storybook-static/assets/PageLayout-ksHjn4LL.js
+│  0.71 kB │ gzip:   0.46 kB
+│  storybook-static/assets/UserMenu.stories-DofG0YQX.js
+│  0.73 kB │ gzip:   0.38 kB
+│  storybook-static/assets/AppSelect.stories-CyfNdemS.js
+│  0.74 kB │ gzip:   0.49 kB
+│  storybook-static/assets/GroupList.stories-D-SYzXjq.js
+│  0.74 kB │ gzip:   0.40 kB
+│  storybook-static/assets/ShareLinkList.stories-RGucNUXf.js
+│  0.74 kB │ gzip:   0.48 kB
+│  storybook-static/assets/TokenList.stories-CaiSggmH.js
+│  0.75 kB │ gzip:   0.45 kB
+│  storybook-static/assets/SegmentedTabs.stories-BpxATV05.js
+│  0.76 kB │ gzip:   0.46 kB
+│  storybook-static/assets/McpClientList.stories-wXfbbviM.js
+│  0.78 kB │ gzip:   0.46 kB
+│  storybook-static/assets/PublishCommands.stories-cm3xBrUh.js
+│  0.79 kB │ gzip:   0.50 kB
+│  storybook-static/assets/SearchField.stories-3F4ycTM2.js
+│  0.80 kB │ gzip:   0.49 kB
+│  storybook-static/assets/PageLayout.stories-Clunl_CL.js
+│  0.80 kB │ gzip:   0.47 kB
+│  storybook-static/assets/AppCheckbox.stories-k_8Bwjj9.js
+│  0.80 kB │ gzip:   0.49 kB
+│  storybook-static/assets/GroupCreateForm.stories-BABACRlm.js
+│  0.80 kB │ gzip:   0.46 kB
+│  storybook-static/assets/AppInput-BDjnesDY.js
+│  0.80 kB │ gzip:   0.51 kB
+│  storybook-static/assets/FormError-CrILyMrf.js
+│  0.82 kB │ gzip:   0.57 kB
+│  storybook-static/assets/session-DgmbNPMI.js
+│  0.83 kB │ gzip:   0.48 kB
+│  storybook-static/assets/StatusMessage-Ctbx8W9f.js
+│  0.83 kB │ gzip:   0.57 kB
+│  storybook-static/assets/TagList.stories-2NogcmoC.js
+│  0.87 kB │ gzip:   0.61 kB
+│  storybook-static/assets/UserCreateForm.stories-B9YfiJsO.js
+│  0.90 kB │ gzip:   0.51 kB
+│  storybook-static/assets/VersionHistory.stories-DCsgToqG.js
+│  0.90 kB │ gzip:   0.56 kB
+│  storybook-static/assets/AppHeader-B_WbzAQo.js
+│  0.95 kB │ gzip:   0.60 kB
+│  storybook-static/assets/admin-fixtures-DBL4qwiU.js
+│  0.96 kB │ gzip:   0.41 kB
+│  storybook-static/assets/BrandMark-UeyRtsKT.js
+│  1.07 kB │ gzip:   0.65 kB
+│  storybook-static/assets/DeckGrid-D3026VHf.js
+│  1.08 kB │ gzip:   0.66 kB
+│  storybook-static/assets/GroupCard.stories-CdqBDy8a.js
+│  1.08 kB │ gzip:   0.54 kB
+│  storybook-static/assets/AppHeading-DRYG6xAb.js
+│  1.10 kB │ gzip:   0.61 kB
+│  storybook-static/assets/AppCheckbox-BdSQTYU2.js
+│  1.10 kB │ gzip:   0.66 kB
+│  storybook-static/assets/SignInForm.stories-BQ-k63LO.js
+│  1.11 kB │ gzip:   0.54 kB
+│  storybook-static/assets/TextField-wCosuAPn.js
+│  1.14 kB │ gzip:   0.67 kB
+│  storybook-static/assets/TokenCreateForm.stories-CmD1ZTAZ.js
+│  1.19 kB │ gzip:   0.66 kB
+│  storybook-static/assets/AppHeading.stories-AECrDTXi.js
+│  1.27 kB │ gzip:   0.61 kB
+│  storybook-static/assets/EmptyState.stories-Cp13dCyW.js
+│  1.29 kB │ gzip:   0.63 kB
+│  storybook-static/assets/UserList.stories-tTfwInE4.js
+│  1.31 kB │ gzip:   0.56 kB
+│  storybook-static/assets/ShareControl.stories-ChEvZBtD.js
+│  1.32 kB │ gzip:   0.66 kB
+│  storybook-static/assets/PublishCommands-CW6qGnsn.js
+│  1.40 kB │ gzip:   0.78 kB
+│  storybook-static/assets/TagList-BZq4o_Lm.js
+│  1.43 kB │ gzip:   0.85 kB
+│  storybook-static/assets/VisibilityPicker.stories-oQ-GsP0f.js
+│  1.45 kB │ gzip:   0.72 kB
+│  storybook-static/assets/AppSelect-BHZCOpB9.js
+│  1.45 kB │ gzip:   0.86 kB
+│  storybook-static/assets/BarChart.stories-Bl5aYCJd.js
+│  1.48 kB │ gzip:   0.80 kB
+│  storybook-static/assets/DeckStats.stories-FWKz7iVD.js
+│  1.55 kB │ gzip:   0.79 kB
+│  storybook-static/assets/DeckCard.stories-B7v7ThwL.js
+│  1.59 kB │ gzip:   0.86 kB
+│  storybook-static/assets/DeckCard-BBvMjFVj.js
+│  1.65 kB │ gzip:   0.93 kB
+│  storybook-static/assets/AppButton-hNaNyHjT.js
+│  1.67 kB │ gzip:   0.75 kB
+│  storybook-static/assets/AppButton.stories-BGLcGZVk.js
+│  1.71 kB │ gzip:   0.64 kB
+│  storybook-static/assets/SegmentedTabs-B_wBqYFu.js
+│  1.73 kB │ gzip:   0.92 kB
+│  storybook-static/assets/GroupList-Q7mU8BAW.js
+│  1.77 kB │ gzip:   0.91 kB
+│  storybook-static/assets/UserMenu-DU-yc7pF.js
+│  1.78 kB │ gzip:   0.92 kB
+│  storybook-static/assets/preload-helper-4U7W3UvU.js
+│  1.84 kB │ gzip:   0.96 kB
+│  storybook-static/assets/GroupCreateForm-Ceh_Pze6.js
+│  1.96 kB │ gzip:   1.02 kB
+│  storybook-static/assets/EmptyState-B3v5ZBjv.js
+│  1.99 kB │ gzip:   0.97 kB
+│  storybook-static/assets/CodeSnippet-A1W80FZ3.js
+│  2.00 kB │ gzip:   1.08 kB
+│  storybook-static/assets/DeckFrame-CsHJbX71.js
+│  2.04 kB │ gzip:   1.10 kB
+│  storybook-static/assets/VersionHistory-DP5T-m5s.js
+│  2.29 kB │ gzip:   1.15 kB
+│  storybook-static/assets/SearchField-IBHIG409.js
+│  2.30 kB │ gzip:   1.20 kB
+│  storybook-static/assets/SignInForm-BgKtL3D9.js
+│  2.45 kB │ gzip:   1.12 kB
+│  storybook-static/assets/UserList-C2n4LP-P.js
+│  2.46 kB │ gzip:   1.20 kB
+│  storybook-static/assets/ShareLinkList-BkA1DSXx.js
+│  2.60 kB │ gzip:   1.30 kB
+│  storybook-static/assets/BarChart-C86hfofO.js
+│  2.67 kB │ gzip:   1.25 kB
+│  storybook-static/assets/UserCreateForm-cKYIPgxs.js
+│  2.85 kB │ gzip:   1.27 kB
+│  storybook-static/assets/ConfirmButton-Cm33xdBs.js
+│  2.98 kB │ gzip:   1.27 kB
+│  storybook-static/assets/McpClientList-CGEZU7yg.js
+│  3.10 kB │ gzip:   1.68 kB
+│  storybook-static/assets/TokenCreateForm-DLS5uMHF.js
+│  3.19 kB │ gzip:   1.43 kB
+│  storybook-static/assets/TokenList-7gJ5ylGJ.js
+│  3.50 kB │ gzip:   1.85 kB
+│  storybook-static/assets/SharedDeckPage.stories-CdPVvEjk.js
+│  3.57 kB │ gzip:   1.75 kB
+│  storybook-static/assets/GroupCard-DDihByrf.js
+│  4.15 kB │ gzip:   1.87 kB
+│  storybook-static/assets/client-B4f8YGAd.js
+│  4.22 kB │ gzip:   1.49 kB
+│  storybook-static/assets/SignInPage.stories-CqKKsxO_.js
+│  4.28 kB │ gzip:   1.83 kB
+│  storybook-static/assets/VisibilityPicker-D1yOrLqN.js
+│  4.40 kB │ gzip:   1.82 kB
+│  storybook-static/assets/DeckStats-QG-narBu.js
+│  4.79 kB │ gzip:   2.02 kB
+│  storybook-static/assets/SettingsPage.stories-RNJGDktb.js
+│  7.74 kB │ gzip:   2.77 kB
+│  storybook-static/assets/HomePage.stories-Cbzt7GQV.js
+│  8.19 kB │ gzip:   3.38 kB
+│  storybook-static/assets/ShareControl-CjkHgmvJ.js
+│  8.54 kB │ gzip:   3.35 kB
+│  storybook-static/assets/DeckPage.stories-F9U9LvSV.js
+│  9.10 kB │ gzip:   3.52 kB
+│  storybook-static/assets/AdminPage.stories-C25NckYD.js
+│  9.67 kB │ gzip:   3.60 kB
+│  storybook-static/assets/fake-deck-api-DZFEN3Wz.js
+│  9.75 kB │ gzip:   4.11 kB
+│  storybook-static/assets/i18n-83oJYqGw.js
+│  26.17 kB │ gzip:   7.24 kB
+│  storybook-static/vite-inject-mocker-entry.js
+│  27.75 kB │ gzip:   9.65 kB
+│  storybook-static/assets/iframe-CUhET9rY.js
+│  1,102.80 kB │ gzip: 328.64 kB
+
+│
+▲  Vite [plugin builtin:vite-reporter]
+│  (!) Some chunks are larger than 500 kB after minification. Consider:
+│  - Using dynamic import() to code-split the application
+│  - Use build.rolldownOptions.output.codeSplitting to improve chunking:
+│  ]8;;https://rolldown.rs/reference/OutputOptions.codeSplittinghttps://rolldown.rs/reference/OutputOptions.codeSplitting]8;;
+│  - Adjust chunk size limit for this warning via
+│  build.chunkSizeWarningLimit.
+│  Vite ✓ built in 1.70s
+│
+◇  Output directory: /workspace/ui/storybook-static
+│
+└  Storybook build completed successfully
