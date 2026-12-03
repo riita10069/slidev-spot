@@ -77,6 +77,9 @@ var (
 	ErrInvalidArchive = identity.NewError("invalid_archive")
 	// ErrTooLarge refuses a dist or slides.md over its size limit.
 	ErrTooLarge = identity.NewError("too_large")
+	// ErrInvalidVersion refuses a rollback to a version the deck does not
+	// have.
+	ErrInvalidVersion = identity.NewError("invalid_version")
 	// ErrNotFound is a deck that does not exist or that the actor may not
 	// see; the two are never told apart.
 	ErrNotFound = identity.ErrNotFound

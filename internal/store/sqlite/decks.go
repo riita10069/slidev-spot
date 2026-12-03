@@ -257,6 +257,53 @@ func (s *Store) GetVersion(ctx context.Context, deckID string, n int) (decks.Ver
 	return v, err
 }
 
+// AddVersion implements decks.Repository. The update of the deck, the new
+// version and the replacement of the deck's search row run in one
+// transaction.
+func (s *Store) AddVersion(ctx context.Context, deckID string, v decks.Version, body string) (stored decks.Deck, err error) {
+	tags := v.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return decks.Deck{}, err
+	}
+	var restored any
+	if v.RestoredFrom > 0 {
+		restored = v.RestoredFrom
+	}
+	err = s.InTx(ctx, func(r auth.Repository) error {
+		tx := r.(*Store)
+		stored, err = scanDeck(tx.db.QueryRowContext(ctx, `UPDATE decks SET
+				title = ?, tags = ?, content_id = ?, updated_at = ?,
+				version = (SELECT COALESCE(MAX(v.version), 0) + 1 FROM deck_versions v WHERE v.deck_id = decks.id)
+			WHERE id = ? RETURNING `+deckColumns,
+			v.Title, string(tagsJSON), v.ContentID, millis(v.PublishedAt), deckID))
+		if errors.Is(err, sql.ErrNoRows) {
+			return decks.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.db.ExecContext(ctx, `INSERT INTO deck_versions
+			(deck_id, version, content_id, title, tags, published_by, published_at, restored_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			stored.ID, stored.Version, stored.ContentID, stored.Title, string(tagsJSON), v.PublishedBy, millis(v.PublishedAt), restored); err != nil {
+			return err
+		}
+		if _, err := tx.db.ExecContext(ctx, `DELETE FROM deck_search WHERE deck_id = ?`, stored.ID); err != nil {
+			return err
+		}
+		_, err = tx.db.ExecContext(ctx, `INSERT INTO deck_search (deck_id, title, body, tags) VALUES (?, ?, ?, ?)`,
+			stored.ID, stored.Title, body, strings.Join(stored.Tags, " "))
+		return err
+	})
+	if err != nil {
+		return decks.Deck{}, err
+	}
+	return stored, nil
+}
+
 // GetDeckByName implements decks.Repository.
 func (s *Store) GetDeckByName(ctx context.Context, ownerID int64, name string) (decks.Deck, error) {
 	return s.getDeck(ctx, `owner_id = ? AND name = ?`, ownerID, name)

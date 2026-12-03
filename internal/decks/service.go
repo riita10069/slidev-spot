@@ -33,6 +33,13 @@ type Repository interface {
 	ListVersions(ctx context.Context, deckID string) ([]Version, error)
 	// GetVersion returns version n of the deck.
 	GetVersion(ctx context.Context, deckID string, n int) (Version, error)
+	// AddVersion adds v (its DeckID and Number are ignored) as the deck's
+	// next version and, in the same transaction, points the deck at it:
+	// its title, tags, content and number, with v.PublishedAt as its
+	// UpdatedAt, and body (see IndexBody), v.Title and v.Tags as its
+	// searchable text. It returns the deck as stored; a missing deck
+	// returns ErrNotFound.
+	AddVersion(ctx context.Context, deckID string, v Version, body string) (Deck, error)
 	// GetDeckByName finds the owner's deck of the (normalized) name.
 	GetDeckByName(ctx context.Context, ownerID int64, name string) (Deck, error)
 	// ListVisibleDecks returns the decks the viewer may see (Deck.VisibleTo;
@@ -292,6 +299,40 @@ func (s *Service) Version(ctx context.Context, viewer Viewer, deckID string, n i
 		return Version{}, err
 	}
 	return s.repo.GetVersion(ctx, deckID, n)
+}
+
+// Rollback brings back version n of the actor's deck by adding a new
+// version, published by the actor now, that points at n's files and has its
+// title; its tags and searchable text are read from n's slides.md. No file
+// is copied, changed or removed. Only the owner may roll back; anyone else
+// gets ErrNotFound, as for a missing deck. A version the deck does not have
+// gives ErrInvalidVersion. It returns the deck pointing at the new version.
+func (s *Service) Rollback(ctx context.Context, actor identity.User, deckID string, n int) (Deck, error) {
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
+	d, err := s.owned(ctx, actor, deckID)
+	if err != nil {
+		return Deck{}, err
+	}
+	v, err := s.repo.GetVersion(ctx, d.ID, n)
+	if errors.Is(err, ErrNotFound) {
+		return Deck{}, ErrInvalidVersion
+	}
+	if err != nil {
+		return Deck{}, err
+	}
+	md, err := os.ReadFile(filepath.Join(s.storage.ContentDir(d.ID, v.ContentID), "slides.md"))
+	if err != nil {
+		return Deck{}, err
+	}
+	return s.repo.AddVersion(ctx, d.ID, Version{
+		ContentID:    v.ContentID,
+		Title:        v.Title,
+		Tags:         Tags(md),
+		PublishedBy:  actor.ID,
+		PublishedAt:  s.now(),
+		RestoredFrom: v.Number,
+	}, IndexBody(md))
 }
 
 // Reindex gives the decks published before the search index existed

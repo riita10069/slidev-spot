@@ -89,6 +89,49 @@ func TestVersions(t *testing.T) {
 	}
 }
 
+// AddVersion adds the next version over an existing content and points the
+// deck and its search row at it.
+func TestAddVersion(t *testing.T) {
+	s, ctx := openTest(t)
+	alice := mustUser(t, s, ctx, "alice", identity.RoleUser)
+	t0 := time.UnixMilli(1_780_000_000_000).UTC()
+	for i, c := range []string{"c1", "c2"} {
+		at := t0.Add(time.Duration(i) * time.Hour)
+		if _, err := s.UpsertDeck(ctx, decks.Deck{ID: "d", OwnerID: alice.ID, Name: "pitch", Title: "T" + c,
+			Tags: []string{c}, ContentID: c, CreatedAt: at, UpdatedAt: at}, "body of "+c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := t0.Add(5 * time.Hour)
+	d, err := s.AddVersion(ctx, "d", decks.Version{DeckID: "ignored", Number: 9, ContentID: "c1", Title: "Tc1",
+		Tags: []string{"c1"}, PublishedBy: alice.ID, PublishedAt: at, RestoredFrom: 1}, "body of c1")
+	if err != nil || d.ID != "d" || d.Version != 3 || d.ContentID != "c1" || d.Title != "Tc1" ||
+		!reflect.DeepEqual(d.Tags, []string{"c1"}) || !d.UpdatedAt.Equal(at) || !d.CreatedAt.Equal(t0) {
+		t.Fatalf("AddVersion() = %+v, %v", d, err)
+	}
+	want := decks.Version{DeckID: "d", Number: 3, ContentID: "c1", Title: "Tc1", Tags: []string{"c1"},
+		PublishedBy: alice.ID, PublisherName: "alice", PublishedAt: at, RestoredFrom: 1}
+	if v, err := s.GetVersion(ctx, "d", 3); err != nil || !reflect.DeepEqual(v, want) {
+		t.Errorf("GetVersion(3) = %+v, %v; want %+v", v, err, want)
+	}
+	if v, err := s.GetVersion(ctx, "d", 2); err != nil || v.ContentID != "c2" || v.RestoredFrom != 0 {
+		t.Errorf("GetVersion(2) = %+v, %v", v, err)
+	}
+	if n := count(t, s, ctx, `SELECT COUNT(*) FROM deck_search WHERE deck_id = 'd' AND body = 'body of c1' AND tags = 'c1'`); n != 1 {
+		t.Errorf("deck_search has %d rows of c1's text", n)
+	}
+	if n := count(t, s, ctx, `SELECT COUNT(*) FROM deck_search WHERE deck_id = 'd'`); n != 1 {
+		t.Errorf("deck_search has %d rows for the deck", n)
+	}
+
+	if _, err := s.AddVersion(ctx, "missing", decks.Version{ContentID: "c1", Title: "x", PublishedBy: alice.ID, PublishedAt: at}, ""); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("AddVersion(missing) error = %v, want ErrNotFound", err)
+	}
+	if n := count(t, s, ctx, `SELECT COUNT(*) FROM deck_versions`); n != 3 {
+		t.Errorf("%d versions after the refused AddVersion, want 3", n)
+	}
+}
+
 // Migration 8 makes every deck stored before it its version 1.
 func TestVersionsAfterUpgrade(t *testing.T) {
 	ctx := t.Context()

@@ -248,6 +248,102 @@ func TestVersions(t *testing.T) {
 	}
 }
 
+// A rollback adds a new version that points at the chosen version's files;
+// no file is copied or touched, and search shows only the latest text.
+func TestRollback(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	bob := f.user(t, "bob")
+	first, _ := f.publish(t, alice, "pitch", "---\ntags: [sales]\n---\n# First\n\nalpha plan", decks.Entry{Name: "index.html", Body: "<p>one"})
+	f.now = f.now.Add(time.Minute)
+	second, _ := f.publish(t, alice, "pitch", "# Second\n\nbeta plan", decks.Entry{Name: "index.html", Body: "<p>two"})
+	if err := f.svc.SetVisibility(f.ctx, alice, first.ID, decks.VisibilitySignedIn, nil); err != nil {
+		t.Fatal(err)
+	}
+	secondDir := f.storage.ContentDir(second.ID, second.ContentID)
+	secondSlides, secondIndex := read(t, filepath.Join(secondDir, "slides.md")), read(t, filepath.Join(secondDir, "dist", "index.html"))
+	treeBefore := f.tree(t)
+
+	// Only the owner may roll back, even of a deck others may see.
+	for name, tt := range map[string]struct {
+		actor identity.User
+		id    string
+		n     int
+		want  error
+	}{
+		"bob":            {bob, first.ID, 1, decks.ErrNotFound},
+		"signed out":     {identity.User{}, first.ID, 1, decks.ErrNotFound},
+		"a missing deck": {alice, "0123456789abcdef", 1, decks.ErrNotFound},
+		"version 3":      {alice, first.ID, 3, decks.ErrInvalidVersion},
+		"version 0":      {alice, first.ID, 0, decks.ErrInvalidVersion},
+		"bob, version 3": {bob, first.ID, 3, decks.ErrNotFound},
+	} {
+		if d, err := f.svc.Rollback(f.ctx, tt.actor, tt.id, tt.n); !errors.Is(err, tt.want) {
+			t.Errorf("%s: Rollback() = %+v, %v; want %v", name, d, err, tt.want)
+		}
+	}
+	if d, _ := f.store.GetDeck(f.ctx, first.ID); d.Version != 2 || d.ContentID != second.ContentID {
+		t.Fatalf("after refused rollbacks the deck is %+v", d)
+	}
+
+	f.now = f.now.Add(time.Minute)
+	back, err := f.svc.Rollback(f.ctx, alice, first.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.ID != first.ID || back.Version != 3 || back.ContentID != first.ContentID || back.Title != "First" ||
+		!slices.Equal(back.Tags, []string{"sales"}) || !back.UpdatedAt.Equal(f.now) || !back.CreatedAt.Equal(first.CreatedAt) ||
+		back.Visibility != decks.VisibilitySignedIn {
+		t.Errorf("Rollback() = %+v", back)
+	}
+	if got, err := f.svc.Get(f.ctx, as(alice), first.ID); err != nil || got.ContentID != first.ContentID || got.Version != 3 {
+		t.Errorf("Get() after rollback = %+v, %v; want version 3 of %s", got, err, first.ContentID)
+	}
+
+	list, err := f.svc.Versions(f.ctx, as(alice), first.ID)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("Versions() = %+v, %v", list, err)
+	}
+	if v := list[0]; v.Number != 3 || v.ContentID != first.ContentID || v.Title != "First" || !slices.Equal(v.Tags, []string{"sales"}) ||
+		v.PublishedBy != alice.ID || v.PublisherName != "alice" || !v.PublishedAt.Equal(f.now) || v.RestoredFrom != 1 {
+		t.Errorf("Versions()[0] = %+v", v)
+	}
+	if v := list[1]; v.Number != 2 || v.ContentID != second.ContentID || v.RestoredFrom != 0 {
+		t.Errorf("Versions()[1] = %+v", v)
+	}
+	if v := list[2]; v.Number != 1 || v.ContentID != first.ContentID || v.RestoredFrom != 0 {
+		t.Errorf("Versions()[2] = %+v", v)
+	}
+
+	// No file was copied, changed or removed.
+	if tree := f.tree(t); !slices.Equal(tree, treeBefore) {
+		t.Errorf("files after rollback = %v, want %v", tree, treeBefore)
+	}
+	if !bytes.Equal(read(t, filepath.Join(secondDir, "slides.md")), secondSlides) ||
+		!bytes.Equal(read(t, filepath.Join(secondDir, "dist", "index.html")), secondIndex) {
+		t.Error("version 2's files changed")
+	}
+
+	// Search sees only the latest version's text, for bob too.
+	for q, want := range map[string]int{"alpha": 1, "first": 1, "beta": 0, "second": 0, "plan": 1} {
+		if got, _ := f.svc.Search(f.ctx, as(bob), q, ""); len(got) != want {
+			t.Errorf("after rollback, Search(%q) = %v, want %d hits", q, resultIDs(got), want)
+		}
+	}
+	if got, _ := f.svc.Search(f.ctx, as(alice), "", "sales"); !slices.Equal(resultIDs(got), []string{first.ID}) {
+		t.Errorf("after rollback, tag sales = %v", resultIDs(got))
+	}
+
+	// The next publish comes after the rollback, and Sweep keeps every version.
+	f.now = f.now.Add(time.Minute)
+	if again, _ := f.publish(t, alice, "pitch", "# Fourth"); again.Version != 4 {
+		t.Errorf("publish after rollback = version %d, want 4", again.Version)
+	}
+	if n, err := f.svc.Sweep(f.ctx); err != nil || n != 0 {
+		t.Errorf("Sweep() = %d, %v; want nothing removed", n, err)
+	}
+}
+
 func TestPublishRefuses(t *testing.T) {
 	f := setup(t)
 	alice := f.user(t, "alice")
