@@ -60,7 +60,7 @@ builder は、まだ作っていない Storybook や画面や共有リンクの 
 | first-visit の charter | CLI (cli/package.json) と画面と、Go のコードの検索 (#5) がある。charter はタグと日本語の検索から資料を辿るので、検索より前の Issue には求めない |
 | share-link の charter | Go に `/s/` の経路があり、画面に共有の操作がある。画面の操作は、名前に Share を含む `.vue` があるか、ui/src の `.vue` か `.ts` が `/s/` の URL を作ることで見る |
 | permissions の charter | Go のコードに閲覧範囲 (visibility) がある |
-| ai-agent の charter | Go のコードに MCP がある |
+| ai-agent の charter | CLI の package があり、Go に MCP の OAuth の resource metadata と、tools/call を受ける MCP の package があり、その package に探す tool と見せる範囲の tool がある |
 
 unit の check と health の手順は、いつも求める。機能を足す Issue は、その機能の段の `when` が成り立つところまで作る。成り立たない
 ように名前を避けて段を逃れるのは、judge が見つけて差し戻す。
