@@ -5,8 +5,9 @@ import { useI18n } from '../../i18n'
 // A deck's tags as large pills; each opens Home with the decks that have
 // that tag. Nothing is shown for no tags. RouterLink would mark every tag
 // as the current page on Home, since it ignores the query; only the tag
-// Home is filtered by is current.
-defineProps<{ tags: string[] }>()
+// Home is filtered by is current. A plain list only shows the tags, for a
+// visitor who has no Home to go to (a share link, a public deck signed out).
+defineProps<{ tags: string[]; plain?: boolean }>()
 const { t } = useI18n()
 const route = useRoute()
 
@@ -18,7 +19,8 @@ function current(tag: string): 'page' | undefined {
 <template>
   <ul v-if="tags.length > 0" class="tag-list" :aria-label="t('tags.label')">
     <li v-for="tag in tags" :key="tag" class="item">
-      <RouterLink v-slot="{ href, navigate }" :to="{ path: '/', query: { tag } }" custom>
+      <span v-if="plain" class="tag plain">{{ tag }}</span>
+      <RouterLink v-else v-slot="{ href, navigate }" :to="{ path: '/', query: { tag } }" custom>
         <a class="tag" :href="href" :aria-current="current(tag)" @click="navigate">{{ tag }}</a>
       </RouterLink>
     </li>
@@ -65,11 +67,11 @@ function current(tag: string): 'page' | undefined {
   background: var(--color-surface-selected);
   color: var(--color-text);
 }
-.tag:hover {
+.tag:not(.plain):hover {
   border-color: var(--color-accent);
   color: var(--color-text);
 }
-.tag:active {
+.tag:not(.plain):active {
   transform: scale(0.97);
 }
 .tag:focus-visible {

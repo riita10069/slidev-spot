@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
 	h = New(Options{
-		Decks:     store,
+		Decks:     f.svc,
 		Files:     storage,
 		Grants:    f.grants,
 		DecksURL:  f.url,
@@ -110,7 +111,12 @@ func (f *fixture) publish(u identity.User, name string, files ...string) decks.D
 
 // frame is the frame URL the app gives the user for the deck.
 func (f *fixture) frame(d decks.Deck, u identity.User) string {
-	return f.url + "/?" + decks.GrantParam + "=" + f.grants.Issue(d.ID, u.ID)
+	return f.grant(decks.Grant{DeckID: d.ID, OwnerID: d.OwnerID, UserID: u.ID})
+}
+
+// grant is the frame URL of a fresh grant of g.
+func (f *fixture) grant(g decks.Grant) string {
+	return f.url + "/?" + decks.GrantParam + "=" + f.grants.Issue(g)
 }
 
 // browser is one cookie jar, like a browser's.
@@ -173,6 +179,19 @@ var notFoundHeader = http.Header{
 	"Content-Security-Policy": {"frame-ancestors " + appURL},
 	"Content-Type":            {"text/plain; charset=utf-8"},
 	"Content-Length":          {"19"},
+}
+
+// wantEnding fails unless a is the one 404 that also ends the decks
+// cookie.
+func (f *fixture) wantEnding(a answer, what string) {
+	f.t.Helper()
+	h := a.header.Clone()
+	h.Del("Date")
+	want := notFoundHeader.Clone()
+	want.Set("Set-Cookie", CookieName+"=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+	if a.status != http.StatusNotFound || a.body != "404 page not found\n" || !equalHeader(h, want) {
+		f.t.Errorf("%s = %d %q %v, want the 404 that ends the cookie", what, a.status, a.body, a.header)
+	}
 }
 
 // wantNotFound fails unless a is exactly the one 404.
@@ -332,7 +351,6 @@ func TestOthersGetTheSameNotFound(t *testing.T) {
 		for what, a := range map[string]answer{
 			"the expired frame URL":            f.get(c, expired, ""),
 			"shared.txt with its Referer":      f.get(c, "/shared.txt", expired),
-			"a grant naming bob":               f.get(c, misissued, ""),
 			"a forged grant":                   f.get(c, f.url+"/?"+decks.GrantParam+"=e30.AAAA", ""),
 			"the deck's files without a key":   f.get(c, "/"+d.ID+"/"+d.ContentID+"/dist/index.html", ""),
 			"slides.md with the expired grant": f.get(c, "/slides.md", expired),
@@ -345,6 +363,12 @@ func TestOthersGetTheSameNotFound(t *testing.T) {
 	}
 	// bob still sees only his own deck.
 	f.want(f.get(bobBrowser, "/shared.txt", ""), "bob's shared.txt", "bob's")
+	// A live grant naming bob is refused too; for a visitor it is the one
+	// 404, and in bob's browser, where it names another owner than bob's
+	// entries, it also ends them (see TestRefusedGrantOfAnotherViewer).
+	f.wantNotFound(f.get(visitor, misissued, ""), "a visitor: a grant naming bob")
+	f.wantEnding(f.get(bobBrowser, misissued, ""), "bob: a grant naming bob")
+	f.wantNotFound(f.get(bobBrowser, "/shared.txt", ""), "bob's shared.txt after it")
 }
 
 func TestOwnerCheckOnEveryRequest(t *testing.T) {
@@ -402,9 +426,10 @@ func TestHTTPSCookie(t *testing.T) {
 	f := newFixture(t)
 	alice := f.user("alice")
 	d := f.publish(alice, "talk", "index.html", "<p>talk")
-	h := New(Options{Decks: f.store, Files: f.storage, Grants: f.grants, DecksURL: "https://decks.example.com", PublicURL: "https://spot.example.com"})
+	h := New(Options{Decks: f.svc, Files: f.storage, Grants: f.grants, DecksURL: "https://decks.example.com", PublicURL: "https://spot.example.com"})
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "https://decks.example.com/?"+decks.GrantParam+"="+f.grants.Issue(d.ID, alice.ID), nil))
+	g := decks.Grant{DeckID: d.ID, OwnerID: alice.ID, UserID: alice.ID}
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "https://decks.example.com/?"+decks.GrantParam+"="+f.grants.Issue(g), nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Security-Policy") != "frame-ancestors https://spot.example.com" {
 		t.Fatalf("GET = %d %v", rec.Code, rec.Header())
 	}
@@ -575,4 +600,259 @@ func TestDeckOpenedTwice(t *testing.T) {
 	f.now = f.now.Add(decks.GrantTTL)
 	f.want(f.get(c, "/notes.txt", first), "notes.txt from the first frame", "notes")
 	f.want(f.get(c, "/notes.txt", second), "notes.txt from the second frame", "notes")
+}
+
+// group creates a group with the members.
+func (f *fixture) group(name string, members ...identity.User) identity.Group {
+	f.t.Helper()
+	g, err := f.store.CreateGroup(f.ctx, name)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, u := range members {
+		if err := f.store.AddMember(f.ctx, g.ID, u.ID); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return g
+}
+
+func (f *fixture) visibility(owner identity.User, d decks.Deck, v decks.Visibility, groups ...int64) {
+	f.t.Helper()
+	if err := f.svc.SetVisibility(f.ctx, owner, d.ID, v, groups); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) link(owner identity.User, d decks.Deck, ttl time.Duration) decks.ShareLink {
+	f.t.Helper()
+	l, _, err := f.svc.CreateLink(f.ctx, owner, d.ID, ttl)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return l
+}
+
+// Every viewer the one rule lets in opens the deck on the decks origin, and
+// no one else; a refusal is the same 404 as a deck that does not exist.
+func TestViewersBySeeingRule(t *testing.T) {
+	f := newFixture(t)
+	alice, bob, carol := f.user("alice"), f.user("bob"), f.user("carol")
+	team := f.group("team", alice, bob)
+	d := f.publish(alice, "plans", "index.html", "<p>plans", "notes.txt", "notes")
+	l := f.link(alice, d, decks.MinLinkTTL)
+	owner := func(g decks.Grant) decks.Grant { g.DeckID, g.OwnerID = d.ID, alice.ID; return g }
+	viewers := map[string]decks.Grant{
+		"owner":       owner(decks.Grant{UserID: alice.ID}),
+		"member":      owner(decks.Grant{UserID: bob.ID}),
+		"non-member":  owner(decks.Grant{UserID: carol.ID}),
+		"signed out":  owner(decks.Grant{}),
+		"link holder": owner(decks.Grant{LinkID: l.ID}),
+	}
+	missing := f.get(browser(t), f.grant(decks.Grant{DeckID: "missing", OwnerID: alice.ID, UserID: alice.ID}), "")
+	f.wantNotFound(missing, "a missing deck")
+	for _, tt := range []struct {
+		v    decks.Visibility
+		in   []string
+		args []int64
+	}{
+		{decks.VisibilityPrivate, []string{"owner", "link holder"}, nil},
+		{decks.VisibilityGroups, []string{"owner", "member", "link holder"}, []int64{team.ID}},
+		{decks.VisibilitySignedIn, []string{"owner", "member", "non-member", "link holder"}, nil},
+		{decks.VisibilityPublic, []string{"owner", "member", "non-member", "signed out", "link holder"}, nil},
+	} {
+		f.visibility(alice, d, tt.v, tt.args...)
+		for who, g := range viewers {
+			c := browser(t)
+			a := f.get(c, f.grant(g), "")
+			if slices.Contains(tt.in, who) {
+				f.want(a, string(tt.v)+": "+who, "<p>plans")
+				f.want(f.get(c, "/notes.txt", ""), string(tt.v)+": "+who+" notes.txt", "notes")
+				continue
+			}
+			f.wantNotFound(a, string(tt.v)+": "+who)
+			if a.body != missing.body || a.status != missing.status {
+				t.Errorf("%s: %s gets %d %q, a missing deck %d %q", tt.v, who, a.status, a.body, missing.status, missing.body)
+			}
+		}
+	}
+}
+
+// What the one rule takes away refuses the very next request, with the 404
+// of a missing deck, also for an entry already in the cookie.
+func TestRefusedOnTheNextRequest(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// open returns the grant of the viewer; take then takes the deck
+		// away from it.
+		open func(f *fixture, owner, member identity.User, d decks.Deck, team identity.Group) (decks.Grant, func())
+	}{
+		{"revoked link", func(f *fixture, owner, _ identity.User, d decks.Deck, _ identity.Group) (decks.Grant, func()) {
+			l := f.link(owner, d, decks.MinLinkTTL)
+			return decks.Grant{DeckID: d.ID, OwnerID: owner.ID, LinkID: l.ID}, func() {
+				if err := f.svc.RevokeLink(f.ctx, owner, d.ID, l.ID); err != nil {
+					f.t.Fatal(err)
+				}
+			}
+		}},
+		{"expired link", func(f *fixture, owner, _ identity.User, d decks.Deck, _ identity.Group) (decks.Grant, func()) {
+			// The link outlives the grant's exchange by 10 minutes; its
+			// entry lasts EntryTTL from then.
+			l := f.link(owner, d, decks.MinLinkTTL)
+			f.now = f.now.Add(decks.MinLinkTTL - 10*time.Minute)
+			return decks.Grant{DeckID: d.ID, OwnerID: owner.ID, LinkID: l.ID}, func() { f.now = f.now.Add(10 * time.Minute) }
+		}},
+		{"visibility narrowed", func(f *fixture, owner, member identity.User, d decks.Deck, _ identity.Group) (decks.Grant, func()) {
+			f.visibility(owner, d, decks.VisibilitySignedIn)
+			return decks.Grant{DeckID: d.ID, OwnerID: owner.ID, UserID: member.ID}, func() { f.visibility(owner, d, decks.VisibilityPrivate) }
+		}},
+		{"public to signed_in", func(f *fixture, owner, _ identity.User, d decks.Deck, _ identity.Group) (decks.Grant, func()) {
+			f.visibility(owner, d, decks.VisibilityPublic)
+			return decks.Grant{DeckID: d.ID, OwnerID: owner.ID}, func() { f.visibility(owner, d, decks.VisibilitySignedIn) }
+		}},
+		{"member removed", func(f *fixture, owner, member identity.User, d decks.Deck, team identity.Group) (decks.Grant, func()) {
+			f.visibility(owner, d, decks.VisibilityGroups, team.ID)
+			return decks.Grant{DeckID: d.ID, OwnerID: owner.ID, UserID: member.ID}, func() {
+				if err := f.store.RemoveMember(f.ctx, team.ID, member.ID); err != nil {
+					f.t.Fatal(err)
+				}
+			}
+		}},
+		{"viewer deleted", func(f *fixture, owner, member identity.User, d decks.Deck, _ identity.Group) (decks.Grant, func()) {
+			f.visibility(owner, d, decks.VisibilitySignedIn)
+			return decks.Grant{DeckID: d.ID, OwnerID: owner.ID, UserID: member.ID}, func() {
+				if err := f.store.DeleteUser(f.ctx, member.ID); err != nil {
+					f.t.Fatal(err)
+				}
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			alice, bob := f.user("alice"), f.user("bob")
+			team := f.group("team", alice, bob)
+			d := f.publish(alice, "plans", "index.html", "<p>plans", "notes.txt", "notes")
+			g, take := tt.open(f, alice, bob, d, team)
+			c := browser(t)
+			frame := f.grant(g)
+			f.want(f.get(c, frame, ""), "the frame", "<p>plans")
+			f.want(f.get(c, "/notes.txt", frame), "notes.txt from the frame", "notes")
+			take()
+			f.wantNotFound(f.get(c, frame, ""), "the frame on the next request")
+			f.wantNotFound(f.get(c, "/notes.txt", frame), "notes.txt from the frame")
+			f.wantNotFound(f.get(c, "/notes.txt", ""), "notes.txt without a key")
+			f.wantNotFound(f.get(browser(t), f.grant(g), ""), "a fresh grant of the viewer")
+		})
+	}
+}
+
+// Cookie entries and grants without the deck's owner, as made before grants
+// named one, open nothing; nor does a grant naming another owner.
+func TestGrantWithoutOwnerIsRefused(t *testing.T) {
+	f := newFixture(t)
+	alice, bob := f.user("alice"), f.user("bob")
+	d := f.publish(alice, "talk", "index.html", "<p>talk")
+	f.visibility(alice, d, decks.VisibilityPublic)
+	old := decks.Grant{DeckID: d.ID, UserID: alice.ID, Expires: f.now.Add(decks.EntryTTL).UnixMilli(), Nonce: bytes.Repeat([]byte{1}, 16)}
+	req, _ := http.NewRequest("GET", f.url+"/", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: f.grants.Cookie([]decks.Grant{old})})
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	f.wantNotFound(answer{res.StatusCode, res.Header, string(b)}, "a cookie entry without an owner")
+	f.wantNotFound(f.get(browser(t), f.grant(decks.Grant{DeckID: d.ID, UserID: alice.ID}), ""), "a grant without an owner")
+	f.wantNotFound(f.get(browser(t), f.grant(decks.Grant{DeckID: d.ID, OwnerID: bob.ID, UserID: alice.ID}), ""), "a grant naming another owner")
+	f.want(f.get(browser(t), f.frame(d, alice), ""), "the owner's frame", "<p>talk")
+}
+
+// A live grant of another viewer or owner ends the cookie's entries even
+// when its deck is refused, as it would when its deck opens, so the decks
+// of the viewer who was there before do not stay open. The answer is the
+// same for a missing deck: it is decided from the grant and the cookie
+// alone. A refused grant of the same viewer, and an expired one (a stale
+// frame), leave the cookie as it was.
+func TestRefusedGrantOfAnotherViewer(t *testing.T) {
+	f := newFixture(t)
+	alice, bob := f.user("alice"), f.user("bob")
+	secret := f.publish(alice, "secret", "index.html", "<p>secret", "secret.txt", "alice's")
+	lure := f.publish(bob, "lure", "index.html", "<p>lure", "lure.txt", "bob's")
+	l := f.link(bob, lure, decks.MinLinkTTL)
+	revokedKey := f.grants.Issue(decks.Grant{DeckID: lure.ID, OwnerID: bob.ID, LinkID: l.ID})
+	revoked := f.url + "/?" + decks.GrantParam + "=" + revokedKey
+	if err := f.svc.RevokeLink(f.ctx, bob, lure.ID, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	opened := func() *http.Client {
+		c := browser(t)
+		f.want(f.get(c, f.frame(secret, alice), ""), "alice's frame", "<p>secret")
+		return c
+	}
+
+	c := opened()
+	ending := f.get(c, revoked, "")
+	f.wantEnding(ending, "a revoked link's grant")
+	f.wantNotFound(f.get(c, "/secret.txt", ""), "alice's file without a key after it")
+	f.wantNotFound(f.get(c, "/lure.txt", revoked), "the revoked deck's file")
+
+	// The same answer for a missing deck, and from an asset's Referer.
+	missing := f.grant(decks.Grant{DeckID: "missing", OwnerID: bob.ID, LinkID: l.ID})
+	if a := f.get(opened(), missing, ""); a.status != ending.status || a.body != ending.body ||
+		strings.Join(a.header.Values("Set-Cookie"), "\n") != strings.Join(ending.header.Values("Set-Cookie"), "\n") {
+		t.Errorf("a missing deck's grant = %d %v, the revoked link's %d %v", a.status, a.header, ending.status, ending.header)
+	}
+	c = opened()
+	f.wantEnding(f.get(c, "/lure.txt", revoked), "the revoked deck's file from its frame")
+	f.wantNotFound(f.get(c, "/secret.txt", ""), "alice's file after the revoked frame's asset")
+
+	// A refused grant of the same viewer and owner keeps the cookie.
+	c = opened()
+	f.wantNotFound(f.get(c, f.grant(decks.Grant{DeckID: "missing", OwnerID: alice.ID, UserID: alice.ID}), ""), "alice's grant of a missing deck")
+	f.want(f.get(c, "/secret.txt", ""), "alice's file after it", "alice's")
+	// So does an expired grant of another viewer, as from a stale frame.
+	f.now = f.now.Add(decks.GrantTTL + time.Second)
+	f.wantNotFound(f.get(c, revoked, ""), "the expired revoked link's grant")
+	f.want(f.get(c, "/secret.txt", ""), "alice's file after the expired grant", "alice's")
+}
+
+// One browser holds the decks of one owner: a deck of another owner, even
+// one the same user may see, drops the decks opened before it, so its
+// script cannot fetch their files.
+func TestOneOwnerPerBrowser(t *testing.T) {
+	f := newFixture(t)
+	alice, bob := f.user("alice"), f.user("bob")
+	secret := f.publish(alice, "secret", "index.html", "<p>secret", "secret.txt", "alice's")
+	lure := f.publish(bob, "lure", "index.html", "<p>lure")
+	f.visibility(bob, lure, decks.VisibilitySignedIn)
+	c := browser(t)
+	aliceFrame := f.frame(secret, alice)
+	f.want(f.get(c, aliceFrame, ""), "alice's frame", "<p>secret")
+	f.want(f.get(c, f.frame(lure, alice), ""), "bob's deck as alice", "<p>lure")
+	f.wantNotFound(f.get(c, "/secret.txt", ""), "alice's file without a key after bob's deck")
+	f.wantNotFound(f.get(c, "/secret.txt", f.url+"/"), "alice's file with a Referer without a key")
+	f.want(f.get(c, "/", ""), "/ after bob's deck", "<p>lure")
+	f.now = f.now.Add(decks.GrantTTL + time.Second)
+	f.wantNotFound(f.get(c, "/secret.txt", aliceFrame), "alice's file from her expired frame after bob's deck")
+
+	// Another deck of the same owner opened through a link is another
+	// viewer: it replaces alice's entry of bob's deck.
+	more := f.publish(bob, "more", "index.html", "<p>more", "more.txt", "more")
+	l := f.link(bob, more, decks.MinLinkTTL)
+	f.want(f.get(c, f.grant(decks.Grant{DeckID: more.ID, OwnerID: bob.ID, LinkID: l.ID}), ""), "bob's linked deck", "<p>more")
+	f.want(f.get(c, "/more.txt", ""), "more.txt", "more")
+	f.want(f.get(c, "/", ""), "/ after the linked deck", "<p>more")
+	// One viewer's two decks of one owner stay together, until a link
+	// holder's deck of that owner replaces them.
+	lure2 := f.publish(bob, "lure2", "index.html", "<p>lure2", "lure2.txt", "2")
+	f.visibility(bob, lure2, decks.VisibilitySignedIn)
+	d := browser(t)
+	f.want(f.get(d, f.frame(lure, alice), ""), "lure as alice", "<p>lure")
+	f.want(f.get(d, f.frame(lure2, alice), ""), "lure2 as alice", "<p>lure2")
+	f.want(f.get(d, "/", ""), "/ with both of bob's decks", "<p>lure2")
+	f.want(f.get(d, "/lure2.txt", ""), "lure2.txt", "2")
+	l2 := f.link(bob, more, decks.MinLinkTTL)
+	f.want(f.get(d, f.grant(decks.Grant{DeckID: more.ID, OwnerID: bob.ID, LinkID: l2.ID}), ""), "the second link", "<p>more")
+	f.wantNotFound(f.get(d, "/lure2.txt", ""), "lure2.txt after a link holder's deck")
 }

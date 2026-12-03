@@ -60,6 +60,49 @@ export interface Deck {
   updatedAt: string
   snippet?: string
   frameUrl?: string
+  // owner says whether the caller owns the deck; visibility, only for the
+  // owner, is who else may see it.
+  owner?: boolean
+  visibility?: Visibility
+}
+
+// Who besides the owner may see a deck: only the owner (private), members
+// of chosen groups, everyone signed in, or anyone, signed out too.
+export type VisibilityLevel = 'private' | 'groups' | 'signed_in' | 'public'
+
+// A group without its members, as a deck's visibility and the group picker
+// show it.
+export interface DeckGroup {
+  id: number
+  name: string
+  source: GroupSource
+}
+
+// A deck's visibility; groups is [] for every level but groups.
+export interface Visibility {
+  level: VisibilityLevel
+  groups: DeckGroup[]
+}
+
+// A share link as its owner lists it, newest first; times are RFC 3339 in
+// UTC. The link's URL is only in the answer that creates it.
+export interface ShareLink {
+  id: number
+  createdAt: string
+  expiresAt: string
+}
+
+export interface CreatedShareLink extends ShareLink {
+  url: string
+}
+
+// A deck as the holder of a share link sees it: no ID, name or owner.
+export interface SharedDeck {
+  title: string
+  tags: string[]
+  updatedAt: string
+  expiresAt: string
+  frameUrl: string
 }
 
 // What to look for: words in the title, text or tags, and one tag that
@@ -152,6 +195,18 @@ export const api = {
   listDecks: async () => (await request<{ decks: Deck[] }>('GET', '/api/decks')).decks,
   searchDecks: async (query: DeckQuery) => (await request<{ decks: Deck[] }>('GET', decksPath(query))).decks,
   getDeck: (id: string) => request<Deck & { frameUrl: string }>('GET', `/api/decks/${encodeURIComponent(id)}`),
+  getVisibility: (id: string) => request<Visibility>('GET', `/api/decks/${encodeURIComponent(id)}/visibility`),
+  setVisibility: (id: string, level: VisibilityLevel, groups: number[] = []) =>
+    request<Visibility>('PUT', `/api/decks/${encodeURIComponent(id)}/visibility`, { level, groups }),
+  myGroups: async () => (await request<{ groups: DeckGroup[] }>('GET', '/api/me/groups')).groups,
+  listLinks: async (id: string) =>
+    (await request<{ links: ShareLink[] }>('GET', `/api/decks/${encodeURIComponent(id)}/links`)).links,
+  // expiresIn is in seconds, from an hour to 90 days.
+  createLink: (id: string, expiresIn: number) =>
+    request<CreatedShareLink>('POST', `/api/decks/${encodeURIComponent(id)}/links`, { expiresIn }),
+  revokeLink: (id: string, linkId: number) =>
+    request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}/links/${linkId}`),
+  getShared: (token: string) => request<SharedDeck>('GET', `/api/shared/${encodeURIComponent(token)}`),
 }
 
 const adminErrors = [
@@ -183,6 +238,17 @@ const tokenErrors = ['invalid_token_name', 'not_found'] as const
 export function tokenErrorKey(err: unknown): MessageKey {
   if (err instanceof ApiError && (tokenErrors as readonly string[]).includes(err.code)) {
     return `settings.error.${err.code as (typeof tokenErrors)[number]}`
+  }
+  return 'error.generic'
+}
+
+const shareErrors = ['invalid_groups', 'invalid_expiry'] as const
+
+// shareErrorKey maps a visibility or share-link API error to its message;
+// any other failure gets the generic one.
+export function shareErrorKey(err: unknown): MessageKey {
+  if (err instanceof ApiError && (shareErrors as readonly string[]).includes(err.code)) {
+    return `share.error.${err.code as (typeof shareErrors)[number]}`
   }
   return 'error.generic'
 }

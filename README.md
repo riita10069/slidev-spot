@@ -23,8 +23,9 @@ Everything it keeps (the SQLite database and the deck files) lives in the `/data
 
 ## Signing in
 
-Every page except the sign-in screen needs a session. Signed out, any page (`/`, `/admin`, a path that does not exist) redirects to `/signin`,
-and every `/api` path answers the same `401` (see [API](#api)). For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
+Every page except the sign-in screen and the page of a public deck needs a session. Signed out, any other page (`/`, `/admin`, a path that does not exist,
+the page of a deck that is not public or does not exist) redirects to `/signin`, and every `/api` path answers the same `401` (see [API](#api)), except
+`GET /api/decks/{id}` of a public deck. For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
 the server's redirect drops the query, while a page the app was already showing keeps it), and signing in opens that page, so a link someone sent you still works after you sign in. A `next` that is not a path on the app opens the home page.
 
 - Sign in with a username and password. Usernames are case-insensitive (`Ben` signs in as `ben`).
@@ -135,7 +136,9 @@ So open the app at exactly `PUBLIC_URL` (with the default, `http://localhost:300
 ## API
 
 The JSON API is on the app origin under `/api`. Every path except `POST /api/session` needs a session; signed out, every `/api` path,
-known or not, answers the same `401 {"error":{"code":"unauthenticated","message":"Sign in to continue."}}`. The one exception comes first: a state-changing request
+known or not, answers the same `401 {"error":{"code":"unauthenticated","message":"Sign in to continue."}}`. The one path that answers more signed out
+is `GET /api/decks/{id}` with no `Authorization` header: a `public` deck answers `200`, and any other deck, hidden or missing, answers that same `401`,
+so a signed-out client still cannot tell which decks exist. `GET /api/shared/{token}` needs no session at all (see [Share links](#share-links)). One check comes before all of this: a state-changing request
 (`POST`, `PUT`, `DELETE`, ...) whose `Origin` or `Referer` is not on `PUBLIC_URL`'s origin, from a browser without either, or with a body that is not
 `Content-Type: application/json` gets `403 forbidden`, signed in or not (see [above](#why-decks-are-on-a-separate-origin)).
 A multipart publish (`POST /api/decks`) is the one body that is not JSON; with the cookie it needs an `Origin` or `Referer` on `PUBLIC_URL`'s origin, even from curl.
@@ -161,10 +164,17 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
-| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt"}`. |
-| `GET /api/decks` | Your decks, the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt"}]}`. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt","owner","visibility"}`. |
+| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
-| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to the owner only. Another user's deck and a missing one are the same `404 not_found`. |
+| `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to every caller who may see the deck, naming the deck, its owner and the caller; the decks origin checks the same rule again on every request. A deck you may not see and a missing one are the same `404 not_found`. Signed out (no valid session and no `Authorization` header), a `public` deck answers `200` with a grant for no one, and any other deck, hidden or missing, the same `401 unauthenticated` as every signed-out path. A deck starts `private` and keeps its visibility when published again. |
+| `GET /api/decks/{id}/visibility` | Who besides you may see your deck: `{"level","groups":[{"id","name","source"}]}`. `level` is `private` (only you), `groups` (the members of its groups), `signed_in` (anyone signed in) or `public` (anyone, signed out too); `groups` lists the deck's groups by name for the `groups` level and is `[]` otherwise. Someone else's deck and a missing one are the same `404 not_found`. |
+| `PUT /api/decks/{id}/visibility` `{"level","groups":[ids]}` | Sets it and answers `200` with the same shape; it applies from the next request on, to the app, the API and the decks origin. `groups` is only for `groups`, which needs at least one group you are a member of (`GET /api/me/groups`): `400 invalid_groups` otherwise, `400 invalid_visibility` for another level or for groups sent with another level. Someone else's deck and a missing one are the same `404 not_found`, whatever the body. |
+| `GET /api/me/groups` | The groups you are a member of, the ones you may share a deck with, by name: `{"groups":[{"id","name","source"}]}`. |
+| `GET /api/decks/{id}/links` | The live share links of your deck, newest first: `{"links":[{"id","createdAt","expiresAt"}]}`, both RFC 3339. Expired and revoked links are not listed, and the token is never listed. Someone else's deck and a missing one are the same `404 not_found`. |
+| `POST /api/decks/{id}/links` `{"expiresIn"}` | Makes a share link to your deck: `201 {"id","createdAt","expiresAt","url"}`, with `url` = `PUBLIC_URL/s/<token>`. This is the only time the token is shown. `expiresIn` is in seconds, a whole number from `3600` (1 hour) to `7776000` (90 days), `400 invalid_expiry` otherwise; with no body, `{}`, a `null` body or `"expiresIn": null`, the link lasts `604800` (7 days). A body that is not a JSON object, or an `expiresIn` that is not a number, is `400 invalid_request` for any deck. Someone else's deck and a missing one are the same `404 not_found`, whatever the number. |
+| `DELETE /api/decks/{id}/links/{linkId}` | Revokes the link, `204`; the next request with it is refused. An unknown link, one already revoked, or one of another deck is `404 not_found`, as is someone else's deck. An expired link that the hourly sweep has not deleted yet is deleted too, `204`; once swept it is `404 not_found`. |
+| `GET /api/shared/{token}` | For whoever holds a link, signed out or in (any session or `Authorization` header is ignored, the answer is the same): `200 {"title","tags","updatedAt","expiresAt","frameUrl"}`, `expiresAt` being the link's. See [Share links](#share-links). |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -180,9 +190,29 @@ The admin routes answer `403 forbidden` to a signed-in user who is not an admin.
 and a missing user or group is `404 not_found`. No answer contains a password hash.
 
 The server logs one line per request (`method`, `path`, `status`, `ms`; `/healthz` is not logged) and never logs headers, query strings, bodies, passwords or tokens.
+On the app origin, a path with a share link's token is logged without it, as `/s/{token}` or `/api/shared/{token}`, on the request line and on the line of a failed request alike.
 A failed SSO sign-in logs one more line, `sso sign-in failed` with its `stage` and a `category` (such as `invalid_state` or `invalid_token`),
 and an unexpected failure (category `internal`, such as a database error) logs the error on a line of its own before it;
 the authorization code, the ID token and the client secret are never logged.
+
+### Share links
+
+A share link lets anyone who has its URL see one deck, signed in or not, whatever the deck's visibility, until the link expires or its owner revokes it.
+Only the deck's owner makes, lists and revokes its links (`/api/decks/{id}/links` above, with the session or an API token).
+The URL is `PUBLIC_URL/s/<token>`, the token 32 random bytes in base64url; it is shown once, in the answer that makes the link,
+and the server keeps only its SHA-256 hash, so a lost URL cannot be shown again, only revoked and replaced by a new link.
+A link lasts 7 days unless `expiresIn` says otherwise, from 1 hour to 90 days; it cannot be extended. Revoking it, or its expiry,
+refuses the very next request, on the API and on the decks origin, also for frames already open. Expired links are deleted from the database within the hour.
+
+A link is for viewing only: `GET /api/shared/{token}` answers the deck's `title`, `tags` and `updatedAt`, the link's `expiresAt`, and a `frameUrl`
+whose grant names the link (not a user) as the viewer, and nothing more: no deck ID, name or app URL in the reply, no listing, searching, publishing or
+changing the deck. The grant in `frameUrl` is signed, not encrypted, so it does carry the deck's ID and its owner's user ID. Holding a link does not open
+`GET /api/decks/{id}` or the deck's page in the app. An unknown, expired, revoked or malformed token is the same `404 not_found`,
+byte for byte, so a holder cannot tell which.
+The page gate serves the app's `index.html` for `/s/<token>` to everyone, signed out too, without looking at the token; the page asks
+`GET /api/shared/{token}`. That page shows only the deck: the brand mark, its title, the link's expiry, the frame and its tags (as plain labels, not links to Home),
+and nothing else (no user menu, way back, search, list or Share), for a signed-in user too, and asks for no session at all: the app makes no `/api/me` call there.
+An unknown, expired or revoked link shows the same "This link has expired, was revoked, or doesn’t exist".
 
 ### Tokens from the command line
 
@@ -204,10 +234,13 @@ a wrong command line and `1` otherwise (no such account, an invalid `--name`, no
 ### How the decks origin serves a deck
 
 The decks origin never sees the app's session. `frameUrl` carries a grant signed with HMAC-SHA256 by a key the server makes on its first start
-and keeps in the database, naming the deck, its owner and an expiry 60 seconds away. The first request with the grant exchanges it
+and keeps in the database, naming the deck, the deck's owner, the viewer and an expiry 60 seconds away. The viewer is a signed-in user, the holder of a share link
+(the link, no user), or no one (a public deck seen signed out, through `GET /api/decks/{id}` with no session). The first request with the grant exchanges it
 for an entry of the decks origin's own cookie, `slidev_spot_decks` (`__Host-slidev_spot_decks`, `Secure`, `SameSite=None` and `Partitioned`
-when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 decks of one user for an hour each, the newest first; opening a deck again renews it, and a deck of another user
-(say, from someone else's link) replaces them all, so its script cannot fetch the files of the decks opened before it.
+when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 decks of one viewer and one owner for an hour each, the newest first; opening a deck again renews it.
+A deck of another owner, or one opened as another viewer (another user, signed out, or through a share link: each link is a viewer of its own), replaces them all. Every deck in the cookie is served on the same
+origin, so a deck's script can fetch any file the cookie opens; with one owner per cookie, it can only ever reach decks of the person who wrote it,
+never another owner's deck opened in the same browser.
 On `http` the cookie is `SameSite=Lax`, so `PUBLIC_URL` and `DECKS_URL` must be on the same site there (one host on two ports, as in the `docker run` above);
 with different sites, use `https`, and prefer sibling subdomains of one site anyway (see [Configuration](#configuration)).
 `DECKS_URL` has no path: decks are served at the root of their origin.
@@ -216,14 +249,21 @@ The deck's own requests send the frame URL as their `Referer` (the deck is serve
 getting its own deck's files after the grant expires, even when two decks have files of the same path. A request without a grant in its URL or
 `Referer` (a font named in a stylesheet, say) gets the file from the newest of those decks that has it. A page path without an extension, such as `/3`,
 is the deck's `index.html`. Signing out of the app does not end these entries; they expire within the hour.
+A live grant of another viewer or owner ends the cookie's entries even when its deck is refused (a revoked link, say), so the decks of the viewer who
+was there before do not stay open behind it; a refused grant of the same viewer, or an expired one from a stale frame, leaves the cookie as it was.
 
 A deck built with Slidev's default `routerMode: history` turns its pages by changing the path (`/?spot_grant=...` becomes `/2?spot_grant=...`).
 Slidev keeps the query while it does that, so the deck keeps its identity. If the address loses the query (a link in the deck to a path without it,
 say), the deck's requests carry no grant any more and get the newest deck's files, which belong to another deck when two are open in two tabs.
 A deck built with `routerMode: hash` keeps the query on every page (`/?spot_grant=...#/2`).
 
-Every request checks again that the deck still belongs to that user and that the user still exists. `slides.md` and `slidev.md` are never served.
-Anything refused, whether missing, another user's, forged, or an expired grant whose deck has no live entry in the cookie, gets the same `404` with no cookie. Responses carry
+Every request checks again, by the same rule as the app (the one behind `GET /api/decks/{id}`, see [API](#api)), that the viewer may still see the deck
+and that the deck still has the owner the grant names: the user must still exist and the deck's visibility and the user's groups are read fresh, and a share link
+must still be live and be a link to that deck. So narrowing a deck's visibility, removing a member from a group, deleting a user, and revoking a link or its expiry
+refuse the very next request, also for frames already open. Cookie entries made before grants named the owner open nothing. `slides.md` and `slidev.md` are never served.
+Anything refused, whether missing, not visible to the viewer, of another owner, forged, or an expired grant whose deck has no live entry in the cookie, gets the same `404` with no cookie,
+except that the `404` for a live grant of another viewer or owner than the cookie's also clears the cookie. That is decided from the signed grant and the cookie alone, before any lookup,
+so a missing deck and a hidden one still get the same bytes. Responses carry
 `Content-Security-Policy: frame-ancestors` with `PUBLIC_URL`, so only the app can frame a deck, and `Cache-Control: private, no-cache` with an `ETag`.
 
 ### Publishing decks
@@ -263,9 +303,13 @@ deck's `id` and replaces its files. The `dist` streams into `DATA_DIR/decks` as 
 (see [Where the data lives](#where-the-data-lives)).
 With the session cookie instead of a token, the request must carry an `Origin` (or `Referer`) on `PUBLIC_URL`'s origin, else `403 forbidden`.
 
-Your decks show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
+The decks you may see (your own, and those shared with you by their visibility) show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
+On your own deck the page also has **Share**, which opens a dialog: who may see the deck (the four levels of
+`PUT /api/decks/{id}/visibility`, with a checkbox for each of your groups for `groups`, and for any group the deck is still shared with that you have since left, so it can be unticked), and its share links. **Create link** makes one that lasts
+1 hour, 1 day, 7 days (the default), 30 days or 90 days and shows its URL once, in a read-only field with **Copy**, until the dialog closes; the live
+links are listed with when each expires, and each can be revoked. From the home page a copied link is four actions away: the deck's card, Share, Create link, Copy.
 With no decks yet, the home page shows the two commands to publish one with the CLI from this server, with links to Settings for a token and to this section.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
@@ -282,7 +326,7 @@ A search uses at most 8 words and 200 characters for all of them together: words
 Decks whose title matches come first, then the latest updated. A result whose slides.md text contains a word shows the text around the first such match,
 as a reader sees it: slide separators, code fences, Slidev slot lines, HTML and Vue tags, the heading, list and quote markers, link and image addresses, `**`, `__` and backticks are left out (single `*` and `_` stay), while the words of headings, lists, code and speaker notes stay.
 A deck found only by its title, its tags or a word in that markup (a class name, say) shows none.
-The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only their own results.
+The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only the decks visible to them.
 
 The CLI searches the same way, with the same `SLIDEV_SPOT_URL` and token as `publish`:
 
@@ -291,7 +335,7 @@ npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
 ```
 
 `search [<words>...] [--tag <tag>]` prints, for each deck found, its title with its tags in brackets, then indented the address of its page and
-the snippet, with a blank line between decks; with no words and no tag it lists all your decks, the latest updated first. When nothing matches,
+the snippet, with a blank line between decks; with no words and no tag it lists all the decks you may see, the latest updated first. When nothing matches,
 standard output stays empty, standard error says `no decks match` (or `no decks yet`) and the exit code is still `0`; a failure is `1`, as for `publish`.
 
 Tags come from the `tags:` list of the headmatter, written either way YAML allows:

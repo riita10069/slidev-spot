@@ -21,7 +21,7 @@ func TestDecks(t *testing.T) {
 	bob := mustUser(t, s, ctx, "bob", identity.RoleUser)
 	t0 := time.UnixMilli(1_780_000_000_000).UTC()
 
-	d := decks.Deck{ID: "aaaaaaaaaaaaaaaa", OwnerID: alice.ID, Name: "pitch", Title: "Pitch", Tags: []string{"sales", "導入"}, ContentID: "c1", CreatedAt: t0, UpdatedAt: t0}
+	d := decks.Deck{ID: "aaaaaaaaaaaaaaaa", OwnerID: alice.ID, Name: "pitch", Title: "Pitch", Tags: []string{"sales", "導入"}, ContentID: "c1", Visibility: decks.VisibilityPrivate, CreatedAt: t0, UpdatedAt: t0}
 	stored, prev, err := s.UpsertDeck(ctx, d, "body")
 	if err != nil || prev != "" || !reflect.DeepEqual(stored, d) {
 		t.Fatalf("UpsertDeck() = %+v, %q, %v", stored, prev, err)
@@ -30,7 +30,7 @@ func TestDecks(t *testing.T) {
 	// The same owner and name keeps the id and the creation time.
 	again := decks.Deck{ID: "bbbbbbbbbbbbbbbb", OwnerID: alice.ID, Name: "pitch", Title: "Pitch 2", ContentID: "c2", CreatedAt: t0.Add(time.Hour), UpdatedAt: t0.Add(time.Hour)}
 	stored, prev, err = s.UpsertDeck(ctx, again, "body 2")
-	want := decks.Deck{ID: d.ID, OwnerID: alice.ID, Name: "pitch", Title: "Pitch 2", Tags: []string{}, ContentID: "c2", CreatedAt: t0, UpdatedAt: t0.Add(time.Hour)}
+	want := decks.Deck{ID: d.ID, OwnerID: alice.ID, Name: "pitch", Title: "Pitch 2", Tags: []string{}, ContentID: "c2", Visibility: decks.VisibilityPrivate, CreatedAt: t0, UpdatedAt: t0.Add(time.Hour)}
 	if err != nil || prev != "c1" || !reflect.DeepEqual(stored, want) {
 		t.Fatalf("second UpsertDeck() = %+v, %q, %v; want %+v, c1", stored, prev, err, want)
 	}
@@ -64,11 +64,11 @@ func TestDecks(t *testing.T) {
 		t.Errorf("GetDeckByName() is not case-sensitive: %v", err)
 	}
 
-	list, err := s.ListVisibleDecks(ctx, alice.ID)
+	list, err := s.ListVisibleDecks(ctx, decks.Viewer{UserID: alice.ID})
 	if err != nil || len(list) != 2 || list[0].ID != d.ID || list[1].ID != older.ID {
 		t.Errorf("ListVisibleDecks() = %+v, %v", list, err)
 	}
-	if list, err := s.ListVisibleDecks(ctx, 999); err != nil || list == nil || len(list) != 0 {
+	if list, err := s.ListVisibleDecks(ctx, decks.Viewer{UserID: 999}); err != nil || list == nil || len(list) != 0 {
 		t.Errorf("ListVisibleDecks(nobody) = %#v, %v", list, err)
 	}
 
@@ -157,7 +157,7 @@ func TestSearchDecks(t *testing.T) {
 		{"tag and a term it lacks", []string{"導入"}, "tech", []string{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			hits, err := s.SearchDecks(ctx, alice.ID, tt.terms, tt.tag)
+			hits, err := s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, tt.terms, tt.tag)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,15 +167,15 @@ func TestSearchDecks(t *testing.T) {
 		})
 	}
 
-	hits, err := s.SearchDecks(ctx, alice.ID, []string{"導入"}, "")
+	hits, err := s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, []string{"導入"}, "")
 	if err != nil || len(hits) != 1 || hits[0].Body != "うちの導入事例を紹介します" ||
 		!reflect.DeepEqual(hits[0].Tags, []string{"sales", "導入"}) || hits[0].Title != "Case studies" {
 		t.Errorf("hit = %+v, %v", hits, err)
 	}
-	if hits, _ := s.SearchDecks(ctx, alice.ID, nil, ""); hits[0].Body != "" {
+	if hits, _ := s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, nil, ""); hits[0].Body != "" {
 		t.Errorf("without terms Body = %q", hits[0].Body)
 	}
-	if hits, err := s.SearchDecks(ctx, 999, []string{"cache"}, ""); err != nil || hits == nil || len(hits) != 0 {
+	if hits, err := s.SearchDecks(ctx, decks.Viewer{UserID: 999}, []string{"cache"}, ""); err != nil || hits == nil || len(hits) != 0 {
 		t.Errorf("SearchDecks(nobody) = %#v, %v", hits, err)
 	}
 }
@@ -185,7 +185,7 @@ func TestSearchDecksOwnDecksOnly(t *testing.T) {
 	s, ctx, alice, bob := searchFixture(t)
 	for _, q := range [][]string{{"導入"}, {"cache"}, {"bob"}, {"50%"}, nil} {
 		for _, tag := range []string{"", "sales"} {
-			hits, err := s.SearchDecks(ctx, alice.ID, q, tag)
+			hits, err := s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, q, tag)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -196,7 +196,7 @@ func TestSearchDecksOwnDecksOnly(t *testing.T) {
 			}
 		}
 	}
-	if got := hitIDs(must(s.SearchDecks(ctx, bob.ID, []string{"bob"}, "sales"))); !reflect.DeepEqual(got, []string{"b-secret"}) {
+	if got := hitIDs(must(s.SearchDecks(ctx, decks.Viewer{UserID: bob.ID}, []string{"bob"}, "sales"))); !reflect.DeepEqual(got, []string{"b-secret"}) {
 		t.Errorf("bob's search = %v", got)
 	}
 }
@@ -209,10 +209,10 @@ func TestSearchDecksTitleFirst(t *testing.T) {
 	if _, _, err := s.UpsertDeck(ctx, decks.Deck{ID: "x", OwnerID: alice.ID, Name: "a-cache", Title: "Redis", ContentID: "c2", CreatedAt: at, UpdatedAt: at}, "the cache again"); err != nil {
 		t.Fatal(err)
 	}
-	if got := hitIDs(must(s.SearchDecks(ctx, alice.ID, []string{"cache"}, ""))); !reflect.DeepEqual(got, []string{"a-title", "a-cache"}) {
+	if got := hitIDs(must(s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, []string{"cache"}, ""))); !reflect.DeepEqual(got, []string{"a-title", "a-cache"}) {
 		t.Errorf("order = %v, want the title match first", got)
 	}
-	if got := hitIDs(must(s.SearchDecks(ctx, alice.ID, nil, ""))); got[0] != "a-cache" {
+	if got := hitIDs(must(s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, nil, ""))); got[0] != "a-cache" {
 		t.Errorf("without terms the newest is %v", got)
 	}
 }
@@ -236,7 +236,7 @@ func TestSearchDecksAfterReplace(t *testing.T) {
 		{[]string{"roadmap"}, "", []string{"a-case"}},
 		{nil, "plan", []string{"a-case"}},
 	} {
-		if got := hitIDs(must(s.SearchDecks(ctx, alice.ID, tt.terms, tt.tag))); !reflect.DeepEqual(got, tt.want) {
+		if got := hitIDs(must(s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, tt.terms, tt.tag))); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("SearchDecks(%q, %q) = %v, want %v", tt.terms, tt.tag, got, tt.want)
 		}
 	}
@@ -248,7 +248,7 @@ func TestSearchDecksAfterReplace(t *testing.T) {
 // The terms are looked up in the trigram index, not by reading every row.
 func TestSearchDecksUsesIndex(t *testing.T) {
 	s, ctx := openTest(t)
-	query, args := searchQuery(1, []string{"cache", "導入事例"}, "sales")
+	query, args := searchQuery(decks.Viewer{UserID: 1}, []string{"cache", "導入事例"}, "sales")
 	rows, err := s.db.QueryContext(ctx, `EXPLAIN QUERY PLAN `+query, args...)
 	if err != nil {
 		t.Fatal(err)
@@ -335,7 +335,7 @@ func TestIndexDeckAfterUpgrade(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ID != "old" || list[0].Tags == nil || len(list[0].Tags) != 0 {
 		t.Fatalf("UnindexedDecks() = %#v, %v", list, err)
 	}
-	if hits := must(s.SearchDecks(ctx, alice.ID, []string{"deck"}, "")); len(hits) != 0 {
+	if hits := must(s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, []string{"deck"}, "")); len(hits) != 0 {
 		t.Errorf("before IndexDeck the old deck is found: %v", hitIDs(hits))
 	}
 
@@ -353,7 +353,7 @@ func TestIndexDeckAfterUpgrade(t *testing.T) {
 		terms []string
 		tag   string
 	}{{[]string{"old deck"}, ""}, {[]string{"導入事例"}, ""}, {[]string{"sales"}, ""}, {nil, "導入"}} {
-		if got := hitIDs(must(s.SearchDecks(ctx, alice.ID, tt.terms, tt.tag))); !reflect.DeepEqual(got, []string{"old"}) {
+		if got := hitIDs(must(s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, tt.terms, tt.tag))); !reflect.DeepEqual(got, []string{"old"}) {
 			t.Errorf("SearchDecks(%q, %q) = %v, want old", tt.terms, tt.tag, got)
 		}
 	}

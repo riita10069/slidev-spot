@@ -76,10 +76,11 @@ func run(start time.Time, log *slog.Logger) error {
 	if created {
 		log.Info("created the first admin", "username", admin.Username)
 	}
-	go deleteExpiredSessions(ctx, log, users)
+	go deleteExpired(ctx, log, "sessions", users.DeleteExpiredSessions)
 
 	deckFiles := decks.NewStorage(cfg.DataDir)
 	deckService := decks.New(store, deckFiles, time.Now, log)
+	go deleteExpired(ctx, log, "share links", deckService.DeleteExpiredLinks)
 	// The key is kept in the store, so open decks survive a restart.
 	grants, err := decks.LoadGrants(ctx, store, time.Now)
 	if err != nil {
@@ -140,7 +141,7 @@ func run(start time.Time, log *slog.Logger) error {
 			Log:       log,
 		}))},
 		{decksLn, newServer(decksorigin.New(decksorigin.Options{
-			Decks:     store,
+			Decks:     deckService,
 			Files:     deckFiles,
 			Grants:    grants,
 			DecksURL:  cfg.DecksURL,
@@ -168,21 +169,21 @@ func run(start time.Time, log *slog.Logger) error {
 	return serve(ctx, log, &ready, origins)
 }
 
-// sessionSweepEvery is how often expired sessions are deleted; lookups
-// already ignore them, so this only keeps the table small.
-const sessionSweepEvery = time.Hour
+// expirySweepEvery is how often expired sessions and share links are
+// deleted; lookups already ignore them, so this only keeps the tables small.
+const expirySweepEvery = time.Hour
 
-// deleteExpiredSessions deletes the expired sessions now and then every
-// sessionSweepEvery until ctx is done.
-func deleteExpiredSessions(ctx context.Context, log *slog.Logger, users *auth.Service) {
-	t := time.NewTicker(sessionSweepEvery)
+// deleteExpired calls del now and then every expirySweepEvery until ctx is
+// done, logging how many expired rows of what it deleted.
+func deleteExpired(ctx context.Context, log *slog.Logger, what string, del func(context.Context) (int64, error)) {
+	t := time.NewTicker(expirySweepEvery)
 	defer t.Stop()
 	for {
-		n, err := users.DeleteExpiredSessions(ctx)
+		n, err := del(ctx)
 		if err != nil && ctx.Err() == nil {
-			log.Error("delete expired sessions", "err", err)
+			log.Error("delete expired "+what, "err", err)
 		} else if n > 0 {
-			log.Info("deleted expired sessions", "count", n)
+			log.Info("deleted expired "+what, "count", n)
 		}
 		select {
 		case <-ctx.Done():

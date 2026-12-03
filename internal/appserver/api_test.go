@@ -211,6 +211,7 @@ func TestErrorShape(t *testing.T) {
 		identity.ErrLastAdmin, identity.ErrNotFound, identity.ErrIdPGroup,
 		identity.ErrInvalidTokenName,
 		decks.ErrInvalidName, decks.ErrMissingSlides, decks.ErrMissingIndex, decks.ErrInvalidArchive, decks.ErrTooLarge,
+		decks.ErrInvalidVisibility, decks.ErrInvalidGroups, decks.ErrInvalidExpiry,
 	} {
 		codes = append(codes, e.Code())
 	}
@@ -621,6 +622,8 @@ func TestDomainStatus(t *testing.T) {
 		identity.ErrInvalidTokenName: http.StatusBadRequest,
 		decks.ErrInvalidArchive:      http.StatusBadRequest,
 		decks.ErrTooLarge:            http.StatusRequestEntityTooLarge,
+		decks.ErrInvalidVisibility:   http.StatusBadRequest,
+		decks.ErrInvalidGroups:       http.StatusBadRequest,
 	} {
 		if got := domainStatus(e); got != want {
 			t.Errorf("domainStatus(%s) = %d, want %d", e.Code(), got, want)

@@ -1,8 +1,9 @@
-import type { Deck, Me } from '../api/client'
+import type { CreatedShareLink, Deck, DeckGroup, Me, ShareLink, Visibility } from '../api/client'
 
 // Decks for the stories, newest first as the API lists them. One title is
 // long and one is Japanese, to see that cards wrap instead of overflowing;
-// two share the tag sales.
+// two share the tag sales. The viewer owns the first two (one private, one
+// shared with a group) and not the third.
 export const sampleDecks: Deck[] = [
   {
     id: '3f9c2a1b7d4e5a60',
@@ -11,6 +12,8 @@ export const sampleDecks: Deck[] = [
     tags: ['sales', 'q4'],
     url: '/decks/3f9c2a1b7d4e5a60',
     updatedAt: '2026-11-30T12:00:00Z',
+    owner: true,
+    visibility: { level: 'private', groups: [] },
   },
   {
     id: '8a7b6c5d4e3f2a10',
@@ -19,6 +22,8 @@ export const sampleDecks: Deck[] = [
     tags: ['導入', 'onboarding'],
     url: '/decks/8a7b6c5d4e3f2a10',
     updatedAt: '2026-11-18T12:00:00Z',
+    owner: true,
+    visibility: { level: 'groups', groups: [{ id: 2, name: '開発チーム', source: 'local' }] },
   },
   {
     id: '0123456789abcdef',
@@ -27,7 +32,22 @@ export const sampleDecks: Deck[] = [
     tags: ['design', 'sales'],
     url: '/decks/0123456789abcdef',
     updatedAt: '2026-10-02T12:00:00Z',
+    owner: false,
   },
+]
+
+// The viewer's own groups, the ones a deck may be shared with. One name is
+// long, to see that a checkbox's label wraps.
+export const sampleGroups: DeckGroup[] = [
+  { id: 1, name: 'Sales', source: 'local' },
+  { id: 2, name: '開発チーム', source: 'local' },
+  { id: 3, name: 'Everyone in the product organisation, from design to support', source: 'idp' },
+]
+
+// Live share links of a deck, newest first, for the stories.
+export const sampleLinks: ShareLink[] = [
+  { id: 2, createdAt: '2026-11-30T09:00:00Z', expiresAt: '2026-12-07T09:00:00Z' },
+  { id: 1, createdAt: '2026-11-20T15:30:00Z', expiresAt: '2027-02-18T15:30:00Z' },
 ]
 
 // The slides' text of each sample deck, for the fake search to look in.
@@ -74,10 +94,35 @@ addEventListener('keydown',(e)=>{if(['ArrowRight','ArrowDown',' ','PageDown'].in
 if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){go(-1);e.preventDefault()}});
 </script></body></html>`)
 
+const levels = ['private', 'groups', 'signed_in', 'public']
+const minLinkTTL = 3600
+const maxLinkTTL = 90 * 24 * 3600
+
 // fakeDeckFetch is an in-memory deck API for stories that should work when
 // clicked: the list, a search with ?q= and ?tag=, one deck with a frame
-// URL, and 404 for any other id.
-export function fakeDeckFetch(me: Me, decks: Deck[], frameUrl = demoDeckURL): typeof fetch {
+// URL, and 404 for any other id. For the decks the viewer owns it also
+// keeps the visibility (with the server's rules: groups only for the groups
+// level, and only the viewer's own) and share links (an hour to 90 days),
+// and answers a link's token on /api/shared/ (seeded links have the token
+// fake-share-token-<id>). Anyone else's deck is a 404 there, as on the
+// server. share sets the viewer's groups and seeds links by deck id.
+export function fakeDeckFetch(
+  me: Me,
+  decks: Deck[],
+  frameUrl = demoDeckURL,
+  share: { groups?: DeckGroup[]; links?: Record<string, ShareLink[]> } = {},
+): typeof fetch {
+  const groups = share.groups ?? sampleGroups
+  const visibility = new Map<string, Visibility>(
+    decks.filter((d) => d.owner).map((d) => [d.id, d.visibility ?? { level: 'private', groups: [] }]),
+  )
+  const links = new Map<string, (ShareLink & { token: string })[]>(
+    Object.entries(share.links ?? {}).map(([id, ls]) => [id, ls.map((l) => ({ ...l, token: `fake-share-token-${l.id}` }))]),
+  )
+  let nextLink = 100
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
+  const listed = ({ id, createdAt, expiresAt }: ShareLink): ShareLink => ({ id, createdAt, expiresAt })
+
   const reply = (status: number, body?: unknown) =>
     new Response(body === undefined ? null : JSON.stringify(body), {
       status,
@@ -98,7 +143,68 @@ export function fakeDeckFetch(me: Me, decks: Deck[], frameUrl = demoDeckURL): ty
     }
     if (method === 'GET' && (m = path.match(/^\/api\/decks\/([^/]+)$/))) {
       const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))
-      return deck ? reply(200, { ...deck, frameUrl }) : fail(404, 'not_found')
+      if (!deck) return fail(404, 'not_found')
+      const v = visibility.get(deck.id)
+      return reply(200, { ...deck, ...(v ? { visibility: v } : {}), frameUrl })
+    }
+    if (method === 'GET' && path === '/api/me/groups') return reply(200, { groups })
+    if ((m = path.match(/^\/api\/shared\/([^/]+)$/)) && method === 'GET') {
+      const token = decodeURIComponent(m[1]!)
+      for (const [deckId, ls] of links) {
+        const link = ls.find((l) => l.token === token)
+        const deck = decks.find((d) => d.id === deckId)
+        if (link && deck) {
+          const { title, tags, updatedAt } = deck
+          return reply(200, { title, tags, updatedAt, expiresAt: link.expiresAt, frameUrl })
+        }
+      }
+      return fail(404, 'not_found')
+    }
+    if ((m = path.match(/^\/api\/decks\/([^/]+)\/(visibility|links)(?:\/(\d+))?$/))) {
+      const deckId = decodeURIComponent(m[1]!)
+      const current = visibility.get(deckId)
+      if (!current) return fail(404, 'not_found')
+      const body = JSON.parse(String(init.body ?? 'null')) as Record<string, unknown> | null
+      if (m[2] === 'visibility' && !m[3]) {
+        if (method === 'GET') return reply(200, current)
+        if (method !== 'PUT') return fail(405, 'method_not_allowed')
+        const level = String(body?.level ?? '')
+        const ids = Array.isArray(body?.groups) ? (body.groups as number[]) : []
+        if (!levels.includes(level)) return fail(400, 'invalid_visibility')
+        if (level !== 'groups' && ids.length > 0) return fail(400, 'invalid_visibility')
+        const chosen = groups.filter((g) => ids.includes(g.id))
+        if (level === 'groups' && (ids.length === 0 || chosen.length !== new Set(ids).size)) {
+          return fail(400, 'invalid_groups')
+        }
+        const v: Visibility = { level: level as Visibility['level'], groups: chosen }
+        visibility.set(deckId, v)
+        return reply(200, v)
+      }
+      if (m[2] === 'links') {
+        const ls = links.get(deckId) ?? []
+        links.set(deckId, ls)
+        if (!m[3] && method === 'GET') return reply(200, { links: ls.map(listed) })
+        if (!m[3] && method === 'POST') {
+          const seconds = body?.expiresIn ?? 7 * 24 * 3600
+          if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < minLinkTTL || seconds > maxLinkTTL) {
+            return fail(400, 'invalid_expiry')
+          }
+          const now = Date.now()
+          const id = nextLink++
+          const token = `fake-share-token-${id}`
+          const link = { id, createdAt: iso(now), expiresAt: iso(now + seconds * 1000), token }
+          ls.unshift(link)
+          const origin = globalThis.location?.origin ?? 'http://localhost:8080'
+          const created: CreatedShareLink = { ...listed(link), url: `${origin}/s/${token}` }
+          return reply(201, created)
+        }
+        if (m[3] && method === 'DELETE') {
+          const i = ls.findIndex((l) => l.id === Number(m![3]))
+          if (i < 0) return fail(404, 'not_found')
+          ls.splice(i, 1)
+          return reply(204)
+        }
+      }
     }
     return fail(404, 'not_found')
   }
