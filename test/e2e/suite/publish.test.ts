@@ -12,24 +12,28 @@ test('the CLI publishes a prebuilt deck and republishing replaces it', async () 
   const name = unique('sales-pitch')
   const title = 'Lumen Analytics — 導入のご提案'
 
-  const first = cli(member.token, ['publish', '--prebuilt', deck.dist, '--name', name])
+  // The CLI publishes <dir>; --prebuilt uploads its built SPA without
+  // running slidev build. Text mode: the deck's URL alone on stdout, one
+  // line on stderr saying what was published.
+  const first = cli(member.token, ['publish', deck.dir, '--prebuilt', deck.dist, '--name', name])
   assert.equal(first.status, 0, first.stderr)
   const lines = first.stdout.split('\n')
-  assert.equal(lines.length, 3, first.stdout) // two lines, each ending in \n
-  assert.equal(lines[0], `Published "${title}" as ${name} [sales, proposal, 営業]`)
-  assert.equal(lines[2], '')
+  assert.equal(lines.length, 2, first.stdout) // one line, ending in \n
+  assert.equal(lines[1], '')
+  assert.ok(first.stderr.split('\n').includes(`slidev-spot: published "${title}" as the new deck ${name}`), first.stderr)
 
   const listed = await api<{ decks: Deck[] }>('/api/decks', { token: member.token })
   assert.equal(listed.status, 200)
   const found = listed.body.decks.filter((d) => d.name === name)
   assert.equal(found.length, 1)
   assert.equal(found[0]?.title, title)
-  assert.equal(lines[1], found[0]?.url)
-  assert.ok(lines[1]?.endsWith(`/decks/${found[0]?.id}`), lines[1])
+  assert.equal(lines[0], found[0]?.url)
+  assert.ok(lines[0]?.endsWith(`/decks/${found[0]?.id}`), lines[0])
 
-  const again = cli(member.token, ['publish', '--prebuilt', deck.dist, '--name', name])
+  const again = cli(member.token, ['publish', deck.dir, '--prebuilt', deck.dist, '--name', name])
   assert.equal(again.status, 0, again.stderr)
-  assert.equal(again.stdout, `Replaced "${title}" as ${name} [sales, proposal, 営業]\n${lines[1]}\n`)
+  assert.equal(again.stdout, `${lines[0]}\n`)
+  assert.ok(again.stderr.split('\n').includes(`slidev-spot: published "${title}", replacing your deck ${name}`), again.stderr)
   const after = await api<{ decks: Deck[] }>('/api/decks', { token: member.token })
   assert.deepEqual(after.body.decks.filter((d) => d.name === name).map((d) => d.id), [found[0]?.id])
 })

@@ -439,16 +439,10 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
 
 | Target | What it does |
 |---|---|
-<<<<<<< HEAD
-| `make deps` | Downloads the Go modules and installs the UI and CLI packages (`npm ci` in `ui` and `cli`). When npm's cache is not writable (a root-owned `~/.npm`), the Makefile keeps its own cache in `.cache/npm`, and `make deps` also sets `cache=~/.cache/npm` in npm's user config (`~/.npmrc` unless `NPM_CONFIG_USERCONFIG` names another file) so that `npx` works outside make. |
-| `make test` | Go unit tests, the UI type check and unit tests, and the CLI type check and unit tests. |
-| `make build` | Builds the UI into `internal/web/dist`, the CLI into `cli/dist` and packs it with `npm pack` into `internal/web/cli/slidev-spot.tgz`, then the binary `bin/slidev-spot` with both embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
-=======
-| `make deps` | Downloads the Go modules and installs the UI, CLI and test tool (`test/e2e`) packages (`npm ci`). |
+| `make deps` | Downloads the Go modules and installs the UI, CLI and test tool (`test/e2e`) packages (`npm ci` in `ui`, `cli` and `test/e2e`). When npm's cache is not writable (a root-owned `~/.npm`), the Makefile keeps its own cache in `.cache/npm`, and `make deps` also sets `cache=~/.cache/npm` in npm's user config (`~/.npmrc` unless `NPM_CONFIG_USERCONFIG` names another file) so that `npx` works outside make. |
 | `make test` | `go vet` (also with `-tags integration`), Go unit tests, the UI, CLI and `test/e2e` type checks and their unit tests. With `TEST_REPORT_DIR=<dir>`, the runners also write `go.jsonl`, `ui.json` and `cli.xml` reports there. |
 | `make test-timed` | Runs `make test` with reports in `.cache/unit-report`, prints its 10 slowest tests (fewer when fewer ran) and `make test took Ns (budget Bs)` (both also appended to `$GITHUB_STEP_SUMMARY` when set), and fails when a test failed, the report could not be made, or `make test` took longer than `UNIT_BUDGET_SECONDS` (default 120). |
-| `make build` | Builds the UI into `internal/web/dist`, compiles the CLI (`cli/`, TypeScript) with `tsc` into `cli/dist` and packs it into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
->>>>>>> origin/main
+| `make build` | Builds the UI into `internal/web/dist`, the CLI into `cli/dist` and packs it with `npm pack` into `internal/web/cli/slidev-spot.tgz`, then the binary `bin/slidev-spot` with both embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
 | `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. `E2E_SKIP_BUILD=1` uses the image or binary already built instead of building it. |
@@ -484,7 +478,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
    | `smoke.test.ts` | `/healthz`, the admin signing in on the sign-in screen and with `POST /api/session`, a wrong password |
    | `auth.test.ts` | Sign-out ending the session, `/signin?next=` and back, SSO through the test IdP (`/api/me` has `source` `sso`, the IdP's groups show for the admin) |
    | `tokens.test.ts` | A token made on `/settings` (shown once, works as Bearer), with `POST /api/tokens` (revoked: `401 invalid_token`), with the binary's `token create` |
-   | `publish.test.ts` | The CLI's `publish --prebuilt` (two lines on stdout, the deck in `GET /api/decks`, `Replaced` the second time), `POST /api/decks` 201 and 200 |
+   | `publish.test.ts` | The CLI's `publish <dir> --prebuilt <dist>` (the deck's URL alone on stdout, `published ... as the new deck` on stderr, the deck in `GET /api/decks`, `replacing your deck` the second time), `POST /api/decks` 201 and 200 |
    | `view.test.ts` | `/decks/<id>` framing the decks origin with the deck's content visible inside the frame, timed as `deck_open_seconds` |
    | `search.test.ts` | Japanese substrings and English parts of words, and tags, on the home page (`/?q=`, `/?tag=`), in `GET /api/decks` with snippets and with the CLI's `search` |
    | `permissions.test.ts` | The permission matrix: user B's deck with a unique title, word, tag and file, tried every way in by user A with a cookie or a token, signed out and with a revoked token: the home page, `/?q=`, `/?tag=`, `/decks/<id>`; `GET /api/decks`, `?q=`, `?tag=`, `/api/decks/<id>`; the CLI's `search` (the callers without a cookie); the decks origin with the caller's credentials alone (nothing, the app's session cookie or a Bearer token), with A's decks cookie and with a forged or expired `spot_grant`. Nothing shows the deck's title, word, tag, name or id (except what the caller sent); a request naming the deck (its word, tag or id) answers as the same request about a value no deck has, and the decks origin answers every one with the `404` of a missing deck and no `Set-Cookie`. The rows are data (way in, caller, check), so a new way in is a new row; a failure names both |
@@ -570,14 +564,9 @@ and typescript (Apache-2.0).
 
 ### npm packages of the CLI (not shipped)
 
-<<<<<<< HEAD
 The CLI has no runtime dependencies: `cli/package.json` lists none, and the tarball the server hands out holds only its `package.json`
 and the compiled `dist/*.js`. `cli/package-lock.json` has 3 packages, all dev-only, used to type-check, test and compile it:
 typescript 6.0.3 (Apache-2.0), @types/node 22.20.7 (MIT) and undici-types 6.21.0 (MIT, a dependency of @types/node).
-=======
-The CLI's package (`/cli/slidev-spot.tgz`) has no dependencies: it is the JavaScript that `tsc` compiles from `cli/src`, using only Node.js's own modules.
-`cli/package-lock.json` has 3 packages, all dev-only, for the compile and the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
-The tests run the TypeScript sources directly with `node --test` (Node.js strips the types).
 
 ### npm packages of the end-to-end tests
 
@@ -592,4 +581,3 @@ None of it is shipped: nothing in it is in the binary, the image or the CLI. `te
 | undici-types | 7.24.6 | MIT | A dependency of @types/node. |
 
 The test IdP (`test/e2e/harness/idp.ts`) and the rest of the harness use only Node.js's own modules; Node.js runs the TypeScript directly.
->>>>>>> origin/main

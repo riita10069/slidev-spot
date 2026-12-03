@@ -2,12 +2,8 @@
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
-<<<<<<< HEAD
-=======
-CLI_TGZ_DIR := internal/web/dist/cli
 UNIT_BUDGET_SECONDS ?= 120
 UNIT_REPORT_DIR := .cache/unit-report
->>>>>>> origin/main
 
 # npm stops when its cache is not writable (a root-owned ~/.npm, as in some
 # sandbox images); keep the cache inside the repo then. A cache that does not
