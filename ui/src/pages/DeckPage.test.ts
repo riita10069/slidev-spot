@@ -199,7 +199,7 @@ describe('DeckPage', () => {
       'GET /api/me/groups': () => json(200, { groups: [] }),
       [`GET ${path}/links`]: () => json(200, { links: [] }),
       [`POST ${path}/links`]: () =>
-        json(201, { id: 1, createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z', url }),
+        json(201, { id: 1, version: 3, createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z', url }),
       [`DELETE ${path}/links/1`]: () => new Response(null, { status: 204 }),
       [`PUT ${path}/visibility`]: () => json(200, { level: 'signed_in', groups: [] }),
     })
@@ -211,7 +211,11 @@ describe('DeckPage', () => {
     await app.get('button.copy').trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith(url)
-    expect(JSON.parse(calls.find((c) => c.method === 'POST')!.init.body as string)).toEqual({ expiresIn: 604800 })
+    expect(JSON.parse(calls.find((c) => c.method === 'POST')!.init.body as string)).toEqual({
+      expiresIn: 604800,
+      version: 3,
+    })
+    expect(app.get('li.row .kind').text()).toBe('Version 3')
 
     await app.get('li.row button.ask').trigger('click')
     await flushPromises()
@@ -228,6 +232,37 @@ describe('DeckPage', () => {
       level: 'signed_in',
       groups: [],
     })
+  })
+
+  it('shares the version showing, or the latest, from an older version\'s page', async () => {
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}/versions/2`]: () => json(200, version2),
+      'GET /api/me/groups': () => json(200, { groups: [] }),
+      [`GET ${path}/links`]: () => json(200, { links: [] }),
+      [`POST ${path}/links`]: (call) => {
+        const { version } = JSON.parse(call.init.body as string) as { version: number | 'latest' }
+        const n = calls.filter((c) => c.method === 'POST').length
+        const at = { createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z' }
+        return json(201, { id: n, version, ...at, url: `http://localhost:8080/s/tok-${n}` })
+      },
+    })
+    const { app } = await open(`/decks/${deck.id}/versions/2`)
+    await app.get('button.share-open').trigger('click')
+    await flushPromises()
+    const pin = app.get<HTMLSelectElement>('.pin select')
+    expect(pin.findAll('option').map((o) => o.text())).toEqual(['This version (2)', 'Always the latest (now 3)'])
+    await app.get('button.create-link').trigger('click')
+    await flushPromises()
+    await pin.setValue('latest')
+    await app.get('button.create-link').trigger('click')
+    await flushPromises()
+    const posts = calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.init.body as string))
+    expect(posts).toEqual([
+      { expiresIn: 604800, version: 2 },
+      { expiresIn: 604800, version: 'latest' },
+    ])
+    expect(app.findAll('li.row .kind').map((k) => k.text())).toEqual(['Latest version', 'Version 2'])
   })
 
   it('lists the deck\'s versions below it, the latest showing', async () => {

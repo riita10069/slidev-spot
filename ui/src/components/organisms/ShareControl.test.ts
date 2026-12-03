@@ -8,6 +8,7 @@ const id = '3f9c2a1b7d4e5a60'
 const base = `/api/decks/${id}`
 const newLink = {
   id: 7,
+  version: 3,
   createdAt: '2026-12-01T10:00:00Z',
   expiresAt: '2026-12-08T10:00:00Z',
   url: 'http://localhost:8080/s/tok-7',
@@ -21,9 +22,9 @@ function routes(extra: Parameters<typeof mockFetch>[0] = {}) {
   })
 }
 
-async function opened() {
+async function opened(versions: { version: number; latestVersion?: number } = { version: 3 }) {
   const control = mount(ShareControl, {
-    props: { deckId: id, visibility: { level: 'private', groups: [] } },
+    props: { deckId: id, visibility: { level: 'private', groups: [] }, ...versions },
     attachTo: document.body,
   })
   expect(control.find('.panel').exists()).toBe(false)
@@ -88,14 +89,17 @@ describe('ShareControl', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const calls = routes({ [`POST ${base}/links`]: () => json(201, newLink) })
     const control = await opened()
-    const expiry = control.get<HTMLSelectElement>('form.create select')
+    const pin = control.get<HTMLSelectElement>('.pin select')
+    expect(pin.element.value).toBe('version')
+    expect(pin.findAll('option').map((o) => o.text())).toEqual(['This version (3)', 'Always the latest'])
+    const expiry = control.get<HTMLSelectElement>('.expiry select')
     expect(expiry.element.value).toBe('604800')
     expect(expiry.findAll('option').map((o) => o.text())).toEqual(['1 hour', '1 day', '7 days', '30 days', '90 days'])
     await expiry.setValue('86400')
     await control.get('form.create').trigger('submit')
     await flushPromises()
     const post = calls.find((c) => c.method === 'POST')!
-    expect(JSON.parse(post.init.body as string)).toEqual({ expiresIn: 86400 })
+    expect(JSON.parse(post.init.body as string)).toEqual({ expiresIn: 86400, version: 3 })
     const field = control.get<HTMLInputElement>('.callout input')
     expect(field.element.value).toBe(newLink.url)
     expect(field.attributes('readonly')).toBeDefined()
@@ -105,6 +109,30 @@ describe('ShareControl', () => {
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith(newLink.url)
     expect(control.get('.callout [role="status"]').text()).toBe('Copied')
+  })
+
+  it('makes a link that follows the latest version, and lists it as such', async () => {
+    const calls = routes({ [`POST ${base}/links`]: () => json(201, { ...newLink, version: 'latest' }) })
+    const control = await opened()
+    await control.get('.pin select').setValue('latest')
+    await control.get('form.create').trigger('submit')
+    await flushPromises()
+    const post = calls.find((c) => c.method === 'POST')!
+    expect(JSON.parse(post.init.body as string)).toEqual({ expiresIn: 604800, version: 'latest' })
+    expect(control.findAll('li.row .kind').map((k) => k.text())).toEqual(['Latest version', 'Version 2', 'Latest version'])
+  })
+
+  it('pins a link made on an older version to that version, and names the latest', async () => {
+    const calls = routes({ [`POST ${base}/links`]: () => json(201, { ...newLink, version: 2 }) })
+    const control = await opened({ version: 2, latestVersion: 3 })
+    const pin = control.get<HTMLSelectElement>('.pin select')
+    expect(pin.element.value).toBe('version')
+    expect(pin.findAll('option').map((o) => o.text())).toEqual(['This version (2)', 'Always the latest (now 3)'])
+    await control.get('form.create').trigger('submit')
+    await flushPromises()
+    const post = calls.find((c) => c.method === 'POST')!
+    expect(JSON.parse(post.init.body as string)).toEqual({ expiresIn: 604800, version: 2 })
+    expect(control.get('li.row .kind').text()).toBe('Version 2')
   })
 
   it('selects the link to copy by hand when there is no clipboard', async () => {
@@ -334,6 +362,8 @@ describe('ShareControl', () => {
     expect(control.get('button.share-open').text()).toBe('共有')
     expect(control.get('h2').text()).toBe('この資料を共有')
     expect(control.get('button.create-link').text()).toBe('リンクを作る')
-    expect(control.findAll('form.create option').map((o) => o.text())).toEqual(['1 時間', '1 日', '7 日', '30 日', '90 日'])
+    expect(control.findAll('.expiry option').map((o) => o.text())).toEqual(['1 時間', '1 日', '7 日', '30 日', '90 日'])
+    expect(control.findAll('.pin option').map((o) => o.text())).toEqual(['この版 (3)', 'いつも最新の版'])
+    expect(control.get('label[for$="-pin"]').text()).toBe('リンクで見せる版')
   })
 })

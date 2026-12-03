@@ -160,7 +160,13 @@ function visibilitySaved(v: Visibility) {
           <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
         </template>
         <template v-if="deck.owner" #actions>
-          <ShareControl :deck-id="deck.id" :visibility="deck.visibility" @update:visibility="visibilitySaved" />
+          <ShareControl
+            :deck-id="deck.id"
+            :visibility="deck.visibility"
+            :version="deck.version"
+            :latest-version="deck.latestVersion"
+            @update:visibility="visibilitySaved"
+          />
         </template>
       </DeckFrame>
       <TagList :tags="deck.tags" :plain="!currentUser" class="tags" />

@@ -378,9 +378,10 @@ The decks you may see (your own, and those shared with you by their visibility) 
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
 On your own deck the page also has **Share**, which opens a dialog: who may see the deck (the four levels of
-`PUT /api/decks/{id}/visibility`, with a checkbox for each of your groups for `groups`, and for any group the deck is still shared with that you have since left, so it can be unticked), and its share links. **Create link** makes one that lasts
-1 hour, 1 day, 7 days (the default), 30 days or 90 days and shows its URL once, in a read-only field with **Copy**, until the dialog closes; the live
-links are listed with when each expires, and each can be revoked. From the home page a copied link is four actions away: the deck's card, Share, Create link, Copy.
+`PUT /api/decks/{id}/visibility`, with a checkbox for each of your groups for `groups`, and for any group the deck is still shared with that you have since left, so it can be unticked), and its share links. **Create link** makes one that shows
+**This version (N)**, the version on the page (the default), or **Always the latest**, which follows the deck's latest version (on an older version's page it names the latest number now),
+and lasts 1 hour, 1 day, 7 days (the default), 30 days or 90 days, and shows its URL once, in a read-only field with **Copy**, until the dialog closes; the live
+links are listed with when each expires and what each shows (**Version N** or **Latest version**), and each can be revoked. From the home page a copied link is four actions away: the deck's card, Share, Create link, Copy.
 Below the deck, **Versions** lists its versions, the newest first, each with when it was published, by whom (signed out, no one is named), which version a rollback brought back, and a **Latest** mark; each row opens `/decks/<id>/versions/<n>`,
 the same page with that version framed. A version that is not the latest says so, with a link to the latest, and on your own deck **Restore this version** (pressed twice: it asks first) brings it back
 as a new latest version, as `POST /api/decks/{id}/rollback` does, and opens `/decks/<id>` at it.

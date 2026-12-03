@@ -52,6 +52,14 @@ describe('fakeDeckFetch', () => {
     expect(res.status).toBe(201)
     const link = (await res.json()) as CreatedShareLink
     expect(Date.parse(link.expiresAt) - Date.parse(link.createdAt)).toBe(3600_000)
+    expect(link.version).toBe(own.version)
+    expect((await create({ expiresIn: 3600, version: 9 })).status).toBe(400)
+    const latest = (await (await create({ expiresIn: 3600, version: 'latest' })).json()) as CreatedShareLink
+    expect(latest.version).toBe('latest')
+    expect(((await (await create({ version: 1 })).json()) as CreatedShareLink).version).toBe(1)
+    for (const id of [latest.id, latest.id + 1]) {
+      expect((await f(`/api/decks/${own.id}/links/${id}`, { method: 'DELETE' })).status).toBe(204)
+    }
     const listed = async () => ((await (await f(`/api/decks/${own.id}/links`)).json()) as { links: ShareLink[] }).links
     expect((await listed()).map((l) => l.id)).toEqual([link.id, 2, 1])
     const token = link.url.slice(link.url.indexOf('/s/') + 3)

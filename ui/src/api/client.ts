@@ -103,9 +103,12 @@ export interface Visibility {
 }
 
 // A share link as its owner lists it, newest first; times are RFC 3339 in
-// UTC. The link's URL is only in the answer that creates it.
+// UTC. version is the version the link shows: the one it is pinned to, or
+// 'latest' when it follows the deck's latest version. The link's URL is only
+// in the answer that creates it.
 export interface ShareLink {
   id: number
+  version: number | 'latest'
   createdAt: string
   expiresAt: string
 }
@@ -230,9 +233,10 @@ export const api = {
   myGroups: async () => (await request<{ groups: DeckGroup[] }>('GET', '/api/me/groups')).groups,
   listLinks: async (id: string) =>
     (await request<{ links: ShareLink[] }>('GET', `/api/decks/${encodeURIComponent(id)}/links`)).links,
-  // expiresIn is in seconds, from an hour to 90 days.
-  createLink: (id: string, expiresIn: number) =>
-    request<CreatedShareLink>('POST', `/api/decks/${encodeURIComponent(id)}/links`, { expiresIn }),
+  // expiresIn is in seconds, from an hour to 90 days; version pins the link
+  // to that version, 'latest' makes it follow the deck's latest version.
+  createLink: (id: string, expiresIn: number, version: number | 'latest') =>
+    request<CreatedShareLink>('POST', `/api/decks/${encodeURIComponent(id)}/links`, { expiresIn, version }),
   revokeLink: (id: string, linkId: number) =>
     request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}/links/${linkId}`),
   getShared: (token: string) => request<SharedDeck>('GET', `/api/shared/${encodeURIComponent(token)}`),

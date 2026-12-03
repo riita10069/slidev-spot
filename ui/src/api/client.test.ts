@@ -261,7 +261,7 @@ describe('share api', () => {
   })
 
   it('lists, creates and revokes share links, and opens a shared deck', async () => {
-    const link = { id: 3, createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z' }
+    const link = { id: 3, version: 'latest', createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z' }
     const shared = { title: 'Q4', tags: [], updatedAt: '2026-11-30T09:12:00Z', expiresAt: link.expiresAt, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }
     const calls = mockFetch({
       'GET /api/decks/a1b2/links': () => json(200, { links: [link] }),
@@ -270,8 +270,8 @@ describe('share api', () => {
       'GET /api/shared/tok': () => json(200, shared),
     })
     expect(await api.listLinks('a1b2')).toEqual([link])
-    expect(await api.createLink('a1b2', 3600)).toEqual({ ...link, url: 'http://localhost:8080/s/tok' })
-    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ expiresIn: 3600 })
+    expect(await api.createLink('a1b2', 3600, 'latest')).toEqual({ ...link, url: 'http://localhost:8080/s/tok' })
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ expiresIn: 3600, version: 'latest' })
     expect(await api.revokeLink('a1b2', 3)).toBeUndefined()
     expect(await api.getShared('tok')).toEqual(shared)
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([

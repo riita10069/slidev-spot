@@ -20,7 +20,7 @@ const meta = {
   title: 'Organisms/ShareControl',
   component: ShareControl,
   decorators: [withAPI],
-  args: { deckId: deck.id, visibility: deck.visibility },
+  args: { deckId: deck.id, visibility: deck.visibility, version: deck.version },
 } satisfies Meta<typeof ShareControl>
 
 export default meta
@@ -41,6 +41,18 @@ export const OpenJapaneseMobileDark: Story = {
 
 // Shared with a group, and no links yet.
 export const OpenGroups: Story = {
-  args: { deckId: sampleDecks[1]!.id, visibility: sampleDecks[1]!.visibility },
+  args: { deckId: sampleDecks[1]!.id, visibility: sampleDecks[1]!.visibility, version: sampleDecks[1]!.version },
   play: pressShare,
+}
+
+// Opened on an older version: the link may show it, or always the latest.
+export const OpenOlderVersion: Story = {
+  args: { version: 2, latestVersion: deck.version },
+  play: pressShare,
+}
+
+export const OpenOlderVersionJapaneseMobile: Story = {
+  args: { version: 2, latestVersion: deck.version },
+  play: pressShare,
+  globals: { locale: 'ja', viewport: { value: 'mobile1' } },
 }

@@ -98,8 +98,8 @@ function versionsOf(me: Me, d: Deck): DeckVersion[] {
 
 // Live share links of a deck, newest first, for the stories.
 export const sampleLinks: ShareLink[] = [
-  { id: 2, createdAt: '2026-11-30T09:00:00Z', expiresAt: '2026-12-07T09:00:00Z' },
-  { id: 1, createdAt: '2026-11-20T15:30:00Z', expiresAt: '2027-02-18T15:30:00Z' },
+  { id: 2, version: 2, createdAt: '2026-11-30T09:00:00Z', expiresAt: '2026-12-07T09:00:00Z' },
+  { id: 1, version: 'latest', createdAt: '2026-11-20T15:30:00Z', expiresAt: '2027-02-18T15:30:00Z' },
 ]
 
 // The slides' text of each sample deck, for the fake search to look in.
@@ -154,8 +154,8 @@ const maxLinkTTL = 90 * 24 * 3600
 // clicked: the list, a search with ?q= and ?tag=, one deck with a frame
 // URL, and 404 for any other id. For the decks the viewer owns it also
 // keeps the visibility (with the server's rules: groups only for the groups
-// level, and only the viewer's own) and share links (an hour to 90 days),
-// and answers a link's token on /api/shared/ (seeded links have the token
+// level, and only the viewer's own) and share links (an hour to 90 days,
+// pinned to a version or following the latest), and answers a link's token on /api/shared/ (seeded links have the token
 // fake-share-token-<id>). Anyone else's deck is a 404 there, as on the
 // server. share sets the viewer's groups and seeds links by deck id.
 // Every deck has versions (share.versions by deck id, or the made-up ones
@@ -185,7 +185,7 @@ export function fakeDeckFetch(
   )
   let nextLink = 100
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
-  const listed = ({ id, createdAt, expiresAt }: ShareLink): ShareLink => ({ id, createdAt, expiresAt })
+  const listed = ({ id, version, createdAt, expiresAt }: ShareLink): ShareLink => ({ id, version, createdAt, expiresAt })
 
   const reply = (status: number, body?: unknown) =>
     new Response(body === undefined ? null : JSON.stringify(body), {
@@ -295,10 +295,18 @@ export function fakeDeckFetch(
           if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < minLinkTTL || seconds > maxLinkTTL) {
             return fail(400, 'invalid_expiry')
           }
+          // A number pins that version, 'latest' follows the latest; none
+          // pins the deck's latest version now.
+          const deck = decks.find((d) => d.id === deckId)!
+          const version = body?.version ?? deck.version
+          if (version !== 'latest' && typeof version !== 'number') return fail(400, 'invalid_request')
+          if (version !== 'latest' && !history.get(deckId)?.some((v) => v.version === version)) {
+            return fail(400, 'invalid_version')
+          }
           const now = Date.now()
           const id = nextLink++
           const token = `fake-share-token-${id}`
-          const link = { id, createdAt: iso(now), expiresAt: iso(now + seconds * 1000), token }
+          const link = { id, version: version as ShareLink['version'], createdAt: iso(now), expiresAt: iso(now + seconds * 1000), token }
           ls.unshift(link)
           const origin = globalThis.location?.origin ?? 'http://localhost:8080'
           const created: CreatedShareLink = { ...listed(link), url: `${origin}/s/${token}` }
