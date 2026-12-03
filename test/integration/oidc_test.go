@@ -175,12 +175,12 @@ func startProduct(t *testing.T, issuer string) *product {
 	app := "http://127.0.0.1:" + strconv.Itoa(appPort)
 	decks := "http://127.0.0.1:" + strconv.Itoa(decksPort)
 	dataDir := filepath.Join(t.TempDir(), "data")
+	_, env := newDeckFiles(t, dataDir)
 	logs := &syncBuffer{}
 	cmd := exec.Command(bin)
-	cmd.Env = append(envWithoutOIDC(),
+	cmd.Env = append(env,
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
-		"DATA_DIR="+dataDir,
 		"PUBLIC_URL="+app,
 		"DECKS_URL="+decks,
 		"ADMIN_USERNAME=admin",
@@ -203,6 +203,7 @@ func startProduct(t *testing.T, issuer string) *product {
 	t.Cleanup(func() {
 		cmd.Process.Kill()
 		<-exited
+		checkNoS3Keys(t, logs.String(), dataDir)
 		if t.Failed() {
 			t.Logf("product output:\n%s", logs.String())
 		}
@@ -431,11 +432,12 @@ func TestStartWithPartialOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dataDir := filepath.Join(t.TempDir(), "data")
+	_, env := newDeckFiles(t, dataDir)
 	cmd := exec.Command(bin)
-	cmd.Env = append(envWithoutOIDC(),
+	cmd.Env = append(env,
 		"PORT="+strconv.Itoa(freePort(t)),
 		"DECKS_PORT="+strconv.Itoa(freePort(t)),
-		"DATA_DIR="+filepath.Join(t.TempDir(), "data"),
 		"ADMIN_USERNAME=admin",
 		"ADMIN_PASSWORD="+adminPassword,
 		"OIDC_ISSUER=http://127.0.0.1:1",
@@ -454,6 +456,7 @@ func TestStartWithPartialOIDC(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
 		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, out)
 	}
+	checkNoS3Keys(t, string(out), dataDir)
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], "OIDC_CLIENT_ID") || !strings.Contains(lines[0], "OIDC_CLIENT_SECRET") {
 		t.Fatalf("output is not one line naming OIDC_CLIENT_ID and OIDC_CLIENT_SECRET:\n%s", out)

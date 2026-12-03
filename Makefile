@@ -77,13 +77,23 @@ test-timed:
 	case "$$line" in *"over the budget") exit 1;; esac
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
-# checks it over HTTP. -count=1: the result depends on the binary, which the
-# test cache does not track. With TEST_S3_ENDPOINT (and TEST_S3_ACCESS_KEY_ID,
-# TEST_S3_SECRET_ACCESS_KEY, optionally TEST_S3_REGION) it also runs the
-# deck files contract on that S3-compatible server, in a fresh bucket per
-# test; -count=1, as the result depends on the server.
+# checks it over HTTP, once per deck-files backend (INTEGRATION_FILES):
+# volume always, and s3 when TEST_S3_ENDPOINT is set (with
+# TEST_S3_ACCESS_KEY_ID, TEST_S3_SECRET_ACCESS_KEY, optionally
+# TEST_S3_REGION), each product start in a fresh bucket on that
+# S3-compatible server. Every run is labelled and all of them run; it fails
+# when any did. With TEST_S3_ENDPOINT it also runs the deck files contract
+# on that server, in a fresh bucket per test. -count=1: the result depends
+# on the binary and the server, which the test cache does not track.
+integration_files := volume $(if $(TEST_S3_ENDPOINT),s3)
 test-integration: build
-	go test -count=1 -tags integration ./test/integration/...
+	@failed=; for files in $(integration_files); do \
+		echo "== integration tests, deck files on $$files (INTEGRATION_FILES=$$files)"; \
+		start=$$(date +%s); \
+		INTEGRATION_FILES=$$files go test -count=1 -tags integration ./test/integration/... || failed="$$failed $$files"; \
+		echo "== deck files on $$files: $$(( $$(date +%s) - start )) s"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "== integration tests failed with deck files on:$$failed"; exit 1; fi
 ifdef TEST_S3_ENDPOINT
 	go test -count=1 -tags integration ./internal/store/s3/...
 endif

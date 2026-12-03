@@ -57,6 +57,13 @@ func run(start time.Time, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Before the store, so a bucket that cannot be reached stops the
+	// start in one line, before the first admin is created.
+	deckFiles, err := openFiles(ctx, cfg)
+	if err != nil {
+		return err
+	}
+
 	store, err := sqlite.Open(ctx, cfg.DataDir)
 	if err != nil {
 		return err
@@ -80,10 +87,6 @@ func run(start time.Time, log *slog.Logger) error {
 	}
 	go deleteExpired(ctx, log, "sessions", users.DeleteExpiredSessions)
 
-	deckFiles, err := openFiles(ctx, cfg)
-	if err != nil {
-		return err
-	}
 	deckService := decks.New(store, deckFiles, time.Now, log)
 	go deleteExpired(ctx, log, "share links", deckService.DeleteExpiredLinks)
 	oauthService := oauth.New(store, cfg.PublicURL, time.Now)
