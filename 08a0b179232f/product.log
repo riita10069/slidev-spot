@@ -1,0 +1,35 @@
+time=2026-12-03T01:24:02.340Z level=INFO msg="shutting down"
+npm --prefix ui run build
+
+> slidev-spot-ui@0.0.0 build
+> vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 146 modules transformed.
+rendering chunks...
+computing gzip size...
+../internal/web/dist/.gitkeep                              0.00 kB
+../internal/web/dist/index.html                            0.51 kB │ gzip:  0.31 kB
+../internal/web/dist/assets/SharedDeckPage-CA-gr7cN.css    0.47 kB │ gzip:  0.23 kB
+../internal/web/dist/assets/SettingsPage-D5EmbOsw.css      4.26 kB │ gzip:  1.10 kB
+../internal/web/dist/assets/AdminPage-V7vqP0M_.css         8.30 kB │ gzip:  1.75 kB
+../internal/web/dist/assets/index-BALTTRQb.css            32.89 kB │ gzip:  5.87 kB
+../internal/web/dist/assets/SharedDeckPage-CDKCLyRn.js     1.79 kB │ gzip:  0.91 kB
+../internal/web/dist/assets/SettingsPage-c06sj2ab.js       6.35 kB │ gzip:  2.53 kB
+../internal/web/dist/assets/AdminPage-Da56u46Y.js         13.98 kB │ gzip:  4.49 kB
+../internal/web/dist/assets/index-CGKuDVOg.js            165.45 kB │ gzip: 58.77 kB
+
+✓ built in 464ms
+npm --prefix cli run build
+
+> slidev-spot@0.1.0 build
+> rm -rf dist && tsc -p tsconfig.build.json
+
+mkdir -p internal/web/dist/cli
+npm pack ./cli --pack-destination internal/web/dist/cli --silent >/dev/null
+mv internal/web/dist/cli/slidev-spot-*.tgz internal/web/dist/cli/slidev-spot.tgz
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
+exec ./bin/slidev-spot
+time=2026-12-03T01:24:04.734Z level=INFO msg="created the first admin" username=admin
+time=2026-12-03T01:24:04.735Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/slidev-spot-data oidc_issuer=http://127.0.0.1:4180 startup_ms=387
