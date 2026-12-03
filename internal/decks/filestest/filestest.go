@@ -96,6 +96,7 @@ func Contract(t *testing.T, newFiles func(t *testing.T) decks.Files) {
 			{"aaaaaaaaaaaaaaaa", "c1", "assets/missing.js"},
 			{"aaaaaaaaaaaaaaaa", "c1", "index.html/x.js"},
 			{"aaaaaaaaaaaaaaaa", "c1", strings.Repeat("x", 300) + ".js"},
+			{"aaaaaaaaaaaaaaaa", "c1", "assets/\xff.js"},
 			{"aaaaaaaaaaaaaaaa", "c2", "index.html"},
 			{"bbbbbbbbbbbbbbbb", "c1", "index.html"},
 		} {

@@ -26,6 +26,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
+	"github.com/riita10069/slidev-spot/internal/store/s3"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 	"github.com/riita10069/slidev-spot/internal/web"
 )
@@ -79,7 +80,10 @@ func run(start time.Time, log *slog.Logger) error {
 	}
 	go deleteExpired(ctx, log, "sessions", users.DeleteExpiredSessions)
 
-	deckFiles := decks.NewStorage(cfg.DataDir)
+	deckFiles, err := openFiles(ctx, cfg)
+	if err != nil {
+		return err
+	}
 	deckService := decks.New(store, deckFiles, time.Now, log)
 	go deleteExpired(ctx, log, "share links", deckService.DeleteExpiredLinks)
 	oauthService := oauth.New(store, cfg.PublicURL, time.Now)
@@ -135,7 +139,7 @@ func run(start time.Time, log *slog.Logger) error {
 		{appLn, newServer(appserver.New(appserver.Options{
 			UI:         web.Dist(),
 			Ready:      &ready,
-			Ping:       store.Ping,
+			Ping:       func(ctx context.Context) error { return errors.Join(store.Ping(ctx), deckFiles.Ping(ctx)) },
 			Users:      users,
 			Decks:      deckService,
 			PublicURL:  cfg.PublicURL,
@@ -166,6 +170,12 @@ func run(start time.Time, log *slog.Logger) error {
 		"decks_url", cfg.DecksURL,
 		"data_dir", cfg.DataDir,
 	}
+	if cfg.S3.Enabled() {
+		// Never the access key or the secret.
+		attrs = append(attrs, "files", "s3", "s3_endpoint", cfg.S3.Endpoint, "s3_bucket", cfg.S3.Bucket)
+	} else {
+		attrs = append(attrs, "files", "volume")
+	}
 	if cfg.OIDC.Enabled() {
 		// The issuer only, without any password in it: the client secret
 		// is never logged.
@@ -174,6 +184,30 @@ func run(start time.Time, log *slog.Logger) error {
 	}
 	log.Info("ready", append(attrs, "startup_ms", time.Since(start).Milliseconds())...)
 	return serve(ctx, log, &ready, origins)
+}
+
+// s3CheckTimeout bounds the startup check of the bucket.
+const s3CheckTimeout = 15 * time.Second
+
+// openFiles returns the deck files: in the S3 bucket when one is
+// configured, after checking that it can be reached, and otherwise in
+// DATA_DIR.
+func openFiles(ctx context.Context, cfg config.Config) (decks.Files, error) {
+	if !cfg.S3.Enabled() {
+		return decks.NewStorage(cfg.DataDir), nil
+	}
+	files, err := s3.New(cfg.S3, cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s3CheckTimeout)
+	defer cancel()
+	// Ping's error has no keys, and config.Load refused an endpoint with
+	// a user part.
+	if err := files.Ping(ctx); err != nil {
+		return nil, fmt.Errorf("cannot reach S3 bucket %s at %s: %w", cfg.S3.Bucket, cfg.S3.Endpoint, err)
+	}
+	return files, nil
 }
 
 // expirySweepEvery is how often expired sessions, share links and OAuth

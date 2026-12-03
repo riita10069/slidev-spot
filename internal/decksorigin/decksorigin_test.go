@@ -41,6 +41,13 @@ type fixture struct {
 // store, with a clock the test moves.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureFiles(t, nil)
+}
+
+// newFixtureFiles is newFixture whose decks origin reads the files through
+// wrap(storage) when wrap is not nil.
+func newFixtureFiles(t *testing.T, wrap func(decks.Files) decks.Files) *fixture {
+	t.Helper()
 	f := &fixture{t: t, ctx: context.Background(), now: time.UnixMilli(1_780_000_000_000)}
 	dir := t.TempDir()
 	store, err := sqlite.Open(f.ctx, dir)
@@ -56,13 +63,17 @@ func newFixture(t *testing.T) *fixture {
 	if f.grants, err = decks.LoadGrants(f.ctx, store, clock); err != nil {
 		t.Fatal(err)
 	}
+	var files decks.Files = storage
+	if wrap != nil {
+		files = wrap(storage)
+	}
 	var h http.Handler
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
 	h = New(Options{
 		Decks:     f.svc,
-		Files:     storage,
+		Files:     files,
 		Grants:    f.grants,
 		DecksURL:  f.url,
 		PublicURL: appURL,

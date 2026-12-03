@@ -17,7 +17,22 @@ type Config struct {
 	PublicURL string // external URL of the app origin (PUBLIC_URL)
 	DecksURL  string // external URL of the decks origin (DECKS_URL)
 	OIDC      OIDC   // single sign-on through an OpenID Connect provider
+	S3        S3     // deck files in an S3-compatible bucket instead of DATA_DIR
 }
+
+// S3 names the S3-compatible bucket that keeps the deck files. Endpoint,
+// Bucket, AccessKeyID and SecretAccessKey are all set, or all are empty and
+// the deck files stay in DATA_DIR.
+type S3 struct {
+	Endpoint        string // S3_ENDPOINT: scheme://host[:port], http meaning no TLS
+	Bucket          string // S3_BUCKET
+	AccessKeyID     string // S3_ACCESS_KEY_ID
+	SecretAccessKey string // S3_SECRET_ACCESS_KEY
+	Region          string // S3_REGION, optional
+}
+
+// Enabled reports whether the deck files are kept in S3.
+func (s S3) Enabled() bool { return s.Endpoint != "" }
 
 // OIDC names the OpenID Connect provider and this app's client at it. All
 // three fields are set, or all are empty and SSO is off.
@@ -71,6 +86,9 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.OIDC, err = loadOIDC(getenv); err != nil {
 		return Config{}, err
 	}
+	if cfg.S3, err = loadS3(getenv); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -88,31 +106,70 @@ func loadOIDC(getenv func(string) string) (OIDC, error) {
 		ClientID:     getenv("OIDC_CLIENT_ID"),
 		ClientSecret: getenv("OIDC_CLIENT_SECRET"),
 	}
-	var missing []string
-	for _, v := range []struct{ name, value string }{
+	set, err := together("OIDC", [][2]string{
 		{"OIDC_ISSUER", o.Issuer}, {"OIDC_CLIENT_ID", o.ClientID}, {"OIDC_CLIENT_SECRET", o.ClientSecret},
-	} {
-		if v.value == "" {
-			missing = append(missing, v.name)
-		}
-	}
-	switch len(missing) {
-	case 3:
-		return OIDC{}, nil
-	case 0:
-	default:
-		verb := "is"
-		if len(missing) > 1 {
-			verb = "are"
-		}
-		return OIDC{}, fmt.Errorf("%s %s not set; OIDC needs OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET together",
-			strings.Join(missing, " and "), verb)
+	})
+	if !set || err != nil {
+		return OIDC{}, err
 	}
 	o.Issuer = strings.TrimRight(o.Issuer, "/")
 	if _, err := Origin("OIDC_ISSUER", o.Issuer); err != nil {
 		return OIDC{}, err
 	}
 	return o, nil
+}
+
+// loadS3 reads the S3 variables. Its errors never contain the access key or
+// the secret.
+func loadS3(getenv func(string) string) (S3, error) {
+	s := S3{
+		Endpoint:        getenv("S3_ENDPOINT"),
+		Bucket:          getenv("S3_BUCKET"),
+		AccessKeyID:     getenv("S3_ACCESS_KEY_ID"),
+		SecretAccessKey: getenv("S3_SECRET_ACCESS_KEY"),
+		Region:          getenv("S3_REGION"),
+	}
+	set, err := together("S3 storage", [][2]string{
+		{"S3_ENDPOINT", s.Endpoint}, {"S3_BUCKET", s.Bucket},
+		{"S3_ACCESS_KEY_ID", s.AccessKeyID}, {"S3_SECRET_ACCESS_KEY", s.SecretAccessKey},
+	})
+	if !set || err != nil {
+		return S3{}, err
+	}
+	// Never the value itself: a user part may hold the keys.
+	if _, err := Origin("S3_ENDPOINT", s.Endpoint); err != nil {
+		return S3{}, errors.New("S3_ENDPOINT must be an absolute http or https URL")
+	}
+	if u, _ := url.Parse(s.Endpoint); (u.Path != "" && u.Path != "/") || strings.ContainsAny(s.Endpoint, "?#") || u.User != nil {
+		return S3{}, errors.New("S3_ENDPOINT must have no path, query, fragment or user")
+	}
+	s.Endpoint = strings.TrimSuffix(s.Endpoint, "/")
+	return s, nil
+}
+
+// together checks that the variables (name, value) of one feature are all
+// set or all empty, and reports which. Its error names the missing
+// variables, never a value.
+func together(feature string, vars [][2]string) (bool, error) {
+	var names, missing []string
+	for _, v := range vars {
+		names = append(names, v[0])
+		if v[1] == "" {
+			missing = append(missing, v[0])
+		}
+	}
+	switch len(missing) {
+	case len(vars):
+		return false, nil
+	case 0:
+		return true, nil
+	}
+	verb := "is"
+	if len(missing) > 1 {
+		verb = "are"
+	}
+	all := strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return false, fmt.Errorf("%s %s not set; %s needs %s together", strings.Join(missing, " and "), verb, feature, all)
 }
 
 // Origin returns the scheme://host:port of an absolute http(s) URL, with the

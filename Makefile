@@ -78,9 +78,15 @@ test-timed:
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
 # checks it over HTTP. -count=1: the result depends on the binary, which the
-# test cache does not track.
+# test cache does not track. With TEST_S3_ENDPOINT (and TEST_S3_ACCESS_KEY_ID,
+# TEST_S3_SECRET_ACCESS_KEY, optionally TEST_S3_REGION) it also runs the
+# deck files contract on that S3-compatible server, in a fresh bucket per
+# test; -count=1, as the result depends on the server.
 test-integration: build
 	go test -count=1 -tags integration ./test/integration/...
+ifdef TEST_S3_ENDPOINT
+	go test -count=1 -tags integration ./internal/store/s3/...
+endif
 
 # The end-to-end tests (test/e2e/harness/run.ts): builds the product, starts
 # the test IdP and the product with SSO pointed at it, and runs
