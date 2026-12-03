@@ -161,7 +161,8 @@ const maxLinkTTL = 90 * 24 * 3600
 // Every deck has versions (share.versions by deck id, or the made-up ones
 // of versionsOf, sampleVersions for the first sample deck): their list, each
 // one as a deck, and for the viewer's own decks a rollback, which adds a
-// new latest version with the chosen one's title.
+// new latest version with the chosen one's title. Each deck or shared deck
+// it answers has a new viewKey, which POST /api/views records once.
 export function fakeDeckFetch(
   me: Me,
   given: Deck[],
@@ -184,6 +185,15 @@ export function fakeDeckFetch(
     Object.entries(share.links ?? {}).map(([id, ls]) => [id, ls.map((l) => ({ ...l, token: `fake-share-token-${l.id}` }))]),
   )
   let nextLink = 100
+  // Every deck or shared deck answered comes with a new view key, as every
+  // grant is new; POST /api/views takes each one once.
+  let nextView = 1
+  const viewKeys = new Set<string>()
+  const keyed = () => {
+    const key = `fake-view-key-${nextView++}`
+    viewKeys.add(key)
+    return key
+  }
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
   const listed = ({ id, version, createdAt, expiresAt }: ShareLink): ShareLink => ({ id, version, createdAt, expiresAt })
 
@@ -209,7 +219,7 @@ export function fakeDeckFetch(
       const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))
       if (!deck) return fail(404, 'not_found')
       const v = visibility.get(deck.id)
-      return reply(200, { ...deck, ...(v ? { visibility: v } : {}), frameUrl })
+      return reply(200, { ...deck, ...(v ? { visibility: v } : {}), frameUrl, viewKey: keyed() })
     }
     if ((m = path.match(/^\/api\/decks\/([^/]+)\/(versions|rollback)(?:\/([^/]+))?$/))) {
       const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))
@@ -229,6 +239,7 @@ export function fakeDeckFetch(
           url: v.url,
           updatedAt: v.publishedAt,
           frameUrl,
+          viewKey: keyed(),
         })
       }
       if (m[2] === 'rollback' && !m[3] && method === 'POST') {
@@ -254,6 +265,12 @@ export function fakeDeckFetch(
       return fail(405, 'method_not_allowed')
     }
     if (method === 'GET' && path === '/api/me/groups') return reply(200, { groups })
+    if (method === 'POST' && path === '/api/views') {
+      const body = JSON.parse(String(init.body ?? 'null')) as { key?: unknown; page?: unknown } | null
+      if (typeof body?.key !== 'string' || typeof body.page !== 'number') return fail(400, 'invalid_request')
+      if (!viewKeys.delete(body.key)) return fail(404, 'not_found')
+      return reply(201, { view: `fake-view-${body.key}` })
+    }
     if ((m = path.match(/^\/api\/shared\/([^/]+)$/)) && method === 'GET') {
       const token = decodeURIComponent(m[1]!)
       for (const [deckId, ls] of links) {
@@ -261,7 +278,7 @@ export function fakeDeckFetch(
         const deck = decks.find((d) => d.id === deckId)
         if (link && deck) {
           const { title, tags, updatedAt } = deck
-          return reply(200, { title, tags, updatedAt, expiresAt: link.expiresAt, frameUrl })
+          return reply(200, { title, tags, updatedAt, expiresAt: link.expiresAt, frameUrl, viewKey: keyed() })
         }
       }
       return fail(404, 'not_found')

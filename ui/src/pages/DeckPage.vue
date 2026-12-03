@@ -16,6 +16,7 @@ import PageLayout from '../components/templates/PageLayout.vue'
 import { useI18n } from '../i18n'
 import type { MessageKey } from '../i18n/en'
 import { currentUser, useSignOut } from '../session'
+import { useViewRecording } from '../views'
 
 // One deck, framed. Every visit asks for the deck again, which brings a
 // fresh frameUrl: its grant lasts only a minute. Only the deck's owner gets
@@ -111,19 +112,30 @@ async function restore() {
   }
 }
 
+// The page of the route; one below 1 or not a number is no page.
+const page = computed(() => {
+  const n = Number(props.page)
+  return props.page && Number.isSafeInteger(n) && n >= 1 ? n : undefined
+})
+
 // frameSrc is the frame URL at the page: Slidev's route to the slide, /<n>,
 // as the path (a deck built with the default routerMode, history) and as the
 // hash (routerMode hash, which reads only the hash); the query (the grant)
-// stays. A page below 1 or not a number is no page.
+// stays.
 const frameSrc = computed(() => {
   if (!deck.value) return ''
-  const n = Number(props.page)
-  if (!props.page || !Number.isSafeInteger(n) || n < 1) return deck.value.frameUrl
+  const n = page.value
+  if (n === undefined) return deck.value.frameUrl
   const url = new URL(deck.value.frameUrl)
   url.pathname = `/${n}`
   url.hash = `/${n}`
   return url.toString()
 })
+
+// Each load that shows the deck is one view, at the route's page or 1.
+useViewRecording(() =>
+  state.value === 'ready' && deck.value ? { key: deck.value.viewKey, page: page.value ?? 1 } : undefined,
+)
 
 function visibilitySaved(v: Visibility) {
   if (deck.value) deck.value = { ...deck.value, visibility: v }

@@ -9,6 +9,7 @@ import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
 import { useI18n } from '../i18n'
+import { useViewRecording } from '../views'
 
 // The deck a share link opens, signed in or not: the link is the
 // credential, so the page asks for nobody's session, only
@@ -46,6 +47,9 @@ async function load() {
 }
 
 watch(() => props.token, load, { immediate: true })
+
+// Each load that shows the deck is one view, from the first page.
+useViewRecording(() => (state.value === 'ready' && deck.value ? { key: deck.value.viewKey, page: 1 } : undefined))
 </script>
 
 <template>

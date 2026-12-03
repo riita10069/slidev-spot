@@ -73,6 +73,8 @@ export interface Deck {
   latestVersion?: number
   snippet?: string
   frameUrl?: string
+  // viewKey, with frameUrl, records this one opening (recordView).
+  viewKey?: string
   // owner says whether the caller owns the deck; visibility, only for the
   // owner, is who else may see it.
   owner?: boolean
@@ -133,6 +135,7 @@ export interface SharedDeck {
   updatedAt: string
   expiresAt: string
   frameUrl: string
+  viewKey: string
 }
 
 // What to look for: words in the title, text or tags, and one tag that
@@ -203,6 +206,24 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await res.json()) as T
 }
 
+// recordView records one opening of a deck at page from the viewKey that
+// came with its frameUrl. It is fire-and-forget: nothing waits for it, it
+// outlives the page (keepalive), and any failure, a 401 too, is dropped,
+// so a view that is not recorded never changes what the viewer sees.
+function recordView(key: string, page: number) {
+  try {
+    fetch('/api/views', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, page }),
+    }).catch(() => {})
+  } catch {
+    // No fetch at all: the view goes unrecorded.
+  }
+}
+
 export const api = {
   signIn: (username: string, password: string) =>
     request<void>('POST', '/api/session', { username, password }),
@@ -252,6 +273,7 @@ export const api = {
   revokeLink: (id: string, linkId: number) =>
     request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}/links/${linkId}`),
   getShared: (token: string) => request<SharedDeck>('GET', `/api/shared/${encodeURIComponent(token)}`),
+  recordView,
 }
 
 const adminErrors = [

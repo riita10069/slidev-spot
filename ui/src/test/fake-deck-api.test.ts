@@ -105,4 +105,20 @@ describe('fakeDeckFetch', () => {
     const again = await fakeDeckFetch(aiko, sampleDecks)(`/api/decks/${own.id}/versions`)
     expect(await again.json()).toEqual({ versions: sampleVersions })
   })
+
+  it('gives every deck it answers a new view key, which records one view', async () => {
+    const f = fakeDeckFetch(aiko, sampleDecks)
+    const key = async (path: string) => ((await (await f(path)).json()) as { viewKey: string }).viewKey
+    const record = (body: unknown) => f('/api/views', { method: 'POST', body: JSON.stringify(body) })
+    const one = await key(`/api/decks/${sampleDecks[0]!.id}`)
+    const two = await key(`/api/decks/${sampleDecks[0]!.id}/versions/2`)
+    expect(one).not.toBe(two)
+    expect((await record({ key: one })).status).toBe(400)
+    expect((await record({ key: 'made-up', page: 1 })).status).toBe(404)
+    const res = await record({ key: one, page: 1 })
+    expect(res.status).toBe(201)
+    expect(typeof ((await res.json()) as { view: unknown }).view).toBe('string')
+    expect((await record({ key: one, page: 1 })).status).toBe(404)
+    expect((await record({ key: two, page: 3 })).status).toBe(201)
+  })
 })
