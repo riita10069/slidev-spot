@@ -32,7 +32,7 @@ func (s *Store) ViewStats(ctx context.Context, deckID string, f decks.ViewFilter
 	// The filter's zero values match every row.
 	where := ` FROM deck_views WHERE deck_id = ?1 AND (?2 = 0 OR version = ?2) AND (?3 = 0 OR user_id IS NULL OR user_id <> ?3)`
 	args := []any{deckID, f.Version, f.ExcludeUserID}
-	c := decks.ViewCounts{Days: []decks.DayCount{}, Pages: []decks.PageCount{}, Versions: []int64{}}
+	c := decks.ViewCounts{Days: []decks.DayCount{}, Recent: []decks.RecentView{}}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+where, args...).Scan(&c.Total); err != nil {
 		return decks.ViewCounts{}, err
 	}
@@ -47,22 +47,20 @@ func (s *Store) ViewStats(ctx context.Context, deckID string, f decks.ViewFilter
 	if err != nil {
 		return decks.ViewCounts{}, err
 	}
-	err = s.each(ctx, `SELECT furthest_page, COUNT(*)`+where+` GROUP BY furthest_page ORDER BY furthest_page`,
-		args, func(rows *sql.Rows) error {
-			var p decks.PageCount
-			err := rows.Scan(&p.Page, &p.Count)
-			c.Pages = append(c.Pages, p)
+	err = s.each(ctx, `SELECT v.viewed_at, v.version, COALESCE(u.username, '')`+
+		` FROM deck_views v LEFT JOIN users u ON u.id = v.user_id`+
+		` WHERE v.deck_id = ?1 AND (?2 = 0 OR v.version = ?2) AND (?3 = 0 OR v.user_id IS NULL OR v.user_id <> ?3)`+
+		` ORDER BY v.viewed_at DESC, v.id DESC LIMIT ?4`,
+		append(args, decks.StatsRecent), func(rows *sql.Rows) error {
+			var (
+				r  decks.RecentView
+				at int64
+			)
+			err := rows.Scan(&at, &r.Version, &r.Username)
+			r.ViewedAt = fromMillis(at)
+			c.Recent = append(c.Recent, r)
 			return err
 		})
-	if err != nil {
-		return decks.ViewCounts{}, err
-	}
-	err = s.each(ctx, `SELECT DISTINCT version`+where+` ORDER BY version`, args, func(rows *sql.Rows) error {
-		var v int64
-		err := rows.Scan(&v)
-		c.Versions = append(c.Versions, v)
-		return err
-	})
 	if err != nil {
 		return decks.ViewCounts{}, err
 	}

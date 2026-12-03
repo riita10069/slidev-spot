@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
@@ -85,10 +87,24 @@ type statsReply struct {
 		Date  string `json:"date"`
 		Opens int64  `json:"opens"`
 	} `json:"days"`
-	Pages []struct {
-		Page  int64 `json:"page"`
-		Views int64 `json:"views"`
-	} `json:"pages"`
+	Recent []struct {
+		OpenedAt string  `json:"openedAt"`
+		Version  int64   `json:"version"`
+		OpenedBy *string `json:"openedBy"`
+	} `json:"recent"`
+}
+
+// by is who opened each of the recent opens, "-" for no one.
+func (s statsReply) by() []string {
+	out := []string{}
+	for _, o := range s.Recent {
+		if o.OpenedBy == nil {
+			out = append(out, "-")
+		} else {
+			out = append(out, *o.OpenedBy)
+		}
+	}
+	return out
 }
 
 func decodeStats(t *testing.T, r reply) statsReply {
@@ -142,16 +158,25 @@ func TestRecordViews(t *testing.T) {
 	}
 
 	s := decodeStats(t, f.send("GET", "/api/decks/"+d.ID+"/stats?version=1&tz=540", nil, aliceSession))
-	if s.Total != 3 || len(s.Days) != 30 || s.Days[29].Opens != 3 || len(s.Pages) != 3 ||
-		s.Pages[0].Views != 3 || s.Pages[1].Views != 2 || s.Pages[2].Views != 2 {
+	// The latest first; only the signed-in viewer is named.
+	if s.Total != 3 || len(s.Days) != 30 || s.Days[29].Opens != 3 || !slices.Equal(s.by(), []string{"bob", "-", "-"}) {
 		t.Errorf("stats = %+v", s)
+	}
+	for _, o := range s.Recent {
+		at, err := time.Parse(time.RFC3339, o.OpenedAt)
+		if err != nil || !strings.HasSuffix(o.OpenedAt, "Z") || o.Version != 1 || at.After(time.Now()) || time.Since(at) > time.Minute {
+			t.Errorf("recent open %+v (%v), want version 1 just now, in UTC", o, err)
+		}
+	}
+	if strings.Contains(f.send("GET", "/api/decks/"+d.ID+"/stats", nil, aliceSession).body, `"pages"`) {
+		t.Error("stats still answer pages")
 	}
 	// The owner's own views are left out with excludeOwn.
 	f.openView(viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession)), 1, aliceSession)
-	if s := decodeStats(t, f.bearer("GET", "/api/decks/"+d.ID+"/stats?excludeOwn=1", nil, alice)); s.Total != 3 {
+	if s := decodeStats(t, f.bearer("GET", "/api/decks/"+d.ID+"/stats?excludeOwn=1", nil, alice)); s.Total != 3 || !slices.Equal(s.by(), []string{"bob", "-", "-"}) {
 		t.Errorf("stats without the owner's = %+v, want 3", s)
 	}
-	if s := decodeStats(t, f.bearer("GET", "/api/decks/"+d.ID+"/stats", nil, alice)); s.Total != 4 {
+	if s := decodeStats(t, f.bearer("GET", "/api/decks/"+d.ID+"/stats", nil, alice)); s.Total != 4 || !slices.Equal(s.by(), []string{"alice", "bob", "-", "-"}) {
 		t.Errorf("stats = %+v, want 4", s)
 	}
 }
@@ -276,10 +301,10 @@ func TestStatsOnlyForTheOwner(t *testing.T) {
 	for _, q := range queries[2:] {
 		want(t, f.send("GET", "/api/decks/"+mine.ID+"/stats"+q, nil, aliceSession), http.StatusBadRequest, errBody("invalid_request"))
 	}
-	// Version 1 has three pages; every version, without views, none.
-	for q, pages := range map[string]int{"?version=1&excludeOwn=1&tz=-720": 3, "?tz=840": 0, "?excludeOwn=0": 0, "?tz=0": 0} {
+	// Without views: 30 zero days and an empty list of opens.
+	for _, q := range []string{"?version=1&excludeOwn=1&tz=-720", "?tz=840", "?excludeOwn=0", "?tz=0"} {
 		s := decodeStats(t, f.send("GET", "/api/decks/"+mine.ID+"/stats"+q, nil, aliceSession))
-		if s.Total != 0 || len(s.Days) != 30 || len(s.Pages) != pages || s.Pages == nil {
+		if s.Total != 0 || len(s.Days) != 30 || s.Recent == nil || len(s.Recent) != 0 {
 			t.Errorf("stats%s = %+v", q, s)
 		}
 	}

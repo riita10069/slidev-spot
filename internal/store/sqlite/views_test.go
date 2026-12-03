@@ -167,7 +167,9 @@ func TestViewsOutliveTheirViewer(t *testing.T) {
 }
 
 func day(d string, n int64) decks.DayCount { return decks.DayCount{Day: d, Count: n} }
-func page(p, n int64) decks.PageCount      { return decks.PageCount{Page: p, Count: n} }
+func recent(at time.Time, version int64, username string) decks.RecentView {
+	return decks.RecentView{ViewedAt: at, Version: version, Username: username}
+}
 
 func TestViewStats(t *testing.T) {
 	s, ctx := openTest(t)
@@ -191,6 +193,14 @@ func TestViewStats(t *testing.T) {
 	}
 	mustView(t, s, decks.View{DeckID: "elsewhere", Version: 1, ViewedAt: t0, FurthestPage: 9})
 
+	// The latest views, the newest first.
+	var (
+		byBobOnMay3 = recent(t0.Add(25*time.Hour), 2, "bob")
+		byAlice     = recent(t0.Add(2*time.Hour), 2, "alice")
+		anonymous2  = recent(t0.Add(time.Hour), 2, "")
+		byBob1      = recent(t0, 1, "bob")
+		anonymous1  = recent(t0.Add(-48*time.Hour), 1, "")
+	)
 	since := t0.Add(-24 * time.Hour)
 	jst := 9 * time.Hour
 	for _, tt := range []struct {
@@ -200,43 +210,37 @@ func TestViewStats(t *testing.T) {
 		want   decks.ViewCounts
 	}{
 		{"all", decks.ViewFilter{}, jst, decks.ViewCounts{
-			Total:    5,
-			Days:     []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 2), day("2026-05-03", 1)},
-			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
-			Versions: []int64{1, 2},
+			Total:  5,
+			Days:   []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 2), day("2026-05-03", 1)},
+			Recent: []decks.RecentView{byBobOnMay3, byAlice, anonymous2, byBob1, anonymous1},
 		}},
 		{"UTC", decks.ViewFilter{}, 0, decks.ViewCounts{
-			Total:    5,
-			Days:     []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
-			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
-			Versions: []int64{1, 2},
+			Total:  5,
+			Days:   []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
+			Recent: []decks.RecentView{byBobOnMay3, byAlice, anonymous2, byBob1, anonymous1},
 		}},
 		{"UTC-10", decks.ViewFilter{}, -10 * time.Hour, decks.ViewCounts{
-			Total:    5,
-			Days:     []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
-			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
-			Versions: []int64{1, 2},
+			Total:  5,
+			Days:   []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
+			Recent: []decks.RecentView{byBobOnMay3, byAlice, anonymous2, byBob1, anonymous1},
 		}},
 		{"version 1", decks.ViewFilter{Version: 1}, jst, decks.ViewCounts{
-			Total:    2,
-			Days:     []decks.DayCount{day("2026-05-01", 1)},
-			Pages:    []decks.PageCount{page(2, 1), page(5, 1)},
-			Versions: []int64{1},
+			Total:  2,
+			Days:   []decks.DayCount{day("2026-05-01", 1)},
+			Recent: []decks.RecentView{byBob1, anonymous1},
 		}},
 		{"without the owner", decks.ViewFilter{ExcludeUserID: alice.ID}, jst, decks.ViewCounts{
-			Total:    4,
-			Days:     []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 1), day("2026-05-03", 1)},
-			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 1)},
-			Versions: []int64{1, 2},
+			Total:  4,
+			Days:   []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 1), day("2026-05-03", 1)},
+			Recent: []decks.RecentView{byBobOnMay3, anonymous2, byBob1, anonymous1},
 		}},
 		{"version 2 without bob", decks.ViewFilter{Version: 2, ExcludeUserID: bob.ID}, jst, decks.ViewCounts{
-			Total:    2,
-			Days:     []decks.DayCount{day("2026-05-02", 2)},
-			Pages:    []decks.PageCount{page(2, 1), page(5, 1)},
-			Versions: []int64{2},
+			Total:  2,
+			Days:   []decks.DayCount{day("2026-05-02", 2)},
+			Recent: []decks.RecentView{byAlice, anonymous2},
 		}},
 		{"a version without views", decks.ViewFilter{Version: 3}, jst, decks.ViewCounts{
-			Days: []decks.DayCount{}, Pages: []decks.PageCount{}, Versions: []int64{},
+			Days: []decks.DayCount{}, Recent: []decks.RecentView{},
 		}},
 	} {
 		got, err := s.ViewStats(ctx, "pitch", tt.filter, since, tt.offset)
@@ -254,5 +258,41 @@ func TestViewStats(t *testing.T) {
 	got, err = s.ViewStats(ctx, "pitch", decks.ViewFilter{}, t0.Add(time.Millisecond), jst)
 	if want := []decks.DayCount{day("2026-05-02", 2), day("2026-05-03", 1)}; err != nil || !reflect.DeepEqual(got.Days, want) || got.Total != 5 {
 		t.Errorf("ViewStats(just after the second view) = %+v, %v; want days %+v and total 5", got, err, want)
+	}
+}
+
+// Only the latest decks.StatsRecent views are listed, and a deleted user's
+// are no one's.
+func TestViewStatsRecent(t *testing.T) {
+	s, ctx := openTest(t)
+	alice := mustUser(t, s, ctx, "alice", identity.RoleUser)
+	bob := mustUser(t, s, ctx, "bob", identity.RoleUser)
+	t0 := time.UnixMilli(1_780_000_000_000).UTC()
+	putDeck(t, s, ctx, alice, "pitch", t0)
+	for i := range decks.StatsRecent + 5 {
+		mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: t0.Add(time.Duration(i) * time.Minute), FurthestPage: 1, UserID: bob.ID})
+	}
+	// Two views at the same instant: the later stored comes first.
+	last := t0.Add(time.Hour)
+	mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: last, FurthestPage: 1, UserID: alice.ID})
+	mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: last, FurthestPage: 1, UserID: bob.ID})
+	if err := s.DeleteUser(ctx, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := s.ViewStats(ctx, "pitch", decks.ViewFilter{}, t0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Total != decks.StatsRecent+7 || len(c.Recent) != decks.StatsRecent {
+		t.Fatalf("ViewStats() total %d with %d recent, want %d with %d", c.Total, len(c.Recent), decks.StatsRecent+7, decks.StatsRecent)
+	}
+	if want := []decks.RecentView{recent(last, 1, ""), recent(last, 1, "alice")}; !reflect.DeepEqual(c.Recent[:2], want) {
+		t.Errorf("ViewStats() recent starts %+v, want %+v", c.Recent[:2], want)
+	}
+	for i, r := range c.Recent[2:] {
+		if want := recent(t0.Add(time.Duration(decks.StatsRecent+4-i)*time.Minute), 1, ""); r != want {
+			t.Errorf("recent[%d] = %+v, want %+v", i+2, r, want)
+		}
 	}
 }

@@ -241,6 +241,17 @@ describe('DeckPage', () => {
     const below = app.get('.deck-frame .below')
     expect(below.get('.version-history + .deck-stats h2').text()).toBe('Views')
     expect(below.get('.deck-stats .total-number').text()).toBe('96')
+    // Who opened it lately, not how far the views got.
+    expect(below.find('.deck-stats .chart.pages').exists()).toBe(false)
+    expect(below.get('.deck-stats .chart.recent h3').text()).toBe('Recent opens')
+    expect(below.findAll('.deck-stats .chart.recent .open-by').map((s) => s.text())).toEqual([
+      'ben',
+      'Not named',
+      'aiko',
+      'hanako.yamada-retail-planning-osaka',
+      'Not named',
+      'aiko',
+    ])
     // The version choice lists the history DeckPage loaded.
     expect(below.findAll('.deck-stats option').map((o) => o.text())).toEqual([
       'All versions',

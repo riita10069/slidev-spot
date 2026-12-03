@@ -210,6 +210,11 @@ func TestOpenViewAnonymous(t *testing.T) {
 	if len(got) != 2 || got[0].UserID.Valid || got[1].UserID.Valid {
 		t.Errorf("views = %+v, want two anonymous ones", got)
 	}
+	// The owner's statistics name neither.
+	st, err := f.views.Stats(f.ctx, alice, d.ID, 0, false, 0)
+	if err != nil || len(st.Recent) != 2 || st.Recent[0].Username != "" || st.Recent[1].Username != "" {
+		t.Errorf("Stats() recent = %+v, %v; want two views by no one", st.Recent, err)
+	}
 }
 
 func TestViewPages(t *testing.T) {
@@ -340,7 +345,9 @@ func TestStatsOwnerOnly(t *testing.T) {
 	}
 }
 
-func pv(page, views int64) decks.PageViews { return decks.PageViews{Page: page, Views: views} }
+func rv(at time.Time, version int64, username string) decks.RecentView {
+	return decks.RecentView{ViewedAt: at, Version: version, Username: username}
+}
 
 func TestStats(t *testing.T) {
 	f := setupViews(t)
@@ -393,10 +400,16 @@ func TestStats(t *testing.T) {
 	if want := map[string]int64{"2026-05-01": 2, "2026-05-02": 1}; !reflect.DeepEqual(counts, want) {
 		t.Errorf("days with views = %v, want %v", counts, want)
 	}
-	// Every version: versions 1 and 2 have views, so 5 pages (not version
-	// 3's 8). Views reaching each page: 3, 2, 5, 4, 1 -> 5 4 3 2 1.
-	if want := []decks.PageViews{pv(1, 5), pv(2, 4), pv(3, 3), pv(4, 2), pv(5, 1)}; !reflect.DeepEqual(st.Pages, want) {
-		t.Errorf("Pages = %+v, want %+v", st.Pages, want)
+	// The latest views, the newest first, naming who opened each.
+	recent := []decks.RecentView{
+		rv(t0.Add(time.Hour), 2, "bob"),
+		rv(t0, 2, "alice"),
+		rv(t0.Add(-time.Hour), 2, "bob"),
+		rv(t0.Add(-29*24*time.Hour), 1, "bob"),
+		rv(t0.Add(-35*24*time.Hour), 1, "bob"),
+	}
+	if !reflect.DeepEqual(st.Recent, recent) {
+		t.Errorf("Recent = %+v, want %+v", st.Recent, recent)
 	}
 
 	// In UTC the same instant is still May 1, and the window starts Apr 2.
@@ -414,25 +427,20 @@ func TestStats(t *testing.T) {
 		t.Errorf("UTC days = %+v, want %v ending May 1", utc.Days, want)
 	}
 
-	// Version 1 only: its 3 pages.
+	// Version 1 only.
 	st, err = f.views.Stats(f.ctx, alice, v1.ID, 1, false, jst)
-	if want := []decks.PageViews{pv(1, 2), pv(2, 2), pv(3, 1)}; err != nil || st.Total != 2 || !reflect.DeepEqual(st.Pages, want) {
-		t.Errorf("Stats(version 1) = %+v, %v; want 2 views, pages %+v", st, err, want)
+	if want := recent[3:]; err != nil || st.Total != 2 || !reflect.DeepEqual(st.Recent, want) {
+		t.Errorf("Stats(version 1) = %+v, %v; want 2 views, recent %+v", st, err, want)
 	}
 	// Version 2 without the owner's own view.
 	st, err = f.views.Stats(f.ctx, alice, v1.ID, 2, true, jst)
-	if want := []decks.PageViews{pv(1, 2), pv(2, 1), pv(3, 1), pv(4, 1), pv(5, 1)}; err != nil || st.Total != 2 || !reflect.DeepEqual(st.Pages, want) {
-		t.Errorf("Stats(version 2, without own) = %+v, %v; want 2 views, pages %+v", st, err, want)
+	if want := []decks.RecentView{recent[0], recent[2]}; err != nil || st.Total != 2 || !reflect.DeepEqual(st.Recent, want) {
+		t.Errorf("Stats(version 2, without own) = %+v, %v; want 2 views, recent %+v", st, err, want)
 	}
-	// Version 3 has no views: its 8 pages, all zero, and 30 zero days.
+	// Version 3 has no views: no recent ones and 30 zero days.
 	st, err = f.views.Stats(f.ctx, alice, v1.ID, 3, false, jst)
-	if err != nil || st.Total != 0 || len(st.Pages) != 8 || len(st.Days) != decks.StatsDays {
+	if err != nil || st.Total != 0 || st.Recent == nil || len(st.Recent) != 0 || len(st.Days) != decks.StatsDays {
 		t.Fatalf("Stats(version 3) = %+v, %v", st, err)
-	}
-	for _, p := range st.Pages {
-		if p.Views != 0 {
-			t.Errorf("Stats(version 3) pages = %+v, want zeros", st.Pages)
-		}
 	}
 	for _, d := range st.Days {
 		if d.Count != 0 {
@@ -447,16 +455,15 @@ func TestStatsWithoutViews(t *testing.T) {
 	d, _ := f.publish(t, alice, "talk", slides(4))
 	f.open(t, f.grant(d, alice.ID, 0), 3)
 
-	// Only the owner's own view, left out: nothing, and no pages for all
-	// versions, since no version has views.
+	// Only the owner's own view, left out: nothing.
 	st, err := f.views.Stats(f.ctx, alice, d.ID, 0, true, 0)
-	if err != nil || st.Total != 0 || len(st.Pages) != 0 || len(st.Days) != decks.StatsDays {
-		t.Errorf("Stats(without own) = %+v, %v; want no views and no pages", st, err)
+	if err != nil || st.Total != 0 || len(st.Recent) != 0 || len(st.Days) != decks.StatsDays {
+		t.Errorf("Stats(without own) = %+v, %v; want no views", st, err)
 	}
 	st, err = f.views.Stats(f.ctx, alice, d.ID, 0, false, 0)
-	if want := []decks.PageViews{pv(1, 1), pv(2, 1), pv(3, 1), pv(4, 0)}; err != nil || st.Total != 1 || !reflect.DeepEqual(st.Pages, want) ||
+	if want := []decks.RecentView{rv(f.now, 1, "alice")}; err != nil || st.Total != 1 || !reflect.DeepEqual(st.Recent, want) ||
 		st.Days[29].Day != f.now.Format(time.DateOnly) || st.Days[29].Count != 1 {
-		t.Errorf("Stats = %+v, %v; want pages %+v and today 1", st, err, want)
+		t.Errorf("Stats = %+v, %v; want recent %+v and today 1", st, err, want)
 	}
 }
 

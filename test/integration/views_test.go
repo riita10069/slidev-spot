@@ -21,7 +21,11 @@ type deckStats struct {
 		Date  string
 		Opens int64
 	}
-	Pages []struct{ Page, Views int64 }
+	Recent []struct {
+		OpenedAt string
+		Version  int64
+		OpenedBy *string
+	}
 }
 
 // openView records one opening with the view key, as the deck's page does
@@ -129,8 +133,10 @@ func TestViews(t *testing.T) {
 	if st.Total != 2 || len(st.Days) != 30 || st.Days[29].Opens != 2 {
 		t.Errorf("aiko's stats = %+v, want 2 opens, today", st)
 	}
-	if got := st.Pages; len(got) != 3 || got[0].Views != 2 || got[1].Views != 2 || got[2].Views != 1 {
-		t.Errorf("aiko's drop-off = %+v, want 2, 2, 1 views on pages 1 to 3", got)
+	// Ben's open, the latest, names him; the share link's names no one.
+	if got := st.Recent; len(got) != 2 || got[0].OpenedBy == nil || *got[0].OpenedBy != "ben" || got[1].OpenedBy != nil ||
+		got[0].Version != 1 || got[1].Version != 1 {
+		t.Errorf("aiko's recent opens = %+v, want ben's and then one by no one", got)
 	}
 
 	// Anybody but the owner, whatever the query: the answer about the deck

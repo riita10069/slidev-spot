@@ -12,6 +12,16 @@ function show() {
   return mount(DeckStats, { props: { deckId, versions: sampleVersions }, attachTo: document.body })
 }
 
+// The rows of the recent opens: [who, when, version].
+function rows(w: ReturnType<typeof show>) {
+  return w
+    .findAll('.chart.recent li.open')
+    .map((li) => [li.get('.open-by').text(), li.get('.open-at').text(), li.get('.open-version').text()])
+}
+
+// When an open was, as the panel writes it in the test's own time zone.
+const moment = (locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+
 // The visually hidden table of the chart under a heading: [label, value] rows.
 function table(w: ReturnType<typeof show>, chart: string) {
   return w.findAll(`.chart.${chart} tbody tr`).map((r) => [r.get('th').text(), r.get('td').text()])
@@ -27,7 +37,7 @@ describe('DeckStats', () => {
     document.body.innerHTML = ''
   })
 
-  it('shows the total, the opens of each day and how far the views got', async () => {
+  it('shows the total, the opens of each day and who opened it lately', async () => {
     const calls = mockFetch({ [`GET ${statsPath()}`]: () => json(200, sampleStats) })
     const w = show()
     expect(w.get('.loading').text()).toBe('Loading the views…')
@@ -50,14 +60,34 @@ describe('DeckStats', () => {
     expect(w.findAll('.chart.days .scale span').map((s) => s.text())).toEqual(['12', '0'])
     expect(w.findAll('.chart.days .tick').map((s) => s.text())).toEqual(['11/1', '11/6', '11/11', '11/16', '11/21', '11/26'])
 
-    expect(w.get('.chart.pages h3').text()).toBe('How far viewers got')
-    expect(w.findAll('.chart.pages thead th').map((th) => th.text())).toEqual(['Page', 'Views'])
-    const pages = table(w, 'pages')
-    expect(pages[0]).toEqual(['1', '96'])
-    expect(pages[11]).toEqual(['12', '20'])
-    expect(w.findAll('.chart.pages .tick').map((s) => s.text())).toEqual(
-      Array.from({ length: 12 }, (_, i) => String(i + 1)),
+    // How far viewers got is no longer counted.
+    expect(w.find('.chart.pages').exists()).toBe(false)
+    expect(w.findAll('.chart').map((c) => c.classes())).toEqual([
+      ['chart', 'days'],
+      ['chart', 'recent'],
+    ])
+
+    const recent = w.get('.chart.recent')
+    expect(recent.get('h3').text()).toBe('Recent opens')
+    expect(recent.attributes('aria-labelledby')).toBe(recent.get('h3').attributes('id'))
+    expect(recent.get('.lead').text()).toBe(
+      'The latest 20 opens. Viewers who were signed out, came through a share link, or have since been deleted are not named.',
     )
+    expect(rows(w)).toEqual(
+      sampleStats.recent.map((o) => [o.openedBy ?? 'Not named', moment('en').format(new Date(o.openedAt)), `Version ${o.version}`]),
+    )
+    expect(rows(w)[0]).toEqual(['ben', moment('en').format(new Date('2026-11-30T18:42:00Z')), 'Version 3'])
+    expect(rows(w).map((r) => r[0])).toEqual([
+      'ben',
+      'Not named',
+      'aiko',
+      'hanako.yamada-retail-planning-osaka',
+      'Not named',
+      'aiko',
+    ])
+    const opens = recent.findAll('li.open')
+    expect(opens.map((li) => li.get('.open-by').classes('anonymous'))).toEqual([false, true, false, false, true, false])
+    expect(opens.map((li) => li.get('time.open-at').attributes('datetime'))).toEqual(sampleStats.recent.map((o) => o.openedAt))
     // The drawing is for the eye only; the table speaks.
     expect(w.findAll('.plot').every((p) => p.attributes('aria-hidden') === 'true')).toBe(true)
   })
@@ -112,6 +142,16 @@ describe('DeckStats', () => {
     expect(w.get('.total-number').text()).toBe('2')
   })
 
+  it('leaves out the recent opens when there are none to show', async () => {
+    mockFetch({ [`GET ${statsPath()}`]: () => json(200, { ...sampleStats, recent: [] }) })
+    const w = show()
+    await flushPromises()
+    expect(w.get('.total-number').text()).toBe('96')
+    expect(w.find('.chart.days').exists()).toBe(true)
+    expect(w.find('.chart.recent').exists()).toBe(false)
+    expect(w.find('.opens').exists()).toBe(false)
+  })
+
   it('says so when there are no views yet', async () => {
     mockFetch({ [`GET ${statsPath()}`]: () => json(200, noStats) })
     const w = show()
@@ -146,7 +186,15 @@ describe('DeckStats', () => {
     expect(w.get('option').text()).toBe('すべての版')
     expect(w.get('.app-checkbox').text()).toBe('自分の閲覧を除く')
     expect(w.get('.chart.days h3').text()).toBe('日ごとの開かれた回数（直近 30 日）')
-    expect(w.get('.chart.pages h3').text()).toBe('どこまで見られたか')
+    expect(w.find('.chart.pages').exists()).toBe(false)
+    expect(w.get('.chart.recent h3').text()).toBe('最近開いた人')
+    expect(w.get('.chart.recent .lead').text()).toBe(
+      '直近の 20 回です。ログインしていない人、共有リンクで開いた人、削除された利用者は名前を出しません。',
+    )
+    expect(rows(w).slice(0, 2)).toEqual([
+      ['ben', moment('ja').format(new Date('2026-11-30T18:42:00Z')), '版 3'],
+      ['名前なし', moment('ja').format(new Date('2026-11-30T16:05:00Z')), '版 3'],
+    ])
     expect(table(w, 'days')[0]).toEqual(['2026/11/01', '0'])
   })
 })

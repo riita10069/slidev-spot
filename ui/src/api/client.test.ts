@@ -225,7 +225,14 @@ describe('deck api', () => {
   })
 
   it('asks for a deck\'s stats with only the parts of the query given', async () => {
-    const stats = { total: 2, days: [{ date: '2026-11-30', opens: 2 }], pages: [{ page: 1, views: 2 }] }
+    const stats = {
+      total: 2,
+      days: [{ date: '2026-11-30', opens: 2 }],
+      recent: [
+        { openedAt: '2026-11-30T09:12:00Z', version: 2, openedBy: 'ben' },
+        { openedAt: '2026-11-30T08:00:00Z', version: 1 },
+      ],
+    }
     const calls = mockFetch({
       'GET /api/decks/a%2Fb/stats': () => json(200, stats),
       'GET /api/decks/a%2Fb/stats?tz=-300': () => json(200, stats),

@@ -252,7 +252,7 @@ describe('HomePage', () => {
       [`GET /api/decks/${deck.id}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }),
       [`GET /api/decks/${deck.id}/versions`]: () => json(200, { versions: [] }),
       [`GET /api/decks/${deck.id}/stats?tz=${-new Date().getTimezoneOffset()}`]: () =>
-        json(200, { total: 0, days: [], pages: [] }),
+        json(200, { total: 0, days: [], recent: [] }),
     })
     const { router, app } = await home('/?q=retail')
     expect((app.get('input[type="search"]').element as HTMLInputElement).value).toBe('retail')

@@ -127,11 +127,22 @@ describe('fakeDeckFetch', () => {
     const stats = async (path: string) => ((await (await f(path)).json()) as DeckStats)
     const own = sampleDecks[0]!.id
     expect(await stats(`/api/decks/${own}/stats?tz=540`)).toEqual(sampleStats)
-    // Version 3 of 3 gets half of every count, and 4/5 of that without the viewer's own.
-    expect((await stats(`/api/decks/${own}/stats?version=3&tz=0`)).total).toBe(48)
+    // Version 3 of 3 gets half of every count and only its own recent opens,
+    // and 4/5 of the counts without the viewer's own, whose opens go.
+    const v3 = await stats(`/api/decks/${own}/stats?version=3&tz=0`)
+    expect(v3.total).toBe(48)
+    expect(v3.recent.map((o) => [o.version, o.openedBy])).toEqual([
+      [3, 'ben'],
+      [3, undefined],
+      [3, 'aiko'],
+    ])
     const mine = await stats(`/api/decks/${own}/stats?version=3&excludeOwn=1&tz=0`)
     expect(mine.total).toBe(38)
-    expect(mine.pages[0]!.views).toBe(mine.total)
+    expect(mine.recent.map((o) => o.openedBy)).toEqual(['ben', undefined])
+    const others = await stats(`/api/decks/${own}/stats?excludeOwn=1&tz=0`)
+    expect(others.total).toBe(77)
+    expect(others.recent).toEqual(sampleStats.recent.filter((o) => o.openedBy !== 'aiko'))
+    expect(others.recent.map((o) => o.version)).toEqual([3, 3, 2, 2])
     expect((await f(`/api/decks/${own}/stats?version=9`)).status).toBe(400)
     expect(await stats(`/api/decks/${sampleDecks[1]!.id}/stats`)).toEqual(noStats)
     expect((await f(`/api/decks/${sampleDecks[2]!.id}/stats`)).status).toBe(404)

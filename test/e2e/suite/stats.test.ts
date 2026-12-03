@@ -5,14 +5,15 @@
 // /decks/<id>/3 and turns to slide 4, and someone signed out opens the share
 // link and stays on slide 1.
 //
-// A view's furthest page is the page it started at: a built Slidev SPA
-// tells its parent nothing about the slides turned to inside the frame
-// (its embedded control runs only on Slidev's dev server), and slidev-spot
-// does not change the SPA, so the three views reach pages 1, 3 and 1.
+// A built Slidev SPA tells its parent nothing about the slides turned to
+// inside the frame (its embedded control runs only on Slidev's dev server),
+// and slidev-spot does not change the SPA, so the stats count opens and who
+// opened the deck when, never how far a view got.
 //
-// Checked: the owner's stats count the three views with that drop-off, and
-// the panel on the owner's deck page shows the same numbers, with and
-// without the owner's own view (SC-001); the share-link view is stored
+// Checked: the owner's stats count the three opens and list them newest
+// first, the two signed-in viewers by username and the share-link open with
+// no name, and the panel on the owner's deck page shows the same, with and
+// without the owner's own open (SC-001); the share-link view is stored
 // without a user (SC-001); a signed-in user who may see the deck gets the
 // stats API's missing-deck 404 and no panel on the deck page (SC-002); the
 // stored slides.md and dist files are byte for byte what they were before
@@ -42,8 +43,11 @@ import {
 interface Stats {
   total: number
   days: { date: string; opens: number }[]
-  pages: { page: number; views: number }[]
+  recent: { openedAt: string; version: number; openedBy?: string }[]
 }
+
+// The panel's label of an open with no username.
+const notNamed = 'Not named'
 
 // The headings of the sales-pitch deck's slides 1 to 4.
 const slideHeadings = ['Lumen Analytics', '課題 · Problem', '導入効果', 'ありがとうございました']
@@ -58,6 +62,9 @@ interface World {
   b: Member
   id: string
   linkUrl: string
+  // When the three opens began and ended, in ms since the epoch.
+  started: number
+  ended: number
   // sha256 of every stored file of the deck, by its path under the deck's
   // directory in DATA_DIR, before anyone opened the deck.
   stored: Map<string, string>
@@ -90,16 +97,16 @@ function storedFiles(id: string): Map<string, string> {
   })
 }
 
-// The stored views of the deck: user_id (null signed out or by a link) and
-// furthest_page, oldest first.
-function storedViews(id: string): { user: number | null; page: number }[] {
+// The stored views of the deck: user_id (null signed out or by a link),
+// oldest first.
+function storedViews(id: string): { user: number | null }[] {
   return readData((dir) => {
     const db = new DatabaseSync(join(dir, 'slidev-spot.db'), { readOnly: true })
     try {
       return db
-        .prepare('SELECT user_id, furthest_page FROM deck_views WHERE deck_id = ? ORDER BY id')
+        .prepare('SELECT user_id FROM deck_views WHERE deck_id = ? ORDER BY id')
         .all(id)
-        .map((r) => ({ user: r.user_id === null ? null : Number(r.user_id), page: Number(r.furthest_page) }))
+        .map((r) => ({ user: r.user_id === null ? null : Number(r.user_id) }))
     } finally {
       db.close()
     }
@@ -112,10 +119,24 @@ async function stats(id: string, auth: { token: string }, query = ''): Promise<S
   return res.body
 }
 
-// What views reaching furthest pages show as the drop-off of a deck of
-// pages pages: for each page, the views whose furthest page is it or later.
-function dropOff(furthest: number[], pages: number): { page: number; views: number }[] {
-  return Array.from({ length: pages }, (_, i) => ({ page: i + 1, views: furthest.filter((f) => f >= i + 1).length }))
+// Checks that recent are opens of version 1 by who (undefined: not named),
+// newest first, each at an RFC 3339 UTC time from from to to (ms; whole
+// seconds may round down).
+function assertRecent(recent: Stats['recent'], who: (string | undefined)[], from: number, to: number): void {
+  assert.deepEqual(
+    recent.map((o) => o.openedBy),
+    who,
+    `the recent opens' usernames, newest first: ${JSON.stringify(recent)}`,
+  )
+  for (const o of recent) {
+    assert.equal(o.version, 1, `${JSON.stringify(o)} opened version 1`)
+    assert.equal('openedBy' in o, o.openedBy !== undefined, `${JSON.stringify(o)} leaves openedBy out rather than null`)
+    assert.match(o.openedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/, `${JSON.stringify(o)}'s openedAt is RFC 3339 in UTC`)
+    const at = Date.parse(o.openedAt)
+    assert.ok(at >= from - 1000 && at <= to + 1000, `${o.openedAt} is between ${new Date(from).toISOString()} and ${new Date(to).toISOString()}`)
+  }
+  const times = recent.map((o) => Date.parse(o.openedAt))
+  assert.deepEqual(times, [...times].sort((x, y) => y - x), 'the recent opens are newest first')
 }
 
 // The deck's frame on the decks origin.
@@ -177,6 +198,7 @@ before(async () => {
   const stored = storedFiles(id)
   assert.ok(stored.size > 2, `the deck's files are stored under decks/${id}: ${[...stored.keys()].join(', ')}`)
 
+  const started = Date.now()
   const panelsForA = await inNewContext(async (page, context) => {
     await signInBrowser(context, a.username, a.password)
     assert.equal(await openDeck(page, `/decks/${id}`, viewerA.start), 201, "viewer A's opening is recorded")
@@ -194,13 +216,16 @@ before(async () => {
     assert.equal(await openDeck(page, new URL(link.body.url).pathname, 1), 201, 'the share-link opening is recorded')
   })
 
-  world = { owner, a, b, id, linkUrl: link.body.url, stored, stats: await stats(id, { token: owner.token }), panelsForA }
+  const ended = Date.now()
+  world = { owner, a, b, id, linkUrl: link.body.url, started, ended, stored, stats: await stats(id, { token: owner.token }), panelsForA }
 })
 
-test("the owner's stats count the three views, each up to the page it started at (SC-001)", () => {
-  const { stats } = w()
+test("the owner's stats count the three opens and name who opened it when, newest first (SC-001)", () => {
+  const { stats, a, b, started, ended } = w()
   assert.equal(stats.total, 3)
-  assert.deepEqual(stats.pages, dropOff([viewerA.start, viewerB.start, 1], slideHeadings.length))
+  assert.equal('pages' in stats, false, 'the stats have no drop-off: page turns inside the frame are not seen')
+  // The share link was opened last, by someone not signed in.
+  assertRecent(stats.recent, [undefined, b.username, a.username], started, ended)
   assert.equal(stats.days.length, 30)
   assert.equal(stats.days.at(-1)?.opens, 3, 'the three opens are on the last day, today')
   assert.equal(
@@ -213,17 +238,14 @@ test("the owner's stats count the three views, each up to the page it started at
 test('the share-link view is stored without a user, the signed-in ones with theirs (SC-001)', () => {
   const { a, b, owner, id } = w()
   const views = storedViews(id).filter((v) => v.user !== owner.id)
-  assert.deepEqual(views, [
-    { user: a.id, page: viewerA.start },
-    { user: b.id, page: viewerB.start },
-    { user: null, page: 1 },
-  ])
+  assert.deepEqual(views, [{ user: a.id }, { user: b.id }, { user: null }])
 })
 
 browserTest("the owner's deck page shows the views, and leaves out the owner's own on request (SC-001)", async (page, context) => {
-  const { owner, id } = w()
+  const { owner, a, b, id, started, stats: before } = w()
   await signInBrowser(context, owner.username, owner.password)
   assert.equal(await openDeck(page, `/decks/${id}`, 1), 201, "the owner's own opening is recorded too")
+  const ownOpened = Date.now()
   const panel = page.locator('section.deck-stats')
   const total = panel.locator('.total-number')
   const version = panel.getByLabel('Version')
@@ -238,21 +260,40 @@ browserTest("the owner's deck page shows the views, and leaves out the owner's o
   await showing(4)
   const own = await stats(id, { token: owner.token })
   assert.equal(own.total, 4, "the stats API counts the owner's view as well")
-  assert.deepEqual(own.pages, dropOff([viewerA.start, viewerB.start, 1, 1], slideHeadings.length))
+  // The owner's own open is the newest, under the owner's username.
+  assertRecent(own.recent, [owner.username, undefined, b.username, a.username], started, ownOpened)
+  assert.deepEqual(own.recent.slice(1), before.recent, 'the three earlier opens stay as they were')
 
   const without = await stats(id, { token: owner.token }, '?excludeOwn=1')
   assert.equal(without.total, 3, "excludeOwn leaves out the owner's own view")
-  assert.deepEqual(without.pages, dropOff([viewerA.start, viewerB.start, 1], slideHeadings.length))
+  assert.deepEqual(without.recent, before.recent, "excludeOwn leaves out the owner's own open")
+  const ofVersion = await stats(id, { token: owner.token }, '?version=1')
+  assert.deepEqual(ofVersion.recent, own.recent, 'every open is of version 1')
+
+  // The panel's recent opens: who, when (the API's time) and the version.
+  const rows = panel.locator('.chart.recent li.open')
+  const panelRows = () =>
+    rows.evaluateAll((lis) =>
+      lis.map((li) => [
+        li.querySelector('.open-by')?.textContent?.trim(),
+        li.querySelector('.open-at')?.getAttribute('datetime'),
+        li.querySelector('.open-version')?.textContent?.trim(),
+      ]),
+    )
+  const wanted = (recent: Stats['recent']) => recent.map((o) => [o.openedBy ?? notNamed, o.openedAt, `Version ${o.version}`])
+  await eventually("the panel's recent opens with the owner's own", async () =>
+    JSON.stringify(await panelRows()) === JSON.stringify(wanted(own.recent)) ? true : undefined,
+  )
+  assert.equal(await panel.locator('.chart.pages').count(), 0, 'the panel has no drop-off chart')
+  assert.equal(await panel.getByText('How far viewers got').count(), 0, 'the panel has no drop-off chart')
 
   await panel.getByLabel('Exclude my own views').check()
   await showing(3)
-  // The drop-off chart's table: each page with the views that reached it.
-  const rows = panel.locator('.chart.pages table tbody tr')
-  await eventually('the drop-off without the own view', async () => {
-    const got = await rows.evaluateAll((trs) => trs.map((tr) => [tr.querySelector('th')?.textContent, tr.querySelector('td')?.textContent]))
-    const want = without.pages.map((pg) => [String(pg.page), String(pg.views)])
-    return JSON.stringify(got) === JSON.stringify(want) ? true : undefined
-  })
+  await eventually("the panel's recent opens without the own open", async () =>
+    JSON.stringify(await panelRows()) === JSON.stringify(wanted(without.recent)) ? true : undefined,
+  )
+  const names = await rows.locator('.open-by').allTextContents()
+  assert.deepEqual(names.map((n) => n.trim()), [notNamed, b.username, a.username], 'the panel names the two signed-in viewers only')
   const todayOpens = panel.locator('.chart.days table tbody tr').last().locator('td')
   assert.equal(await todayOpens.textContent(), '3', "today's opens without the owner's own view")
 })

@@ -117,9 +117,9 @@ func (a *api) reportPage(w http.ResponseWriter, r *http.Request) {
 
 // statsJSON is the answer of GET /api/decks/{id}/stats.
 type statsJSON struct {
-	Total int64           `json:"total"`
-	Days  []dayOpensJSON  `json:"days"`
-	Pages []pageViewsJSON `json:"pages"`
+	Total  int64          `json:"total"`
+	Days   []dayOpensJSON `json:"days"`
+	Recent []openJSON     `json:"recent"`
 }
 
 type dayOpensJSON struct {
@@ -127,9 +127,12 @@ type dayOpensJSON struct {
 	Opens int64  `json:"opens"`
 }
 
-type pageViewsJSON struct {
-	Page  int64 `json:"page"`
-	Views int64 `json:"views"`
+// openJSON is one of the latest opens. OpenedBy, the viewer's username,
+// is left out for an anonymous one.
+type openJSON struct {
+	OpenedAt string `json:"openedAt"`
+	Version  int64  `json:"version"`
+	OpenedBy string `json:"openedBy,omitempty"`
 }
 
 // statsQuery reads the query of the stats: version (a number, or absent
@@ -160,8 +163,8 @@ func statsQuery(r *http.Request) (version int, excludeOwn bool, tz time.Duration
 }
 
 // getStats answers the views of the caller's deck: the total, the opens of
-// each of the last decks.StatsDays local days (today last) and how many
-// views reached each page. Anyone but the owner, an admin too, gets the
+// each of the last decks.StatsDays local days (today last) and the latest
+// decks.StatsRecent opens with who opened each, if signed in. Anyone but the owner, an admin too, gets the
 // 404 a missing deck gets; signed out, the API's one 401 comes first. A
 // malformed query, or a version the deck does not have, is 400
 // invalid_request for the owner only.
@@ -185,12 +188,12 @@ func (a *api) getStats(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	out := statsJSON{Total: st.Total, Days: make([]dayOpensJSON, len(st.Days)), Pages: make([]pageViewsJSON, len(st.Pages))}
+	out := statsJSON{Total: st.Total, Days: make([]dayOpensJSON, len(st.Days)), Recent: make([]openJSON, len(st.Recent))}
 	for i, d := range st.Days {
 		out.Days[i] = dayOpensJSON{Date: d.Day, Opens: d.Count}
 	}
-	for i, p := range st.Pages {
-		out.Pages[i] = pageViewsJSON{Page: p.Page, Views: p.Views}
+	for i, o := range st.Recent {
+		out.Recent[i] = openJSON{OpenedAt: o.ViewedAt.UTC().Format(time.RFC3339), Version: o.Version, OpenedBy: o.Username}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

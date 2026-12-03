@@ -10,9 +10,12 @@ import FormError from '../atoms/FormError.vue'
 import BarChart from '../molecules/BarChart.vue'
 
 // The views of a deck, for its owner: how many times it was opened, the
-// opens of each of the last 30 days, and how far the views got (the views
-// that reached each page). The owner may count one version (from versions,
-// the deck's history) or all, and leave out their own views. It asks the
+// opens of each of the last 30 days, and who opened it when (the latest
+// opens, newest first, each with the viewer's username, or not named when
+// they were signed out, came with a share link or have since been deleted,
+// and the version opened).
+// The owner may count one version (from versions, the deck's history) or
+// all, and leave out their own views. It asks the
 // API itself, again on every change of the choices, so only mount it for
 // the deck's owner: anyone else gets a 404. Days are the viewer's local
 // days. A failed load offers a retry; while a new answer is on its way the
@@ -35,6 +38,13 @@ const numberFormat = new Intl.NumberFormat(locale)
 const format = (n: number) => numberFormat.format(n)
 const longDay = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })
 const shortDay = new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' })
+const moment = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+
+// An RFC 3339 time in the viewer's own time zone, or as given if it is not one.
+function at(time: string): string {
+  const d = new Date(time)
+  return Number.isNaN(d.getTime()) ? time : moment.format(d)
+}
 
 // A YYYY-MM-DD day is a local date, not midnight UTC.
 function day(date: string): Date | null {
@@ -48,7 +58,7 @@ const dayBars = computed(() =>
     return { label: d ? longDay.format(d) : date, short: d ? shortDay.format(d) : date, value: opens }
   }),
 )
-const pageBars = computed(() => (stats.value?.pages ?? []).map(({ page, views }) => ({ label: String(page), value: views })))
+const recent = computed(() => stats.value?.recent ?? [])
 
 // Only the newest load may change the panel, when a choice changes while
 // one is still in flight.
@@ -110,17 +120,19 @@ watch([() => props.deckId, version, excludeOwn], load, { immediate: true })
           :format="format"
         />
       </section>
-      <section v-if="pageBars.length > 0" class="chart pages" :aria-labelledby="`${id}-pages`">
-        <AppHeading :id="`${id}-pages`" :level="3" size="lg">{{ t('stats.pages.title') }}</AppHeading>
-        <p class="lead">{{ t('stats.pages.lead') }}</p>
-        <BarChart
-          :caption="t('stats.pages.title')"
-          :label-heading="t('stats.pages.page')"
-          :value-heading="t('stats.pages.views')"
-          :bars="pageBars"
-          :ticks="12"
-          :format="format"
-        />
+      <section v-if="recent.length > 0" class="chart recent" :aria-labelledby="`${id}-recent`">
+        <AppHeading :id="`${id}-recent`" :level="3" size="lg">{{ t('stats.recent.title') }}</AppHeading>
+        <p class="lead">{{ t('stats.recent.lead') }}</p>
+        <ol class="opens">
+          <li v-for="(open, i) in recent" :key="i" class="open">
+            <span v-if="open.openedBy" class="open-by">{{ open.openedBy }}</span>
+            <span v-else class="open-by anonymous">{{ t('stats.recent.anonymous') }}</span>
+            <span class="open-meta">
+              <time class="open-at" :datetime="open.openedAt">{{ at(open.openedAt) }}</time>
+              <span class="open-version">{{ t('deck.version.number', { n: open.version }) }}</span>
+            </span>
+          </li>
+        </ol>
       </section>
     </div>
   </section>
@@ -215,5 +227,48 @@ watch([() => props.deckId, version, excludeOwn], load, { immediate: true })
   margin-top: calc(-1 * var(--space-2));
   color: var(--color-text-muted);
   font-size: var(--text-sm);
+}
+.opens {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* One open a row, between hairlines: who on the left, when and which
+   version on the right, wrapping under the name on a narrow screen. */
+.open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  min-height: var(--touch-min);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+.open:first-child {
+  border-top: none;
+  padding-top: var(--space-1);
+}
+.open:last-child {
+  padding-bottom: 0;
+}
+.open-by {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.open-by.anonymous {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+}
+.open-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 </style>

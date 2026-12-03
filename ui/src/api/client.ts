@@ -140,12 +140,14 @@ export interface SharedDeck {
 
 // The views of a deck, for its owner only. total counts every opening;
 // days are the last 30 local days, the oldest first, each with its opens
-// (date is YYYY-MM-DD); pages run from 1, each with the views that reached
-// it (their furthest page is that page or later), so they never rise.
+// (date is YYYY-MM-DD); recent are the latest 20 opens, the newest first,
+// each with when (RFC 3339, UTC), the version opened and the signed-in
+// viewer's username (left out when nobody signed in opened it: signed out,
+// with a share link, or a user deleted since).
 export interface DeckStats {
   total: number
   days: { date: string; opens: number }[]
-  pages: { page: number; views: number }[]
+  recent: { openedAt: string; version: number; openedBy?: string }[]
 }
 
 // What the stats count: one version (left out for every version), without

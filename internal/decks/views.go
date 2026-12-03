@@ -4,17 +4,21 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/identity"
 )
 
-// View is one opening of one version of a deck. It keeps no more than
-// what the owner's statistics need: no address, user agent, session, link
-// or token. FurthestPage is the furthest page the viewer reached, 1 or
-// more, and only ever goes up. UserID is the signed-in viewer, 0 for an
-// anonymous one (signed out, or a user deleted since).
+// View is one opening of one version of a deck. It keeps nothing of the
+// viewer but who it was, if signed in: no address, user agent, session,
+// link or token. FurthestPage is the furthest page the viewer reached, 1 or
+// more, and only ever goes up; the deck's page never reports the pages
+// turned inside the frame, so it is normally the page the view opened at,
+// and no statistic shows it.
+// UserID is the signed-in viewer, 0 for an anonymous one (signed out, or a
+// user deleted since).
 type View struct {
 	ID           int64
 	DeckID       string
@@ -39,12 +43,8 @@ type ViewCounts struct {
 	// Days counts the views at or after the since of the query by local
 	// day, the earliest first; days without views are left out.
 	Days []DayCount
-	// Pages counts the views by their FurthestPage, the lowest first;
-	// pages no view ended on are left out.
-	Pages []PageCount
-	// Versions are the numbers of the versions that have views, the lowest
-	// first.
-	Versions []int64
+	// Recent are the latest StatsRecent views, the newest first.
+	Recent []RecentView
 }
 
 // DayCount is the number of views on one local day, as "2006-01-02".
@@ -53,10 +53,13 @@ type DayCount struct {
 	Count int64
 }
 
-// PageCount is the number of views whose furthest page was Page.
-type PageCount struct {
-	Page  int64
-	Count int64
+// RecentView is one view as its deck's owner sees it: when, of which
+// version, and by whom. Username is the signed-in viewer's, "" for an
+// anonymous view (signed out, a share link, or a user deleted since).
+type RecentView struct {
+	ViewedAt time.Time
+	Version  int64
+	Username string
 }
 
 const (
@@ -65,6 +68,8 @@ const (
 	ViewHandleTTL = 12 * time.Hour
 	// StatsDays is how many local days Stats counts views by, today last.
 	StatsDays = 30
+	// StatsRecent is how many of the latest views Stats lists.
+	StatsRecent = 20
 
 	// purposeView keeps a view handle from being taken for a grant or a
 	// decks cookie, and back.
@@ -198,30 +203,23 @@ func (s *Service) pageCount(deckID, contentID string) (int64, error) {
 	return max(1, int64(len(Pages(md)))), nil
 }
 
-// Stats are the views of a deck for its owner.
+// Stats are the views of a deck for its owner. Pages turned inside the
+// frame are not recorded, so they say nothing of how far a view got.
 type Stats struct {
 	Total int64
 	// Days are the StatsDays local days up to today, the oldest first,
 	// with a Count (0 for a day without views) each.
 	Days []DayCount
-	// Pages are pages 1 to N, each with the views that reached it.
-	Pages []PageViews
-}
-
-// PageViews is how many views reached Page: their furthest page is Page
-// or later.
-type PageViews struct {
-	Page  int64
-	Views int64
+	// Recent are the latest StatsRecent views, the newest first.
+	Recent []RecentView
 }
 
 // Stats counts the views of the actor's deck: of version (0 for every
 // version), leaving out the actor's own when excludeOwn, with days in the
-// actor's tzOffset from UTC. Pages run to the version's page count; for
-// every version, to the most pages of the versions that have views, or the
-// furthest page a view reached when that is more. Only the owner may read
-// them; anyone else, an admin too, gets ErrNotFound, as for a missing deck.
-// A version the deck does not have gives ErrInvalidVersion.
+// actor's tzOffset from UTC, and lists the latest of them with who opened
+// each (a signed-in viewer only). Only the owner may read them; anyone
+// else, an admin too, gets ErrNotFound, as for a missing deck. A version
+// the deck does not have gives ErrInvalidVersion.
 func (vs *Views) Stats(ctx context.Context, actor identity.User, deckID string, version int, excludeOwn bool, tzOffset time.Duration) (Stats, error) {
 	s := vs.svc
 	d, err := s.owned(ctx, actor, deckID)
@@ -231,16 +229,14 @@ func (vs *Views) Stats(ctx context.Context, actor identity.User, deckID string, 
 	if version < 0 {
 		return Stats{}, ErrInvalidVersion
 	}
-	versions, err := s.repo.ListVersions(ctx, d.ID)
-	if err != nil {
-		return Stats{}, err
-	}
-	content := map[int64]string{}
-	for _, v := range versions {
-		content[int64(v.Number)] = v.ContentID
-	}
-	if _, ok := content[int64(version)]; version > 0 && !ok {
-		return Stats{}, ErrInvalidVersion
+	if version > 0 {
+		versions, err := s.repo.ListVersions(ctx, d.ID)
+		if err != nil {
+			return Stats{}, err
+		}
+		if !slices.ContainsFunc(versions, func(v Version) bool { return v.Number == version }) {
+			return Stats{}, ErrInvalidVersion
+		}
 	}
 
 	y, m, day := s.now().UTC().Add(tzOffset).Date()
@@ -254,27 +250,7 @@ func (vs *Views) Stats(ctx context.Context, actor identity.User, deckID string, 
 		return Stats{}, err
 	}
 
-	var n int64
-	measured := c.Versions
-	if version > 0 {
-		measured = []int64{int64(version)}
-	}
-	for _, number := range measured {
-		contentID, ok := content[number]
-		if !ok {
-			continue
-		}
-		count, err := s.pageCount(d.ID, contentID)
-		if err != nil {
-			return Stats{}, err
-		}
-		n = max(n, count)
-	}
-	if version == 0 && len(c.Pages) > 0 {
-		n = max(n, c.Pages[len(c.Pages)-1].Page)
-	}
-
-	st := Stats{Total: c.Total, Days: make([]DayCount, StatsDays), Pages: make([]PageViews, n)}
+	st := Stats{Total: c.Total, Days: make([]DayCount, StatsDays), Recent: c.Recent}
 	byDay := map[string]int64{}
 	for _, dc := range c.Days {
 		byDay[dc.Day] = dc.Count
@@ -282,15 +258,6 @@ func (vs *Views) Stats(ctx context.Context, actor identity.User, deckID string, 
 	for i := range st.Days {
 		key := first.AddDate(0, 0, i).Format(time.DateOnly)
 		st.Days[i] = DayCount{Day: key, Count: byDay[key]}
-	}
-	// A view counts on every page up to its furthest one.
-	for i := range st.Pages {
-		st.Pages[i].Page = int64(i + 1)
-	}
-	for _, pc := range c.Pages {
-		for p := int64(1); p <= min(pc.Page, n); p++ {
-			st.Pages[p-1].Views += pc.Count
-		}
 	}
 	return st, nil
 }

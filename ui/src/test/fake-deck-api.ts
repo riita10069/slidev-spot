@@ -97,27 +97,36 @@ function versionsOf(me: Me, d: Deck): DeckVersion[] {
 }
 
 // The first sample deck's views: 30 days to 2026-11-30 with a busy week
-// after each version, and 12 pages that fewer and fewer views reach (every
-// view reaches page 1, so its count is the total).
+// after each version, and the latest opens, newest first, across its three
+// versions: some by aiko (who owns it, so leaving out the owner's own views
+// drops them), some not named (signed out, with a share link, or a user
+// deleted since), and one long username, to see that a row wraps.
 const dailyOpens = [0, 1, 0, 2, 0, 0, 1, 3, 5, 4, 2, 1, 0, 0, 1, 0, 2, 6, 9, 7, 4, 2, 3, 1, 0, 0, 4, 8, 12, 6]
-const reached = [96, 90, 84, 77, 69, 60, 51, 42, 35, 29, 24, 20]
 export const sampleStats: DeckStats = {
   total: 96,
   days: dailyOpens.map((opens, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, opens })),
-  pages: reached.map((views, i) => ({ page: i + 1, views })),
+  recent: [
+    { openedAt: '2026-11-30T18:42:00Z', version: 3, openedBy: 'ben' },
+    { openedAt: '2026-11-30T16:05:00Z', version: 3 },
+    { openedAt: '2026-11-30T13:20:00Z', version: 3, openedBy: 'aiko' },
+    { openedAt: '2026-11-28T09:15:00Z', version: 2, openedBy: 'hanako.yamada-retail-planning-osaka' },
+    { openedAt: '2026-11-27T22:48:00Z', version: 2 },
+    { openedAt: '2026-11-21T08:30:00Z', version: 1, openedBy: 'aiko' },
+  ],
 }
 
 // noStats are the views of a deck nobody opened yet.
-export const noStats: DeckStats = { total: 0, days: sampleStats.days.map((d) => ({ ...d, opens: 0 })), pages: [] }
+export const noStats: DeckStats = { total: 0, days: sampleStats.days.map((d) => ({ ...d, opens: 0 })), recent: [] }
 
-// scaled is stats with every count times f, rounded: what the fake shows
-// for one version, or without the viewer's own views.
-function scaled(st: DeckStats, f: number): DeckStats {
+// scaled is stats with every count times f, rounded, and only the recent
+// opens that keep accepts: what the fake shows for one version, or without the
+// viewer's own views.
+function scaled(st: DeckStats, f: number, keep: (open: DeckStats['recent'][number]) => boolean): DeckStats {
   const r = (n: number) => Math.round(n * f)
   return {
     total: r(st.total),
     days: st.days.map((d) => ({ ...d, opens: r(d.opens) })),
-    pages: st.pages.map((p) => ({ ...p, views: r(p.views) })),
+    recent: st.recent.filter(keep).map((o) => ({ ...o })),
   }
 }
 
@@ -190,7 +199,9 @@ const maxLinkTTL = 90 * 24 * 3600
 // it answers has a new viewKey, which POST /api/views records once. The
 // viewer's own decks have stats (share.stats by deck id, sampleStats for the
 // first sample deck, noStats for the rest): version n of N gets n / (1 + …
-// + N) of every count, and leaving out the viewer's own views 4/5 of them.
+// + N) of every count and only that version's recent opens, and leaving
+// out the viewer's own views 4/5 of the counts and none of the recent opens
+// by the viewer's username.
 export function fakeDeckFetch(
   me: Me,
   given: Deck[],
@@ -260,14 +271,19 @@ export function fakeDeckFetch(
       const params = new URLSearchParams(m[2] ?? '')
       const vs = history.get(deck.id)!
       let f = 1
+      let version: number | undefined
       if (params.has('version')) {
         const n = Number(params.get('version'))
         if (!vs.some((v) => v.version === n)) return fail(400, 'invalid_request')
         f = n / ((vs.length * (vs.length + 1)) / 2)
+        version = n
       }
-      if (params.get('excludeOwn') === '1') f *= 0.8
+      const excludeOwn = params.get('excludeOwn') === '1'
+      if (excludeOwn) f *= 0.8
       const st = share.stats?.[deck.id] ?? (deck.id === sampleDecks[0]!.id ? sampleStats : noStats)
-      return reply(200, scaled(st, f))
+      const keep = (o: DeckStats['recent'][number]) =>
+        (version === undefined || o.version === version) && !(excludeOwn && o.openedBy === me.username)
+      return reply(200, scaled(st, f, keep))
     }
     if ((m = path.match(/^\/api\/decks\/([^/]+)\/(versions|rollback)(?:\/([^/]+))?$/))) {
       const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))

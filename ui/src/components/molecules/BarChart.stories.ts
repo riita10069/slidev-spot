@@ -2,9 +2,8 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { sampleStats } from '../../test/fake-deck-api'
 import BarChart from './BarChart.vue'
 
-// The first sample deck's opens of each day, and how far its views got.
+// The first sample deck's opens of each day.
 const days = sampleStats.days.map(({ date, opens }) => ({ label: date, short: date.slice(5).replace('-', '/'), value: opens }))
-const pages = sampleStats.pages.map(({ page, views }) => ({ label: String(page), value: views }))
 
 const meta = {
   title: 'Molecules/BarChart',
@@ -24,11 +23,18 @@ export const Days: Story = {}
 
 export const DaysDark: Story = { globals: { theme: 'dark' } }
 
-export const Pages: Story = {
-  args: { caption: 'How far viewers got', labelHeading: 'Page', valueHeading: 'Views', bars: pages, ticks: 12 },
+// A dozen made-up bars with every label shown.
+export const ManyBars: Story = {
+  args: {
+    caption: 'Cups of coffee per hour',
+    labelHeading: 'Hour',
+    valueHeading: 'Cups',
+    bars: [3, 9, 14, 11, 7, 12, 6, 4, 8, 10, 5, 2].map((value, i) => ({ label: `${i + 8}:00`, value })),
+    ticks: 12,
+  },
 }
 
-export const PagesDark: Story = { ...Pages, globals: { theme: 'dark' } }
+export const ManyBarsDark: Story = { ...ManyBars, globals: { theme: 'dark' } }
 
 // Japanese labels under the bars, on a phone: at most six of them, none cut.
 export const JapaneseMobile: Story = {
@@ -41,12 +47,12 @@ export const JapaneseMobile: Story = {
   globals: { locale: 'ja', viewport: { value: 'mobile1' } },
 }
 
-// Many pages: every few get a label.
-export const ManyPages: Story = {
+// Many bars: every few get a label.
+export const ManyLabels: Story = {
   args: {
-    caption: 'How far viewers got',
-    labelHeading: 'Page',
-    valueHeading: 'Views',
+    caption: 'Made-up counts',
+    labelHeading: 'Item',
+    valueHeading: 'Count',
     bars: Array.from({ length: 40 }, (_, i) => ({ label: String(i + 1), value: 200 - i * 4 })),
     ticks: 12,
   },
