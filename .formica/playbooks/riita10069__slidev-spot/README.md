@@ -102,6 +102,8 @@ publish u-ben team-theme ben-theme
 
 応答の速さを確かめるときは、timed の probe で、名乗った利用者として GET の時間を測る。一度目は捨て、残りの中央値と最大を出す。
 
+MCP を利用者として呼ぶときは、mcp-as の probe を使う。args は利用者 (u-aiko、u-ben、u-chika か admin)、tool の名前 (tools/list なら一覧)、JSON の引数の順。token は e2e/token.mjs が MCP の OAuth で取る。名乗らずに呼ぶときは mcp の probe で、断られること (401 と WWW-Authenticate) を確かめる。
+
 名乗った人ごとの振る舞いを確かめるときは、as の probe で、決めた利用者として API に一つ要求を送る。args は利用者 (admin か u-aiko、u-ben、u-chika)、method、path、JSON の本文の順。自分の資料の版の一覧、版を戻す、見せる範囲を変える、ほかの人には見えない、といった振る舞いに使う。2xx でなければ exit 1 で終わるので、断られることを確かめる step は expect に failed を書く。
 
 ```
