@@ -41,6 +41,7 @@
     "manual/ai-agent.md",
     "manual/design.md",
     "e2e/publish.mjs",
+    "e2e/as.mjs",
     "e2e/session.mjs",
     "e2e/timed.mjs",
     "e2e/sql.mjs"
@@ -137,6 +138,12 @@
       "name": "timed",
       "kind": "exec",
       "command": "node \"$FORMICA_PLAYBOOK/e2e/timed.mjs\" \"$BASE\" {*}",
+      "timeoutSeconds": 120
+    },
+    {
+      "name": "as",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/as.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120
     },
     {
