@@ -45,7 +45,8 @@ type Options struct {
 // HEAD requests are served from ui behind the page gate (see pages). With
 // an OIDC provider, /auth/oidc/start and /auth/oidc/callback sign in
 // through it (see sso.go). With an OAuth service, /oauth/register,
-// /oauth/authorize and /oauth/token are its endpoints (see oauth.go).
+// /oauth/authorize and /oauth/token are its endpoints and its metadata is
+// under /.well-known (see oauth.go), and /api takes its access tokens.
 // /cli/slidev-spot.tgz is the packed CLI, public
 // so npx can fetch it before anyone has a token (see cliTarball).
 // Requests that pages on other origins make are refused (see isolate).
@@ -83,7 +84,11 @@ func New(o Options) http.Handler {
 		newOAuth(o.OAuth, api, o.OIDC != nil, log).routes(mux)
 	}
 	mux.Handle("GET "+cliTarballPath, cliTarball(o.CLITarball))
-	mux.Handle("GET /", pages(ui, api, o.OIDC != nil))
+	var wellKnown map[string][]byte
+	if o.OAuth != nil {
+		wellKnown = oauthMetadata(o.OAuth, api.publicURL)
+	}
+	mux.Handle("GET /", pages(ui, api, o.OIDC != nil, wellKnown))
 	// /api goes to the API before any routing, whatever the method, so the
 	// API's session check answers every path under it the same way.
 	return logRequests(log, isolate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -136,21 +141,26 @@ const signInPath = "/signin"
 // of a share link, served to everyone without looking at the token (see
 // sharedPage);
 // /signin itself is served to them, and redirects a signed-in visitor to /.
-// Paths under /.well-known, where nothing is published yet, are a plain 404
-// to everyone.
+// Under /.well-known, the OAuth metadata documents in wellKnown (by path;
+// see oauthMetadata) are served to everyone, and every other path is a
+// plain 404 to everyone.
 // With sso set, <html> also gets data-sso="on", so the UI knows to offer
 // single sign-on without asking.
-func pages(ui fs.FS, a *api, sso bool) http.HandlerFunc {
+func pages(ui fs.FS, a *api, sso bool, wellKnown map[string][]byte) http.HandlerFunc {
 	marks := ""
 	if sso {
 		marks = ` data-sso="on"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		// Nothing is published under /.well-known yet. A client probing
-		// there (an OAuth client looking for metadata) gets a plain 404,
-		// not the sign-in page it would read as a 200.
+		// Only the OAuth metadata is published under /.well-known, at its
+		// exact paths. A client probing for anything else there gets a
+		// plain 404, not the sign-in page it would read as a 200.
 		if name == ".well-known" || strings.HasPrefix(name, ".well-known/") {
+			if doc, ok := wellKnown[r.URL.Path]; ok {
+				serveMetadata(w, doc)
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}

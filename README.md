@@ -147,7 +147,8 @@ A multipart publish (`POST /api/decks`) is the one body that is not JSON; with t
 A client that is not a browser (curl, a script) sends neither header and is not refused for its origin, but a request with a body must still be JSON
 (with curl, `-H 'Content-Type: application/json'` next to `-d`). The API sends no CORS headers.
 
-A script, the CLI or an AI agent can use a personal API token instead of the cookie: `Authorization: Bearer ssp_...` (the scheme in any case).
+A script, the CLI or an AI agent can use a personal API token instead of the cookie: `Authorization: Bearer ssp_...` (the scheme in any case),
+or an OAuth access token on the deck routes (see [OAuth for AI agents](#oauth-for-ai-agents)).
 Anyone signed in makes and revokes their own tokens on the Settings screen (`/settings`, linked from the header); a new token is shown there once
 and never again: the server stores only its SHA-256 hash, so a lost token cannot be shown again, only revoked and replaced.
 The token acts as the user who made it, the cookie is then ignored, and no `Origin`, `Referer` or JSON check applies, since a browser never
@@ -219,7 +220,18 @@ An unknown, expired or revoked link shows the same "This link has expired, was r
 ### OAuth for AI agents
 
 slidev-spot is its own OAuth 2.1 authorization server, so an MCP client or another agent can act for a user without a personal token.
-The metadata that points clients at it (`/.well-known/oauth-authorization-server`) is not published yet, and `/api` does not take its access tokens yet; the endpoints are:
+A client finds it through the metadata, served signed in or not as JSON with `Cache-Control: public, max-age=300`
+(and, like every app path, without CORS: a fetch from a page on another origin is refused):
+`GET /.well-known/oauth-authorization-server` (RFC 8414: `issuer` is `PUBLIC_URL` without a trailing slash, the three endpoints below,
+`response_types_supported` `["code"]`, `grant_types_supported` `["authorization_code","refresh_token"]`, `code_challenge_methods_supported` `["S256"]`,
+`token_endpoint_auth_methods_supported` `["none","client_secret_post","client_secret_basic"]`, `scopes_supported` `["decks"]`), and
+`GET /.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (RFC 9728: `resource` is `PUBLIC_URL/mcp`,
+`authorization_servers` `[PUBLIC_URL]`, `scopes_supported` `["decks"]`, `bearer_methods_supported` `["header"]`). Every other path under `/.well-known` is a plain `404`.
+
+An access token is also taken on `/api` as `Authorization: Bearer ...`, when it was issued without `resource` or for `PUBLIC_URL/api`
+(one for `PUBLIC_URL/mcp` alone gets `401 invalid_token`, as an expired or revoked one does). It acts as its user with the rights of a user,
+never an admin's, and reaches only `GET` and `POST /api/decks`, everything under `/api/decks/{id}`, `GET /api/me` and `GET /api/me/groups`;
+every other `/api` path (tokens, administration) answers `403 forbidden`. The endpoints are:
 
 | Endpoint | What it does |
 | --- | --- |

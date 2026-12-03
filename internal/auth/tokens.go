@@ -71,7 +71,14 @@ func (s *Service) AuthenticateToken(ctx context.Context, raw string) (identity.U
 	if err != nil {
 		return identity.User{}, err
 	}
-	u, err := s.repo.GetUserByID(ctx, userID)
+	return s.TokenUser(ctx, userID)
+}
+
+// TokenUser returns the user with the id that a token checked elsewhere (an
+// OAuth access token) acts as, or ErrInvalidToken when that account is
+// gone. The user carries no PasswordHash.
+func (s *Service) TokenUser(ctx context.Context, id int64) (identity.User, error) {
+	u, err := s.repo.GetUserByID(ctx, id)
 	if errors.Is(err, identity.ErrNotFound) {
 		return identity.User{}, ErrInvalidToken
 	}

@@ -20,8 +20,8 @@ import (
 )
 
 // The OAuth endpoints of the authorization server (see internal/oauth).
-// They exist only when Options.OAuth is set. The metadata that points
-// clients at them is not published yet, so /.well-known stays a 404.
+// They exist only when Options.OAuth is set, and so does the metadata that
+// points clients at them (see oauthMetadata).
 const (
 	oauthRegisterPath  = "/oauth/register"
 	oauthAuthorizePath = "/oauth/authorize"
@@ -29,6 +29,83 @@ const (
 	oauthContinuePath  = "/oauth/authorize/continue"
 	oauthTokenPath     = "/oauth/token"
 )
+
+// Where the metadata is published: the authorization server's (RFC 8414)
+// and the protected resource's (RFC 9728), at the root and under the path
+// of the resource, /mcp, where an MCP client looks first.
+const (
+	authServerMetadataPath = "/.well-known/oauth-authorization-server"
+	resourceMetadataPath   = "/.well-known/oauth-protected-resource"
+)
+
+// metadataCacheControl lets a client or a proxy keep a metadata document for
+// a few minutes; it is the same for everyone and changes only with
+// PUBLIC_URL.
+const metadataCacheControl = "public, max-age=300"
+
+type authServerMetadata struct {
+	Issuer                   string             `json:"issuer"`
+	AuthorizationEndpoint    string             `json:"authorization_endpoint"`
+	TokenEndpoint            string             `json:"token_endpoint"`
+	RegistrationEndpoint     string             `json:"registration_endpoint"`
+	ResponseTypes            []string           `json:"response_types_supported"`
+	GrantTypes               []string           `json:"grant_types_supported"`
+	CodeChallengeMethods     []string           `json:"code_challenge_methods_supported"`
+	TokenEndpointAuthMethods []oauth.AuthMethod `json:"token_endpoint_auth_methods_supported"`
+	Scopes                   []string           `json:"scopes_supported"`
+}
+
+type resourceMetadata struct {
+	Resource             string   `json:"resource"`
+	AuthorizationServers []string `json:"authorization_servers"`
+	Scopes               []string `json:"scopes_supported"`
+	BearerMethods        []string `json:"bearer_methods_supported"`
+}
+
+// oauthMetadata returns the metadata documents by their paths, for the
+// server at publicURL (without a trailing slash, the issuer). The resource
+// is the MCP server; the deck API takes the same tokens but is not
+// advertised.
+func oauthMetadata(svc *oauth.Service, publicURL string) map[string][]byte {
+	mustJSON := func(v any) []byte {
+		b, err := json.Marshal(v)
+		if err != nil {
+			panic(err) // plain strings and slices of them
+		}
+		return append(b, '\n')
+	}
+	server := mustJSON(authServerMetadata{
+		Issuer:                   publicURL,
+		AuthorizationEndpoint:    publicURL + oauthAuthorizePath,
+		TokenEndpoint:            publicURL + oauthTokenPath,
+		RegistrationEndpoint:     publicURL + oauthRegisterPath,
+		ResponseTypes:            []string{"code"},
+		GrantTypes:               []string{"authorization_code", "refresh_token"},
+		CodeChallengeMethods:     []string{"S256"},
+		TokenEndpointAuthMethods: []oauth.AuthMethod{oauth.AuthNone, oauth.AuthSecretPost, oauth.AuthSecretBasic},
+		Scopes:                   []string{oauth.Scope},
+	})
+	resource := mustJSON(resourceMetadata{
+		Resource:             svc.MCPResource(),
+		AuthorizationServers: []string{publicURL},
+		Scopes:               []string{oauth.Scope},
+		BearerMethods:        []string{"header"},
+	})
+	return map[string][]byte{
+		authServerMetadataPath:        server,
+		resourceMetadataPath:          resource,
+		resourceMetadataPath + "/mcp": resource,
+	}
+}
+
+// serveMetadata answers with a metadata document.
+func serveMetadata(w http.ResponseWriter, doc []byte) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", metadataCacheControl)
+	w.Write(doc)
+}
 
 // authorizationTTL is how long a user has from the consent page to the
 // redirect back to the client; maxAuthorizations bounds the requests kept
