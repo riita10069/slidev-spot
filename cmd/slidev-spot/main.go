@@ -89,6 +89,7 @@ func run(start time.Time, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	views := decks.NewViews(deckService, grants)
 	// Before serving, so no upload is being written.
 	// A failure leaves only unused files behind, so the server still starts.
 	removed, err := deckService.Sweep(ctx)
@@ -140,6 +141,7 @@ func run(start time.Time, log *slog.Logger) error {
 			PublicURL:  cfg.PublicURL,
 			DecksURL:   cfg.DecksURL,
 			Grants:     grants,
+			Views:      views,
 			OIDC:       provider,
 			OAuth:      oauthService,
 			CLITarball: web.CLITarball(),

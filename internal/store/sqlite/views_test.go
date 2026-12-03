@@ -200,37 +200,43 @@ func TestViewStats(t *testing.T) {
 		want   decks.ViewCounts
 	}{
 		{"all", decks.ViewFilter{}, jst, decks.ViewCounts{
-			Total: 5,
-			Days:  []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 2), day("2026-05-03", 1)},
-			Pages: []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
+			Total:    5,
+			Days:     []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 2), day("2026-05-03", 1)},
+			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
+			Versions: []int64{1, 2},
 		}},
 		{"UTC", decks.ViewFilter{}, 0, decks.ViewCounts{
-			Total: 5,
-			Days:  []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
-			Pages: []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
+			Total:    5,
+			Days:     []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
+			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
+			Versions: []int64{1, 2},
 		}},
 		{"UTC-10", decks.ViewFilter{}, -10 * time.Hour, decks.ViewCounts{
-			Total: 5,
-			Days:  []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
-			Pages: []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
+			Total:    5,
+			Days:     []decks.DayCount{day("2026-05-01", 3), day("2026-05-02", 1)},
+			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 2)},
+			Versions: []int64{1, 2},
 		}},
 		{"version 1", decks.ViewFilter{Version: 1}, jst, decks.ViewCounts{
-			Total: 2,
-			Days:  []decks.DayCount{day("2026-05-01", 1)},
-			Pages: []decks.PageCount{page(2, 1), page(5, 1)},
+			Total:    2,
+			Days:     []decks.DayCount{day("2026-05-01", 1)},
+			Pages:    []decks.PageCount{page(2, 1), page(5, 1)},
+			Versions: []int64{1},
 		}},
 		{"without the owner", decks.ViewFilter{ExcludeUserID: alice.ID}, jst, decks.ViewCounts{
-			Total: 4,
-			Days:  []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 1), day("2026-05-03", 1)},
-			Pages: []decks.PageCount{page(1, 1), page(2, 2), page(5, 1)},
+			Total:    4,
+			Days:     []decks.DayCount{day("2026-05-01", 1), day("2026-05-02", 1), day("2026-05-03", 1)},
+			Pages:    []decks.PageCount{page(1, 1), page(2, 2), page(5, 1)},
+			Versions: []int64{1, 2},
 		}},
 		{"version 2 without bob", decks.ViewFilter{Version: 2, ExcludeUserID: bob.ID}, jst, decks.ViewCounts{
-			Total: 2,
-			Days:  []decks.DayCount{day("2026-05-02", 2)},
-			Pages: []decks.PageCount{page(2, 1), page(5, 1)},
+			Total:    2,
+			Days:     []decks.DayCount{day("2026-05-02", 2)},
+			Pages:    []decks.PageCount{page(2, 1), page(5, 1)},
+			Versions: []int64{2},
 		}},
 		{"a version without views", decks.ViewFilter{Version: 3}, jst, decks.ViewCounts{
-			Days: []decks.DayCount{}, Pages: []decks.PageCount{},
+			Days: []decks.DayCount{}, Pages: []decks.PageCount{}, Versions: []int64{},
 		}},
 	} {
 		got, err := s.ViewStats(ctx, "pitch", tt.filter, since, tt.offset)

@@ -32,7 +32,7 @@ func (s *Store) ViewStats(ctx context.Context, deckID string, f decks.ViewFilter
 	// The filter's zero values match every row.
 	where := ` FROM deck_views WHERE deck_id = ?1 AND (?2 = 0 OR version = ?2) AND (?3 = 0 OR user_id IS NULL OR user_id <> ?3)`
 	args := []any{deckID, f.Version, f.ExcludeUserID}
-	c := decks.ViewCounts{Days: []decks.DayCount{}, Pages: []decks.PageCount{}}
+	c := decks.ViewCounts{Days: []decks.DayCount{}, Pages: []decks.PageCount{}, Versions: []int64{}}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*)`+where, args...).Scan(&c.Total); err != nil {
 		return decks.ViewCounts{}, err
 	}
@@ -54,6 +54,15 @@ func (s *Store) ViewStats(ctx context.Context, deckID string, f decks.ViewFilter
 			c.Pages = append(c.Pages, p)
 			return err
 		})
+	if err != nil {
+		return decks.ViewCounts{}, err
+	}
+	err = s.each(ctx, `SELECT DISTINCT version`+where+` ORDER BY version`, args, func(rows *sql.Rows) error {
+		var v int64
+		err := rows.Scan(&v)
+		c.Versions = append(c.Versions, v)
+		return err
+	})
 	if err != nil {
 		return decks.ViewCounts{}, err
 	}
