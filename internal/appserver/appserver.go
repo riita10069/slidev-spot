@@ -20,6 +20,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/mcp"
 	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 )
@@ -46,7 +47,8 @@ type Options struct {
 // an OIDC provider, /auth/oidc/start and /auth/oidc/callback sign in
 // through it (see sso.go). With an OAuth service, /oauth/register,
 // /oauth/authorize and /oauth/token are its endpoints and its metadata is
-// under /.well-known (see oauth.go), and /api takes its access tokens.
+// under /.well-known (see oauth.go), /api takes its access tokens, and
+// /mcp is the MCP server, which takes only its own (see internal/mcp).
 // /cli/slidev-spot.tgz is the packed CLI, public
 // so npx can fetch it before anyone has a token (see cliTarball).
 // Requests that pages on other origins make are refused (see isolate).
@@ -84,9 +86,13 @@ func New(o Options) http.Handler {
 		newOAuth(o.OAuth, api, o.OIDC != nil, log).routes(mux)
 	}
 	mux.Handle("GET "+cliTarballPath, cliTarball(o.CLITarball))
-	var wellKnown map[string][]byte
+	var (
+		wellKnown map[string][]byte
+		mcpServer http.Handler
+	)
 	if o.OAuth != nil {
 		wellKnown = oauthMetadata(o.OAuth, api.publicURL)
+		mcpServer = mcp.New(mcp.Options{Decks: o.Decks, Users: o.Users, OAuth: o.OAuth, PublicURL: o.PublicURL, Log: log})
 	}
 	mux.Handle("GET /", pages(ui, api, o.OIDC != nil, wellKnown))
 	// /api goes to the API before any routing, whatever the method, so the
@@ -94,6 +100,11 @@ func New(o Options) http.Handler {
 	return logRequests(log, isolate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 			api.ServeHTTP(w, r)
+			return
+		}
+		// /mcp too, whatever the method, so it answers 405 to all but POST.
+		if r.URL.Path == mcp.Path && mcpServer != nil {
+			mcpServer.ServeHTTP(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)

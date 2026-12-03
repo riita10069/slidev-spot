@@ -242,6 +242,24 @@ every other `/api` path (tokens, administration) answers `403 forbidden`. The en
 Codes, tokens, secrets, states and verifiers are never logged: a refused request logs `oauth request refused` with its `endpoint` and error `category` only.
 Expired codes and tokens are deleted within the hour.
 
+### MCP server
+
+`POST /mcp` is an MCP server (Streamable HTTP, protocol 2025-11-25, 2025-06-18 or 2025-03-26) for the OAuth access tokens above,
+issued without `resource` or for `PUBLIC_URL/mcp`. Every request needs `Authorization: Bearer <access token>`; no token, a session cookie,
+a personal `ssp_` token, a token for `PUBLIC_URL/api` alone, and an expired or revoked one get `401` with
+`WWW-Authenticate: Bearer resource_metadata="PUBLIC_URL/.well-known/oauth-protected-resource/mcp", scope="decks"` (plus `error="invalid_token"` when a token was sent).
+It is stateless: one JSON reply per request (`application/json`), no `Mcp-Session-Id`, no event stream (`GET` and `DELETE /mcp` are `405`), no batches.
+The tools act as the token's user with the rights of a user, under the same visibility rule as the app:
+
+| Tool | Arguments | Answer |
+| --- | --- | --- |
+| `search_decks` | `query`, `tag` (one of them at least) | Up to 20 `{id, title, tags, url, snippet}` of the decks the user may see, as `GET /api/decks?q=`, and `more` when there are others. |
+| `read_deck` | `deck_id`, `from_page`, `to_page` | `{id, title, url, page_count, pages: [{page, url, markdown}]}`, each page's `url` being `PUBLIC_URL/decks/<id>/<n>`. About 100 KB of Markdown at most; `next_from_page` then says where to go on. |
+| `set_visibility` | `deck_id`, `level` (`private`, `groups`, `signed_in`, `public`), `groups` (names of the user's own groups; `local:<name>` or `idp:<name>` when two share a name) | `{id, level, groups}`. Only the owner may; an unknown group name gets the list of the user's groups. |
+
+A deck the user may not see and one that does not exist get the same error, byte for byte, in every tool. The log has one `mcp tool call` line
+per call with the tool and the user ID only, never the arguments or the token.
+
 ### Tokens from the command line
 
 The binary also makes a personal API token without a browser, for a script or an AI agent. It writes to the database in `DATA_DIR`

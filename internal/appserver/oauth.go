@@ -15,6 +15,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/config"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/mcp"
 	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 )
@@ -92,9 +93,9 @@ func oauthMetadata(svc *oauth.Service, publicURL string) map[string][]byte {
 		BearerMethods:        []string{"header"},
 	})
 	return map[string][]byte{
-		authServerMetadataPath:        server,
-		resourceMetadataPath:          resource,
-		resourceMetadataPath + "/mcp": resource,
+		authServerMetadataPath:   server,
+		resourceMetadataPath:     resource,
+		mcp.ResourceMetadataPath: resource,
 	}
 }
 
