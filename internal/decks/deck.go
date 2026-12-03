@@ -15,8 +15,8 @@ import (
 )
 
 // Deck is one published deck: the latest slides.md and built SPA its owner
-// put under this name. Publishing again under the same name keeps the ID and
-// points the deck at a new ContentID.
+// put under this name. Publishing again under the same name keeps the ID,
+// adds a new Version and points the deck at its ContentID.
 type Deck struct {
 	// ID is opaque and random (16 lowercase hex characters), safe in a URL.
 	ID      string
@@ -27,9 +27,12 @@ type Deck struct {
 	Title string
 	// Tags are read from slides.md (see Tags); never nil.
 	Tags []string
-	// ContentID names the directory of the current files; every publish
-	// gets a new one.
+	// ContentID names the directory of the latest version's files; every
+	// publish gets a new one.
 	ContentID string
+	// Version is the number of the latest version: 1 for the first
+	// publish, one more for each later one.
+	Version int
 	// Visibility is who besides the owner may see the deck (see VisibleTo).
 	Visibility Visibility
 	// GroupIDs are the deck's groups when Visibility is groups. GetDeck
@@ -37,6 +40,28 @@ type Deck struct {
 	GroupIDs  []int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// Version is one publish of a deck. It never changes once stored (only
+// Reindex gives a deck that predates tags its tags): its files stay under
+// its ContentID for as long as the deck exists.
+type Version struct {
+	DeckID string
+	// Number counts the deck's versions from 1, in the order published.
+	Number    int
+	ContentID string
+	// Title and Tags are what slides.md of this version said; Tags is
+	// never nil.
+	Title string
+	Tags  []string
+	// PublishedBy is the user who published it, and PublisherName that
+	// user's username.
+	PublishedBy   int64
+	PublisherName string
+	PublishedAt   time.Time
+	// RestoredFrom is the number of the version whose content this one
+	// brought back, or 0 when it was uploaded.
+	RestoredFrom int
 }
 
 var (

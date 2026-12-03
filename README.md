@@ -164,8 +164,8 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
-| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt","owner","visibility"}`. |
-| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it added a version to your deck of that name, both `{"id","name","title","tags","version","url","updatedAt","owner","visibility"}`; `version` is the number of the version this publish added (`1` for a new deck). Every deck answer carries `version`, the number of its latest version. |
+| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","version","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
 | `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to every caller who may see the deck, naming the deck, its owner and the caller; the decks origin checks the same rule again on every request. A deck you may not see and a missing one are the same `404 not_found`. Signed out (no valid session and no `Authorization` header), a `public` deck answers `200` with a grant for no one, and any other deck, hidden or missing, the same `401 unauthenticated` as every signed-out path. A deck starts `private` and keeps its visibility when published again. |
 | `GET /api/decks/{id}/visibility` | Who besides you may see your deck: `{"level","groups":[{"id","name","source"}]}`. `level` is `private` (only you), `groups` (the members of its groups), `signed_in` (anyone signed in) or `public` (anyone, signed out too); `groups` lists the deck's groups by name for the `groups` level and is `[]` otherwise. Someone else's deck and a missing one are the same `404 not_found`. |
@@ -303,7 +303,7 @@ The build's output, both of its streams, goes to standard error, and it does not
 |---|---|
 | `--url <url>` | The server (`http://` or `https://`), instead of `SLIDEV_SPOT_URL`. Trailing slashes are dropped. |
 | `--token <token>` | The API token, instead of `SLIDEV_SPOT_TOKEN`. It is sent only as `Authorization: Bearer` and never printed. |
-| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again replaces that deck. |
+| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again adds a new version of that deck. |
 | `--prebuilt <dist>` | Upload this already built SPA instead of running `slidev build`. It must have `index.html` at its root. |
 | `--tag <tag>` | `search` only: the decks with this tag. `--name` and `--prebuilt` are for `publish` only; the other command refuses them (`usage`). |
 | `--json` | Print exactly one JSON object on standard output, whatever happens, and nothing of the CLI's own on standard error. |
@@ -353,7 +353,8 @@ curl -H "Authorization: Bearer $T" -F name=my-talk -F slides=@slides.md -F dist=
 ```
 
 The title is the `title:` in the headmatter of `slides.md`, else its first `#` heading, else the name. Publishing the same name again keeps the
-deck's `id` and replaces its files. The `dist` streams into `DATA_DIR/decks` as it arrives, and `slides.md` is read into memory (it is at most 10 MiB) for its title and written there too; both are kept byte for byte, and nothing goes to `/tmp`
+deck's `id` and adds a new version: the deck shows the new files, and every earlier version stays as it was uploaded, with its own files, numbered
+`1`, `2`, `3`, ... in the order published. The `dist` streams into `DATA_DIR/decks` as it arrives, and `slides.md` is read into memory (it is at most 10 MiB) for its title and written there too; both are kept byte for byte, and nothing goes to `/tmp`
 (see [Where the data lives](#where-the-data-lives)).
 With the session cookie instead of a token, the request must carry an `Origin` (or `Referer`) on `PUBLIC_URL`'s origin, else `403 forbidden`.
 
@@ -421,15 +422,16 @@ DATA_DIR/
   slidev-spot.db               SQLite: users, groups, sessions, token hashes, decks and the grant key
   slidev-spot.db-wal, -shm     SQLite's write-ahead log, while the server runs
   decks/
-    <deck id>/<content id>/
+    <deck id>/<content id>/    one directory for each version of the deck
       slides.md                as it was uploaded
       dist/                    the unpacked build that the decks origin serves
     .staging/<random>/         an upload being written
 ```
 
-A publish writes the files to `.staging`, moves them into place as a new `<content id>` once they are complete, and then removes the deck's
-old content, so a deck being replaced serves its old files until the new ones are in place. On start, before it listens, the server removes whatever
-is left in `.staging` and any content the database does not name (from a crash in the middle of a publish), and logs `removed leftover deck files` when there was some.
+A publish writes the files to `.staging` and moves them into place as a new `<content id>` once they are complete; the earlier versions' content
+stays beside it, so a deck being published again serves its previous files until the new ones are in place. Decks stored before versions existed
+become their version 1 when the server starts after the upgrade. On start, before it listens, the server removes whatever
+is left in `.staging` and any content no version in the database names (from a crash in the middle of a publish), and logs `removed leftover deck files` when there was some.
 
 ## Development
 

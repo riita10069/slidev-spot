@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -165,11 +166,16 @@ func TestRepublishKeepsID(t *testing.T) {
 	f.now = f.now.Add(time.Minute)
 	second, created := f.publish(t, alice, "pitch", "# Second", decks.Entry{Name: "index.html", Body: "v2"})
 	if created || second.ID != first.ID || second.ContentID == first.ContentID || second.Title != "Second" ||
+		first.Version != 1 || second.Version != 2 ||
 		!second.CreatedAt.Equal(first.CreatedAt) || !second.UpdatedAt.Equal(f.now) {
 		t.Fatalf("republish = %+v, created %v; first %+v", second, created, first)
 	}
-	if _, err := os.Stat(f.storage.ContentDir(first.ID, first.ContentID)); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the old content is still there: %v", err)
+	// Version 1 keeps its files as they were uploaded.
+	old := f.storage.ContentDir(first.ID, first.ContentID)
+	for path, want := range map[string]string{"slides.md": "# First", "dist/index.html": "v1", "dist/old.js": "old"} {
+		if got := read(t, filepath.Join(old, filepath.FromSlash(path))); string(got) != want {
+			t.Errorf("version 1 %s = %q, want %q", path, got, want)
+		}
 	}
 	content := f.storage.ContentDir(second.ID, second.ContentID)
 	if got := read(t, filepath.Join(content, "dist", "index.html")); string(got) != "v2" {
@@ -183,6 +189,62 @@ func TestRepublishKeepsID(t *testing.T) {
 	upper, created := f.publish(t, alice, "Pitch", "# Upper")
 	if !created || upper.ID == first.ID {
 		t.Errorf("Pitch = %+v, created %v", upper, created)
+	}
+}
+
+// Versions and Version show a deck's versions to whoever may see the deck,
+// and nothing to anyone else.
+func TestVersions(t *testing.T) {
+	f := setup(t)
+	alice := f.user(t, "alice")
+	bob := f.user(t, "bob")
+	first, _ := f.publish(t, alice, "pitch", "---\ntags: [sales]\n---\n# First")
+	f.now = f.now.Add(time.Minute)
+	second, _ := f.publish(t, alice, "pitch", "# Second")
+
+	list, err := f.svc.Versions(f.ctx, as(alice), first.ID)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("Versions() = %+v, %v", list, err)
+	}
+	if v := list[0]; v.Number != 2 || v.ContentID != second.ContentID || v.Title != "Second" || len(v.Tags) != 0 ||
+		v.PublishedBy != alice.ID || v.PublisherName != "alice" || !v.PublishedAt.Equal(f.now) || v.RestoredFrom != 0 {
+		t.Errorf("Versions()[0] = %+v", v)
+	}
+	if v := list[1]; v.Number != 1 || v.ContentID != first.ContentID || v.Title != "First" ||
+		!reflect.DeepEqual(v.Tags, []string{"sales"}) || !v.PublishedAt.Equal(first.UpdatedAt) {
+		t.Errorf("Versions()[1] = %+v", v)
+	}
+	if v, err := f.svc.Version(f.ctx, as(alice), first.ID, 1); err != nil || !reflect.DeepEqual(v, list[1]) {
+		t.Errorf("Version(1) = %+v, %v; want %+v", v, err, list[1])
+	}
+
+	// A hidden deck, a missing deck and a missing version are all missing.
+	for name, call := range map[string]func() error{
+		"Versions of a hidden deck": func() error { _, err := f.svc.Versions(f.ctx, as(bob), first.ID); return err },
+		"Versions signed out":       func() error { _, err := f.svc.Versions(f.ctx, decks.Viewer{}, first.ID); return err },
+		"Versions of a missing deck": func() error {
+			_, err := f.svc.Versions(f.ctx, as(alice), "0123456789abcdef")
+			return err
+		},
+		"Version of a hidden deck": func() error { _, err := f.svc.Version(f.ctx, as(bob), first.ID, 1); return err },
+		"Version of a missing deck": func() error {
+			_, err := f.svc.Version(f.ctx, as(alice), "0123456789abcdef", 1)
+			return err
+		},
+		"a missing version": func() error { _, err := f.svc.Version(f.ctx, as(alice), first.ID, 3); return err },
+	} {
+		if err := call(); !errors.Is(err, decks.ErrNotFound) {
+			t.Errorf("%s: error = %v, want ErrNotFound", name, err)
+		}
+	}
+	if err := f.svc.SetVisibility(f.ctx, alice, first.ID, decks.VisibilitySignedIn, nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.svc.Versions(f.ctx, as(bob), first.ID); err != nil || len(list) != 2 {
+		t.Errorf("Versions() for bob of a signed-in deck = %+v, %v", list, err)
+	}
+	if v, err := f.svc.Version(f.ctx, as(bob), first.ID, 1); err != nil || v.Title != "First" {
+		t.Errorf("Version(1) for bob = %+v, %v", v, err)
 	}
 }
 
@@ -278,6 +340,7 @@ func TestSweep(t *testing.T) {
 	f := setup(t)
 	alice := f.user(t, "alice")
 	bob := f.user(t, "bob")
+	v1, _ := f.publish(t, alice, "keep", "# Keep 1")
 	keep, _ := f.publish(t, alice, "keep", "# Keep")
 	gone, _ := f.publish(t, bob, "gone", "# Gone")
 
@@ -302,14 +365,13 @@ func TestSweep(t *testing.T) {
 	if err != nil || n != 4 {
 		t.Errorf("Sweep() = %d, %v; want 4 removed", n, err)
 	}
-	want := []string{
-		".staging",
-		keep.ID,
-		keep.ID + "/" + keep.ContentID,
-		keep.ID + "/" + keep.ContentID + "/dist",
-		keep.ID + "/" + keep.ContentID + "/dist/index.html",
-		keep.ID + "/" + keep.ContentID + "/slides.md",
+	// Both versions of keep stay.
+	want := []string{".staging", keep.ID}
+	for _, c := range []string{v1.ContentID, keep.ContentID} {
+		dir := keep.ID + "/" + c
+		want = append(want, dir, dir+"/dist", dir+"/dist/index.html", dir+"/slides.md")
 	}
+	slices.Sort(want)
 	got := f.tree(t)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("after Sweep() the decks dir holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

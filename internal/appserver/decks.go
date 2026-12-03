@@ -33,12 +33,14 @@ const maxQueryBytes = 1024
 // fresh grant. Snippet, only on a list with q, is the slides.md text a
 // reader sees (the markup left out) around the first match. Owner says
 // whether the caller owns the deck; Visibility, only for the owner, is who
-// else may see it.
+// else may see it. Version is the number of the latest version, so a
+// publish answers the number of the version it added.
 type deckJSON struct {
 	ID         string          `json:"id"`
 	Name       string          `json:"name"`
 	Title      string          `json:"title"`
 	Tags       []string        `json:"tags"`
+	Version    int             `json:"version"`
 	URL        string          `json:"url"`
 	FrameURL   string          `json:"frameUrl,omitempty"`
 	UpdatedAt  string          `json:"updatedAt"`
@@ -59,6 +61,7 @@ func (a *api) toDeckJSON(ctx context.Context, caller identity.User, d decks.Deck
 		Name:      d.Name,
 		Title:     d.Title,
 		Tags:      tags,
+		Version:   d.Version,
 		URL:       a.publicURL + "/decks/" + d.ID,
 		UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339),
 		Owner:     caller.ID > 0 && caller.ID == d.OwnerID,
@@ -161,8 +164,8 @@ func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
 // dist streams into the upload's staging directory under DATA_DIR, and
 // slides.md (at most 10 MiB) is read for its title and written there; the
 // body is never buffered as a whole nor written to /tmp. Other fields are
-// ignored. It answers 201 for a new deck and 200 when it replaced the
-// files of the actor's deck of that name.
+// ignored. It answers 201 for a new deck and 200 when it added a version
+// to the actor's deck of that name.
 func (a *api) publishDeck(w http.ResponseWriter, r *http.Request) {
 	body := &limitHit{r: http.MaxBytesReader(w, r.Body, maxPublishBytes)}
 	r.Body = body

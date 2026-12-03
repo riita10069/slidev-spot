@@ -162,6 +162,29 @@ var migrations = []string{
 	);
 	CREATE INDEX share_links_deck_id ON share_links (deck_id);
 	CREATE INDEX share_links_expires_at ON share_links (expires_at);`,
+
+	// 8: deck versions. Every publish adds a row that never changes (but
+	// for the tags of a deck that predates them, which IndexDeck fills in
+	// once); its files stay under DATA_DIR/decks/<deck_id>/<content_id>. decks keeps
+	// the latest version's content, title and tags, and its number in
+	// version. restored_from is the number of the version a rollback
+	// brought back, NULL for an upload. Each deck stored before is its
+	// version 1, published by its owner when it was last updated.
+	`ALTER TABLE decks ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE deck_versions (
+		deck_id       TEXT NOT NULL REFERENCES decks (id) ON DELETE CASCADE,
+		version       INTEGER NOT NULL CHECK (version > 0),
+		content_id    TEXT NOT NULL,
+		title         TEXT NOT NULL,
+		tags          TEXT NOT NULL DEFAULT '[]',
+		published_by  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		published_at  INTEGER NOT NULL,
+		restored_from INTEGER,
+		PRIMARY KEY (deck_id, version)
+	);
+	CREATE INDEX deck_versions_published_by ON deck_versions (published_by);
+	INSERT INTO deck_versions (deck_id, version, content_id, title, tags, published_by, published_at)
+		SELECT id, 1, content_id, title, tags, owner_id, updated_at FROM decks;`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

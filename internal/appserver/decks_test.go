@@ -113,6 +113,7 @@ type deckReply struct {
 	Name       string          `json:"name"`
 	Title      string          `json:"title"`
 	Tags       []string        `json:"tags"`
+	Version    int             `json:"version"`
 	URL        string          `json:"url"`
 	FrameURL   string          `json:"frameUrl"`
 	UpdatedAt  string          `json:"updatedAt"`
@@ -157,11 +158,11 @@ func TestPublishWithToken(t *testing.T) {
 	want(t, r, http.StatusCreated, "")
 	first := decodeDeck(t, r)
 	if len(first.ID) != 16 || first.Name != "sales-pitch" || first.Title != "Sales pitch" ||
-		first.URL != appURL+"/decks/"+first.ID || first.UpdatedAt == "" {
+		first.URL != appURL+"/decks/"+first.ID || first.UpdatedAt == "" || first.Version != 1 {
 		t.Fatalf("POST /api/decks = %s", r.body)
 	}
 
-	// Parts in another order; the same name replaces the files.
+	// Parts in another order; the same name adds version 2 with new files.
 	r = f.publish(alice,
 		file("dist", "dist.tgz", tgz(t, "index.html", "<p>v2")),
 		file("slides", "slides.md", []byte("# Sales pitch v2")),
@@ -170,8 +171,8 @@ func TestPublishWithToken(t *testing.T) {
 	)
 	want(t, r, http.StatusOK, "")
 	second := decodeDeck(t, r)
-	if second.ID != first.ID || second.Title != "Sales pitch v2" {
-		t.Fatalf("republish = %s, want the same id %s", r.body, first.ID)
+	if second.ID != first.ID || second.Title != "Sales pitch v2" || second.Version != 2 {
+		t.Fatalf("republish = %s, want version 2 of the same id %s", r.body, first.ID)
 	}
 	d, err := f.decks.Get(t.Context(), decks.Viewer{UserID: mustUser(t, f, "alice").ID}, first.ID)
 	if err != nil {
@@ -182,7 +183,14 @@ func TestPublishWithToken(t *testing.T) {
 		t.Errorf("index.html = %q", b)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dist", "assets")); !os.IsNotExist(err) {
-		t.Errorf("the old files are still there: %v", err)
+		t.Errorf("version 1's files were carried over: %v", err)
+	}
+	v1, err := f.decks.Version(t.Context(), decks.Viewer{UserID: mustUser(t, f, "alice").ID}, first.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(decks.NewStorage(f.dir).ContentDir(d.ID, v1.ContentID), "dist", "assets", "app.js")); string(b) != "console.log(1)" {
+		t.Errorf("version 1's app.js = %q", b)
 	}
 	f.noStage()
 

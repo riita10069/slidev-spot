@@ -15,10 +15,10 @@ import (
 	"github.com/riita10069/slidev-spot/internal/identity"
 )
 
-const deckColumns = `id, owner_id, name, title, tags, content_id, created_at, updated_at, visibility`
+const deckColumns = `id, owner_id, name, title, tags, content_id, created_at, updated_at, visibility, version`
 
 // deckColumnsOf is deckColumns qualified by the table alias d.
-const deckColumnsOf = `d.id, d.owner_id, d.name, d.title, d.tags, d.content_id, d.created_at, d.updated_at, d.visibility`
+const deckColumnsOf = `d.id, d.owner_id, d.name, d.title, d.tags, d.content_id, d.created_at, d.updated_at, d.visibility, d.version`
 
 // scanDeck reads the deckColumns of row and then the extra columns.
 func scanDeck(row scanner, extra ...any) (decks.Deck, error) {
@@ -27,7 +27,7 @@ func scanDeck(row scanner, extra ...any) (decks.Deck, error) {
 		tags             string
 		created, updated int64
 	)
-	dest := append([]any{&d.ID, &d.OwnerID, &d.Name, &d.Title, &tags, &d.ContentID, &created, &updated, &d.Visibility}, extra...)
+	dest := append([]any{&d.ID, &d.OwnerID, &d.Name, &d.Title, &tags, &d.ContentID, &created, &updated, &d.Visibility, &d.Version}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return decks.Deck{}, err
 	}
@@ -151,36 +151,37 @@ func (s *Store) groups(ctx context.Context, query string, arg any) ([]identity.G
 	return groups, rows.Err()
 }
 
-// UpsertDeck implements decks.Repository. The read of the old content ID,
-// the write of the row and the replacement of the deck's search row run in
-// one transaction.
-func (s *Store) UpsertDeck(ctx context.Context, d decks.Deck, body string) (stored decks.Deck, prevContentID string, err error) {
+// UpsertDeck implements decks.Repository. The write of the row, the new
+// version and the replacement of the deck's search row run in one
+// transaction.
+func (s *Store) UpsertDeck(ctx context.Context, d decks.Deck, body string) (stored decks.Deck, err error) {
 	tags := d.Tags
 	if tags == nil {
 		tags = []string{}
 	}
 	tagsJSON, err := json.Marshal(tags)
 	if err != nil {
-		return decks.Deck{}, "", err
+		return decks.Deck{}, err
 	}
 	err = s.InTx(ctx, func(r auth.Repository) error {
 		tx := r.(*Store)
-		err := tx.db.QueryRowContext(ctx,
-			`SELECT content_id FROM decks WHERE owner_id = ? AND name = ?`, d.OwnerID, d.Name).Scan(&prevContentID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
 		stored, err = scanDeck(tx.db.QueryRowContext(ctx,
-			`INSERT INTO decks (`+deckColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private')
+			`INSERT INTO decks (`+deckColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'private', 1)
 			ON CONFLICT (owner_id, name) DO UPDATE SET
 				title = excluded.title, tags = excluded.tags, content_id = excluded.content_id,
-				updated_at = excluded.updated_at
+				updated_at = excluded.updated_at,
+				version = (SELECT COALESCE(MAX(v.version), 0) + 1 FROM deck_versions v WHERE v.deck_id = decks.id)
 			RETURNING `+deckColumns,
 			d.ID, d.OwnerID, d.Name, d.Title, string(tagsJSON), d.ContentID, millis(d.CreatedAt), millis(d.UpdatedAt)))
 		if errorCode(err) == sqlitelib.SQLITE_CONSTRAINT_FOREIGNKEY {
 			return decks.ErrNotFound
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.db.ExecContext(ctx, `INSERT INTO deck_versions
+			(deck_id, version, content_id, title, tags, published_by, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			stored.ID, stored.Version, stored.ContentID, stored.Title, string(tagsJSON), d.OwnerID, millis(d.UpdatedAt)); err != nil {
 			return err
 		}
 		if _, err := tx.db.ExecContext(ctx, `DELETE FROM deck_search WHERE deck_id = ?`, stored.ID); err != nil {
@@ -191,14 +192,69 @@ func (s *Store) UpsertDeck(ctx context.Context, d decks.Deck, body string) (stor
 		return err
 	})
 	if err != nil {
-		return decks.Deck{}, "", err
+		return decks.Deck{}, err
 	}
-	return stored, prevContentID, nil
+	return stored, nil
 }
 
 // GetDeck implements decks.Repository.
 func (s *Store) GetDeck(ctx context.Context, id string) (decks.Deck, error) {
 	return s.getDeck(ctx, `id = ?`, id)
+}
+
+const versionColumns = `v.deck_id, v.version, v.content_id, v.title, v.tags, v.published_by, u.username,
+	v.published_at, COALESCE(v.restored_from, 0)`
+
+// versionsQuery selects the versionColumns of the deck's versions; a
+// caller may append more conditions and an ORDER BY.
+const versionsQuery = `SELECT ` + versionColumns + ` FROM deck_versions v
+	JOIN users u ON u.id = v.published_by WHERE v.deck_id = ?`
+
+func scanVersion(row scanner) (decks.Version, error) {
+	var (
+		v         decks.Version
+		tags      string
+		published int64
+	)
+	if err := row.Scan(&v.DeckID, &v.Number, &v.ContentID, &v.Title, &tags, &v.PublishedBy, &v.PublisherName,
+		&published, &v.RestoredFrom); err != nil {
+		return decks.Version{}, err
+	}
+	if err := json.Unmarshal([]byte(tags), &v.Tags); err != nil {
+		return decks.Version{}, fmt.Errorf("deck %s version %d: tags: %w", v.DeckID, v.Number, err)
+	}
+	if v.Tags == nil {
+		v.Tags = []string{}
+	}
+	v.PublishedAt = fromMillis(published)
+	return v, nil
+}
+
+// ListVersions implements decks.Repository.
+func (s *Store) ListVersions(ctx context.Context, deckID string) ([]decks.Version, error) {
+	rows, err := s.db.QueryContext(ctx, versionsQuery+` ORDER BY v.version DESC`, deckID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []decks.Version{}
+	for rows.Next() {
+		v, err := scanVersion(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, v)
+	}
+	return list, rows.Err()
+}
+
+// GetVersion implements decks.Repository.
+func (s *Store) GetVersion(ctx context.Context, deckID string, n int) (decks.Version, error) {
+	v, err := scanVersion(s.db.QueryRowContext(ctx, versionsQuery+` AND v.version = ?`, deckID, n))
+	if errors.Is(err, sql.ErrNoRows) {
+		return decks.Version{}, decks.ErrNotFound
+	}
+	return v, err
 }
 
 // GetDeckByName implements decks.Repository.
@@ -327,6 +383,10 @@ func (s *Store) IndexDeck(ctx context.Context, id, contentID string, tags []stri
 		if err != nil {
 			return err
 		}
+		if _, err := tx.db.ExecContext(ctx, `UPDATE deck_versions SET tags = ? WHERE deck_id = ? AND content_id = ?`,
+			string(tagsJSON), id, contentID); err != nil {
+			return err
+		}
 		if _, err := tx.db.ExecContext(ctx, `DELETE FROM deck_search WHERE deck_id = ?`, id); err != nil {
 			return err
 		}
@@ -336,20 +396,21 @@ func (s *Store) IndexDeck(ctx context.Context, id, contentID string, tags []stri
 	})
 }
 
-// ContentIDs implements decks.Repository.
-func (s *Store) ContentIDs(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, content_id FROM decks`)
+// ContentIDs implements decks.Repository. A deck's current content is
+// always one of its versions'.
+func (s *Store) ContentIDs(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT deck_id, content_id FROM deck_versions ORDER BY deck_id, version`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	ids := map[string]string{}
+	ids := map[string][]string{}
 	for rows.Next() {
 		var id, content string
 		if err := rows.Scan(&id, &content); err != nil {
 			return nil, err
 		}
-		ids[id] = content
+		ids[id] = append(ids[id], content)
 	}
 	return ids, rows.Err()
 }

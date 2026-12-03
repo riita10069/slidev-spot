@@ -21,18 +21,18 @@ func TestDecks(t *testing.T) {
 	bob := mustUser(t, s, ctx, "bob", identity.RoleUser)
 	t0 := time.UnixMilli(1_780_000_000_000).UTC()
 
-	d := decks.Deck{ID: "aaaaaaaaaaaaaaaa", OwnerID: alice.ID, Name: "pitch", Title: "Pitch", Tags: []string{"sales", "導入"}, ContentID: "c1", Visibility: decks.VisibilityPrivate, CreatedAt: t0, UpdatedAt: t0}
-	stored, prev, err := s.UpsertDeck(ctx, d, "body")
-	if err != nil || prev != "" || !reflect.DeepEqual(stored, d) {
-		t.Fatalf("UpsertDeck() = %+v, %q, %v", stored, prev, err)
+	d := decks.Deck{ID: "aaaaaaaaaaaaaaaa", OwnerID: alice.ID, Name: "pitch", Title: "Pitch", Tags: []string{"sales", "導入"}, ContentID: "c1", Version: 1, Visibility: decks.VisibilityPrivate, CreatedAt: t0, UpdatedAt: t0}
+	stored, err := s.UpsertDeck(ctx, d, "body")
+	if err != nil || !reflect.DeepEqual(stored, d) {
+		t.Fatalf("UpsertDeck() = %+v, %v", stored, err)
 	}
 
 	// The same owner and name keeps the id and the creation time.
 	again := decks.Deck{ID: "bbbbbbbbbbbbbbbb", OwnerID: alice.ID, Name: "pitch", Title: "Pitch 2", ContentID: "c2", CreatedAt: t0.Add(time.Hour), UpdatedAt: t0.Add(time.Hour)}
-	stored, prev, err = s.UpsertDeck(ctx, again, "body 2")
-	want := decks.Deck{ID: d.ID, OwnerID: alice.ID, Name: "pitch", Title: "Pitch 2", Tags: []string{}, ContentID: "c2", Visibility: decks.VisibilityPrivate, CreatedAt: t0, UpdatedAt: t0.Add(time.Hour)}
-	if err != nil || prev != "c1" || !reflect.DeepEqual(stored, want) {
-		t.Fatalf("second UpsertDeck() = %+v, %q, %v; want %+v, c1", stored, prev, err, want)
+	stored, err = s.UpsertDeck(ctx, again, "body 2")
+	want := decks.Deck{ID: d.ID, OwnerID: alice.ID, Name: "pitch", Title: "Pitch 2", Tags: []string{}, ContentID: "c2", Version: 2, Visibility: decks.VisibilityPrivate, CreatedAt: t0, UpdatedAt: t0.Add(time.Hour)}
+	if err != nil || !reflect.DeepEqual(stored, want) {
+		t.Fatalf("second UpsertDeck() = %+v, %v; want %+v", stored, err, want)
 	}
 	if n := count(t, s, ctx, `SELECT COUNT(*) FROM decks`); n != 1 {
 		t.Errorf("%d rows", n)
@@ -43,11 +43,11 @@ func TestDecks(t *testing.T) {
 
 	// Another owner's deck of the same name is another deck.
 	bobs := decks.Deck{ID: "cccccccccccccccc", OwnerID: bob.ID, Name: "pitch", Title: "Bob", ContentID: "c3", CreatedAt: t0, UpdatedAt: t0.Add(2 * time.Hour)}
-	if _, prev, err := s.UpsertDeck(ctx, bobs, ""); err != nil || prev != "" {
-		t.Fatalf("bob's UpsertDeck() prev %q, %v", prev, err)
+	if got, err := s.UpsertDeck(ctx, bobs, ""); err != nil || got.Version != 1 {
+		t.Fatalf("bob's UpsertDeck() = %+v, %v; want version 1", got, err)
 	}
 	older := decks.Deck{ID: "dddddddddddddddd", OwnerID: alice.ID, Name: "older", Title: "Older", ContentID: "c4", CreatedAt: t0, UpdatedAt: t0.Add(time.Minute)}
-	if _, _, err := s.UpsertDeck(ctx, older, ""); err != nil {
+	if _, err := s.UpsertDeck(ctx, older, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,12 +73,13 @@ func TestDecks(t *testing.T) {
 	}
 
 	ids, err := s.ContentIDs(ctx)
-	if err != nil || len(ids) != 3 || ids[d.ID] != "c2" || ids[bobs.ID] != "c3" || ids[older.ID] != "c4" {
+	if err != nil || len(ids) != 3 || !reflect.DeepEqual(ids[d.ID], []string{"c1", "c2"}) ||
+		!reflect.DeepEqual(ids[bobs.ID], []string{"c3"}) || !reflect.DeepEqual(ids[older.ID], []string{"c4"}) {
 		t.Errorf("ContentIDs() = %v, %v", ids, err)
 	}
 
 	// A missing owner, and the cascade when a user goes.
-	if _, _, err := s.UpsertDeck(ctx, decks.Deck{ID: "eeeeeeeeeeeeeeee", OwnerID: 999, Name: "x", Title: "x", ContentID: "c"}, ""); !errors.Is(err, decks.ErrNotFound) {
+	if _, err := s.UpsertDeck(ctx, decks.Deck{ID: "eeeeeeeeeeeeeeee", OwnerID: 999, Name: "x", Title: "x", ContentID: "c"}, ""); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("UpsertDeck(missing owner) error = %v", err)
 	}
 	if err := s.DeleteUser(ctx, bob.ID); err != nil {
@@ -86,6 +87,9 @@ func TestDecks(t *testing.T) {
 	}
 	if _, err := s.GetDeck(ctx, bobs.ID); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("bob's deck after DeleteUser: %v", err)
+	}
+	if n := count(t, s, ctx, `SELECT COUNT(*) FROM deck_versions WHERE deck_id = ?`, bobs.ID); n != 0 {
+		t.Errorf("bob's deck still has %d versions", n)
 	}
 	if n := count(t, s, ctx, `SELECT COUNT(*) FROM deck_search WHERE deck_id = ?`, bobs.ID); n != 0 {
 		t.Errorf("bob's deck is still in deck_search")
@@ -116,7 +120,7 @@ func searchFixture(t *testing.T) (*Store, context.Context, identity.User, identi
 	} {
 		at := t0.Add(time.Duration(i) * time.Minute)
 		deck := decks.Deck{ID: d.id, OwnerID: d.owner.ID, Name: d.id, Title: d.title, Tags: d.tags, ContentID: "c", CreatedAt: at, UpdatedAt: at}
-		if _, _, err := s.UpsertDeck(ctx, deck, d.body); err != nil {
+		if _, err := s.UpsertDeck(ctx, deck, d.body); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -206,7 +210,7 @@ func TestSearchDecksTitleFirst(t *testing.T) {
 	// a-cache is older than a-title but only a-title has cache in its title.
 	// Publishing a-cache again makes it the newest; the title still wins.
 	at := time.UnixMilli(1_790_000_000_000).UTC()
-	if _, _, err := s.UpsertDeck(ctx, decks.Deck{ID: "x", OwnerID: alice.ID, Name: "a-cache", Title: "Redis", ContentID: "c2", CreatedAt: at, UpdatedAt: at}, "the cache again"); err != nil {
+	if _, err := s.UpsertDeck(ctx, decks.Deck{ID: "x", OwnerID: alice.ID, Name: "a-cache", Title: "Redis", ContentID: "c2", CreatedAt: at, UpdatedAt: at}, "the cache again"); err != nil {
 		t.Fatal(err)
 	}
 	if got := hitIDs(must(s.SearchDecks(ctx, decks.Viewer{UserID: alice.ID}, []string{"cache"}, ""))); !reflect.DeepEqual(got, []string{"a-title", "a-cache"}) {
@@ -221,7 +225,7 @@ func TestSearchDecksTitleFirst(t *testing.T) {
 func TestSearchDecksAfterReplace(t *testing.T) {
 	s, ctx, alice, _ := searchFixture(t)
 	at := time.UnixMilli(1_790_000_000_000).UTC()
-	if _, _, err := s.UpsertDeck(ctx, decks.Deck{ID: "x", OwnerID: alice.ID, Name: "a-case", Title: "Roadmap", Tags: []string{"plan"}, ContentID: "c2", CreatedAt: at, UpdatedAt: at}, "新しい計画"); err != nil {
+	if _, err := s.UpsertDeck(ctx, decks.Deck{ID: "x", OwnerID: alice.ID, Name: "a-case", Title: "Roadmap", Tags: []string{"plan"}, ContentID: "c2", CreatedAt: at, UpdatedAt: at}, "新しい計画"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
@@ -328,7 +332,7 @@ func TestIndexDeckAfterUpgrade(t *testing.T) {
 	}
 	defer s.Close()
 	fresh := decks.Deck{ID: "new", OwnerID: alice.ID, Name: "new", Title: "New", ContentID: "c", CreatedAt: time.UnixMilli(2), UpdatedAt: time.UnixMilli(2)}
-	if _, _, err := s.UpsertDeck(ctx, fresh, "new body"); err != nil {
+	if _, err := s.UpsertDeck(ctx, fresh, "new body"); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.UnindexedDecks(ctx)
