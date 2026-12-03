@@ -224,6 +224,23 @@ describe('deck api', () => {
     vi.unstubAllGlobals()
   })
 
+  it('asks for a deck\'s stats with only the parts of the query given', async () => {
+    const stats = { total: 2, days: [{ date: '2026-11-30', opens: 2 }], pages: [{ page: 1, views: 2 }] }
+    const calls = mockFetch({
+      'GET /api/decks/a%2Fb/stats': () => json(200, stats),
+      'GET /api/decks/a%2Fb/stats?tz=-300': () => json(200, stats),
+      'GET /api/decks/a%2Fb/stats?version=2&excludeOwn=1&tz=540': () => json(200, stats),
+    })
+    expect(await api.getDeckStats('a/b')).toEqual(stats)
+    await api.getDeckStats('a/b', { excludeOwn: false, tz: -300 })
+    await api.getDeckStats('a/b', { version: 2, excludeOwn: true, tz: 540 })
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/decks/a%2Fb/stats',
+      'GET /api/decks/a%2Fb/stats?tz=-300',
+      'GET /api/decks/a%2Fb/stats?version=2&excludeOwn=1&tz=540',
+    ])
+  })
+
   it('lists decks and gets one with its frame URL', async () => {
     const deck = { id: 'a1b2', name: 'q4', title: 'Q4 plan', tags: ['sales'], url: '/decks/a1b2', updatedAt: '2026-11-30T09:12:00Z' }
     const frameUrl = 'http://127.0.0.1:3001/?spot_grant=g'

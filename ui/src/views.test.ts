@@ -153,6 +153,14 @@ describe('view recording', () => {
     errors.mockRestore()
   })
 
+  it('reads the answer to its end, so leaving the page cuts no request off', async () => {
+    const answer = json(201, { view: 'v-1' })
+    vi.stubGlobal('fetch', vi.fn(async () => answer))
+    api.recordView('k', 1)
+    await flushPromises()
+    expect(answer.bodyUsed).toBe(true)
+  })
+
   it('drops the view when there is no fetch to send it with', () => {
     vi.stubGlobal('fetch', () => {
       throw new TypeError('no fetch')

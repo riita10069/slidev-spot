@@ -46,6 +46,20 @@ export const NoTags: Story = {
   ],
 }
 
+// The owner's page scrolled to the views under the version history.
+const scrollToStats = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  for (let i = 0; i < 50 && !canvasElement.querySelector('.deck-stats .total-number'); i++) {
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  canvasElement.querySelector('.deck-stats')?.scrollIntoView()
+}
+
+export const Stats: Story = { play: scrollToStats }
+
+export const StatsJapaneseDark: Story = { play: scrollToStats, globals: { locale: 'ja', theme: 'dark' } }
+
+export const StatsMobile: Story = { play: scrollToStats, globals: { viewport: { value: 'mobile1' } } }
+
 // The owner's Share button, pressed: who may see the deck, and its links.
 export const ShareOpen: Story = {
   play: async ({ canvasElement }) => {

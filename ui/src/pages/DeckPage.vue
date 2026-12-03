@@ -10,6 +10,7 @@ import ConfirmButton from '../components/molecules/ConfirmButton.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
+import DeckStats from '../components/organisms/DeckStats.vue'
 import ShareControl from '../components/organisms/ShareControl.vue'
 import VersionHistory from '../components/organisms/VersionHistory.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
@@ -28,6 +29,8 @@ import { useViewRecording } from '../views'
 // that is not the latest says so, links to the latest, and offers its
 // owner Restore this version, which adds it again as the newest version
 // and opens the deck at it.
+// Under the history, the deck's owner, and only they, sees its views
+// (DeckStats asks for them; nobody else's page ever does).
 // With a page (/decks/<id>/<n>), the frame opens the deck at that slide.
 const props = defineProps<{ id: string; version?: string; page?: string }>()
 const { t } = useI18n()
@@ -214,6 +217,7 @@ function visibilitySaved(v: Visibility) {
             <FormError>{{ t('deck.versions.failed') }}</FormError>
             <AppButton variant="secondary" class="retry-versions" @click="loadVersions">{{ t('deck.retry') }}</AppButton>
           </div>
+          <DeckStats v-if="deck.owner" :deck-id="deck.id" :versions="versions" class="stats" />
         </template>
       </DeckFrame>
     </template>
@@ -305,7 +309,8 @@ function visibilitySaved(v: Visibility) {
 .restoring {
   color: var(--color-text-muted);
 }
-.versions {
+.versions,
+.stats {
   margin-top: var(--space-7);
 }
 .versions-loading {

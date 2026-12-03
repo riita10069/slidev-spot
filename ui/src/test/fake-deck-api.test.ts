@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CreatedShareLink, Deck, DeckVersion, Me, ShareLink, Visibility } from '../api/client'
-import { fakeDeckFetch, sampleDecks, sampleLinks, sampleVersions } from './fake-deck-api'
+import type { CreatedShareLink, Deck, DeckStats, DeckVersion, Me, ShareLink, Visibility } from '../api/client'
+import { fakeDeckFetch, noStats, sampleDecks, sampleLinks, sampleStats, sampleVersions } from './fake-deck-api'
 
 const aiko: Me = { id: 2, username: 'aiko', role: 'user', source: 'local' }
 
@@ -120,5 +120,21 @@ describe('fakeDeckFetch', () => {
     expect(typeof ((await res.json()) as { view: unknown }).view).toBe('string')
     expect((await record({ key: one, page: 1 })).status).toBe(404)
     expect((await record({ key: two, page: 3 })).status).toBe(201)
+  })
+
+  it('answers the stats of the viewer\'s own decks only, filtered as asked', async () => {
+    const f = fakeDeckFetch(aiko, sampleDecks)
+    const stats = async (path: string) => ((await (await f(path)).json()) as DeckStats)
+    const own = sampleDecks[0]!.id
+    expect(await stats(`/api/decks/${own}/stats?tz=540`)).toEqual(sampleStats)
+    // Version 3 of 3 gets half of every count, and 4/5 of that without the viewer's own.
+    expect((await stats(`/api/decks/${own}/stats?version=3&tz=0`)).total).toBe(48)
+    const mine = await stats(`/api/decks/${own}/stats?version=3&excludeOwn=1&tz=0`)
+    expect(mine.total).toBe(38)
+    expect(mine.pages[0]!.views).toBe(mine.total)
+    expect((await f(`/api/decks/${own}/stats?version=9`)).status).toBe(400)
+    expect(await stats(`/api/decks/${sampleDecks[1]!.id}/stats`)).toEqual(noStats)
+    expect((await f(`/api/decks/${sampleDecks[2]!.id}/stats`)).status).toBe(404)
+    expect((await f('/api/decks/missing/stats')).status).toBe(404)
   })
 })

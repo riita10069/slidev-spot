@@ -138,6 +138,34 @@ export interface SharedDeck {
   viewKey: string
 }
 
+// The views of a deck, for its owner only. total counts every opening;
+// days are the last 30 local days, the oldest first, each with its opens
+// (date is YYYY-MM-DD); pages run from 1, each with the views that reached
+// it (their furthest page is that page or later), so they never rise.
+export interface DeckStats {
+  total: number
+  days: { date: string; opens: number }[]
+  pages: { page: number; views: number }[]
+}
+
+// What the stats count: one version (left out for every version), without
+// the owner's own views, with days in tz minutes east of UTC.
+export interface DeckStatsQuery {
+  version?: number
+  excludeOwn?: boolean
+  tz?: number
+}
+
+// statsPath is the stats' path with only the parts of the query given.
+function statsPath(id: string, { version, excludeOwn, tz }: DeckStatsQuery): string {
+  const params = new URLSearchParams()
+  if (version !== undefined) params.set('version', String(version))
+  if (excludeOwn) params.set('excludeOwn', '1')
+  if (tz !== undefined) params.set('tz', String(tz))
+  const query = params.toString()
+  return `/api/decks/${encodeURIComponent(id)}/stats${query ? `?${query}` : ''}`
+}
+
 // What to look for: words in the title, text or tags, and one tag that
 // every result has. Either may be left out or empty.
 export interface DeckQuery {
@@ -218,7 +246,12 @@ function recordView(key: string, page: number) {
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key, page }),
-    }).catch(() => {})
+    })
+      // Reading the answer to its end finishes the request; one left unread
+      // is cut off when the viewer leaves the page, and Chrome lists it as a
+      // failed request (net::ERR_ABORTED) though the view was recorded.
+      .then((res) => res.arrayBuffer())
+      .catch(() => {})
   } catch {
     // No fetch at all: the view goes unrecorded.
   }
@@ -273,6 +306,7 @@ export const api = {
   revokeLink: (id: string, linkId: number) =>
     request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}/links/${linkId}`),
   getShared: (token: string) => request<SharedDeck>('GET', `/api/shared/${encodeURIComponent(token)}`),
+  getDeckStats: (id: string, query: DeckStatsQuery = {}) => request<DeckStats>('GET', statsPath(id, query)),
   recordView,
 }
 

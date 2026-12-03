@@ -1,4 +1,4 @@
-import type { CreatedShareLink, Deck, DeckGroup, DeckVersion, Me, ShareLink, Visibility } from '../api/client'
+import type { CreatedShareLink, Deck, DeckGroup, DeckStats, DeckVersion, Me, ShareLink, Visibility } from '../api/client'
 
 // Decks for the stories, newest first as the API lists them. One title is
 // long and one is Japanese, to see that cards wrap instead of overflowing;
@@ -96,6 +96,31 @@ function versionsOf(me: Me, d: Deck): DeckVersion[] {
   })
 }
 
+// The first sample deck's views: 30 days to 2026-11-30 with a busy week
+// after each version, and 12 pages that fewer and fewer views reach (every
+// view reaches page 1, so its count is the total).
+const dailyOpens = [0, 1, 0, 2, 0, 0, 1, 3, 5, 4, 2, 1, 0, 0, 1, 0, 2, 6, 9, 7, 4, 2, 3, 1, 0, 0, 4, 8, 12, 6]
+const reached = [96, 90, 84, 77, 69, 60, 51, 42, 35, 29, 24, 20]
+export const sampleStats: DeckStats = {
+  total: 96,
+  days: dailyOpens.map((opens, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, opens })),
+  pages: reached.map((views, i) => ({ page: i + 1, views })),
+}
+
+// noStats are the views of a deck nobody opened yet.
+export const noStats: DeckStats = { total: 0, days: sampleStats.days.map((d) => ({ ...d, opens: 0 })), pages: [] }
+
+// scaled is stats with every count times f, rounded: what the fake shows
+// for one version, or without the viewer's own views.
+function scaled(st: DeckStats, f: number): DeckStats {
+  const r = (n: number) => Math.round(n * f)
+  return {
+    total: r(st.total),
+    days: st.days.map((d) => ({ ...d, opens: r(d.opens) })),
+    pages: st.pages.map((p) => ({ ...p, views: r(p.views) })),
+  }
+}
+
 // Live share links of a deck, newest first, for the stories.
 export const sampleLinks: ShareLink[] = [
   { id: 2, version: 2, createdAt: '2026-11-30T09:00:00Z', expiresAt: '2026-12-07T09:00:00Z' },
@@ -162,12 +187,20 @@ const maxLinkTTL = 90 * 24 * 3600
 // of versionsOf, sampleVersions for the first sample deck): their list, each
 // one as a deck, and for the viewer's own decks a rollback, which adds a
 // new latest version with the chosen one's title. Each deck or shared deck
-// it answers has a new viewKey, which POST /api/views records once.
+// it answers has a new viewKey, which POST /api/views records once. The
+// viewer's own decks have stats (share.stats by deck id, sampleStats for the
+// first sample deck, noStats for the rest): version n of N gets n / (1 + …
+// + N) of every count, and leaving out the viewer's own views 4/5 of them.
 export function fakeDeckFetch(
   me: Me,
   given: Deck[],
   frameUrl = demoDeckURL,
-  share: { groups?: DeckGroup[]; links?: Record<string, ShareLink[]>; versions?: Record<string, DeckVersion[]> } = {},
+  share: {
+    groups?: DeckGroup[]
+    links?: Record<string, ShareLink[]>
+    versions?: Record<string, DeckVersion[]>
+    stats?: Record<string, DeckStats>
+  } = {},
 ): typeof fetch {
   // Copies, so that a rollback changes this fake's decks only.
   const decks = given.map((d) => ({ ...d }))
@@ -220,6 +253,21 @@ export function fakeDeckFetch(
       if (!deck) return fail(404, 'not_found')
       const v = visibility.get(deck.id)
       return reply(200, { ...deck, ...(v ? { visibility: v } : {}), frameUrl, viewKey: keyed() })
+    }
+    if (method === 'GET' && (m = path.match(/^\/api\/decks\/([^/?]+)\/stats(?:\?(.*))?$/))) {
+      const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))
+      if (!deck?.owner) return fail(404, 'not_found')
+      const params = new URLSearchParams(m[2] ?? '')
+      const vs = history.get(deck.id)!
+      let f = 1
+      if (params.has('version')) {
+        const n = Number(params.get('version'))
+        if (!vs.some((v) => v.version === n)) return fail(400, 'invalid_request')
+        f = n / ((vs.length * (vs.length + 1)) / 2)
+      }
+      if (params.get('excludeOwn') === '1') f *= 0.8
+      const st = share.stats?.[deck.id] ?? (deck.id === sampleDecks[0]!.id ? sampleStats : noStats)
+      return reply(200, scaled(st, f))
     }
     if ((m = path.match(/^\/api\/decks\/([^/]+)\/(versions|rollback)(?:\/([^/]+))?$/))) {
       const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))
