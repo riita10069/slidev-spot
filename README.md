@@ -210,8 +210,9 @@ changing the deck. The grant in `frameUrl` is signed, not encrypted, so it does 
 `GET /api/decks/{id}` or the deck's page in the app. An unknown, expired, revoked or malformed token is the same `404 not_found`,
 byte for byte, so a holder cannot tell which.
 The page gate serves the app's `index.html` for `/s/<token>` to everyone, signed out too, without looking at the token; the page asks
-`GET /api/shared/{token}`. That page frames the deck with its title and the link's expiry, and nothing else (no user menu, no tags to Home, no Share), and asks
-for no session at all: the app makes no `/api/me` call there. An unknown, expired or revoked link shows the same "This link does not open a deck".
+`GET /api/shared/{token}`. That page shows only the deck: the brand mark, its title, the link's expiry, the frame and its tags (as plain labels, not links to Home),
+and nothing else (no user menu, way back, search, list or Share), for a signed-in user too, and asks for no session at all: the app makes no `/api/me` call there.
+An unknown, expired or revoked link shows the same "This link has expired, was revoked, or doesn’t exist".
 
 ### Tokens from the command line
 

@@ -86,6 +86,25 @@ describe('DeckPage', () => {
     expect(calls.filter((c) => c.path === path)).toHaveLength(2)
   })
 
+  it('shows only the deck of a public deck signed out: no user menu, way back, Share or tags to Home', async () => {
+    const calls = mockFetch({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      // Signed out, the server says owner false.
+      [`GET ${path}`]: () => json(200, { ...deck, owner: false, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
+    expect(app.find('.brand').exists()).toBe(true)
+    expect(app.get('h1').text()).toBe(deck.title)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')
+    expect(app.findAll('.tag-list .tag').map((t) => t.text())).toEqual(['sales', 'q4'])
+    expect(app.find('.tag-list a').exists()).toBe(false)
+    expect(app.find('.user-menu').exists()).toBe(false)
+    expect(app.find('a.back').exists()).toBe(false)
+    expect(app.find('button.share-open').exists()).toBe(false)
+    expect(calls.map((c) => c.path)).toEqual(['/api/me', path])
+  })
+
   it('says so when the deck is not found', async () => {
     mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
     const { app } = await open('/decks/nope')

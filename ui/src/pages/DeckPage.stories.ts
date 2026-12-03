@@ -56,6 +56,22 @@ export const ShareOpen: Story = {
   },
 }
 
+// A public deck signed out: only the deck, with no user menu, way back,
+// Share or tags to Home.
+export const SignedOut: Story = {
+  decorators: [
+    (story) => {
+      currentUser.value = null
+      return { components: { story }, template: '<story />' }
+    },
+  ],
+}
+
+export const SignedOutJapaneseDark: Story = {
+  ...SignedOut,
+  globals: { locale: 'ja', theme: 'dark' },
+}
+
 // Someone else's deck: no Share button.
 export const NotOwner: Story = { args: { id: sampleDecks[2]!.id } }
 

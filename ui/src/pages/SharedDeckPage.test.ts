@@ -22,7 +22,7 @@ async function open(to: string) {
   return { router, app }
 }
 
-describe('SharedPage', () => {
+describe('SharedDeckPage', () => {
   beforeEach(() => {
     currentUser.value = null
     document.documentElement.lang = 'en'
@@ -33,26 +33,42 @@ describe('SharedPage', () => {
     document.body.innerHTML = ''
   })
 
-  it('frames the deck of a live link signed out, with when the link ends', async () => {
+  it('shows only the deck of a live link signed out: title, frame, tags, and when the link ends', async () => {
     const calls = mockFetch({ 'GET /api/shared/tok-1': () => json(200, shared) })
     const { app } = await open('/s/tok-1')
     expect(app.get('h1').text()).toBe(shared.title)
     expect(app.get('iframe').attributes('src')).toBe(shared.frameUrl)
     expect(app.get('.expires time').attributes('datetime')).toBe(shared.expiresAt)
     expect(app.get('.expires').text()).toMatch(/^Shared with you through a link, open until /)
-    // Nothing for the signed-in: no Share, no user menu, no tags to Home.
+    expect(app.find('.brand').exists()).toBe(true)
+    expect(app.findAll('.tag-list .tag').map((t) => t.text())).toEqual(['engineering'])
+    // Nothing for the signed-in: no Share, user menu, way back, search, list or tags to Home.
     expect(app.find('button.share-open').exists()).toBe(false)
     expect(app.find('.user-menu').exists()).toBe(false)
-    expect(app.find('.tag-list').exists()).toBe(false)
+    expect(app.find('a.back').exists()).toBe(false)
+    expect(app.find('input[type="search"]').exists()).toBe(false)
+    expect(app.find('.deck-grid').exists()).toBe(false)
+    expect(app.find('.tag-list a').exists()).toBe(false)
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/shared/tok-1'])
   })
 
-  it('says only that the link opens nothing when it is unknown, expired or revoked', async () => {
+  it('says the same one thing for any link that opens nothing', async () => {
     mockFetch({ 'GET /api/shared/gone': () => apiError(404, 'not_found') })
     const { router, app } = await open('/s/gone')
     expect(router.currentRoute.value.path).toBe('/s/gone')
-    expect(app.get('h1').text()).toBe('This link does not open a deck')
+    expect(app.get('main').text()).toBe('This link has expired, was revoked, or doesn’t exist')
+    expect(app.get('h1').text()).toBe('This link has expired, was revoked, or doesn’t exist')
     expect(app.find('iframe').exists()).toBe(false)
+  })
+
+  it('keeps a signed-in user on the shared deck, without asking who they are', async () => {
+    currentUser.value = { id: 2, username: 'aiko', role: 'user', source: 'local' }
+    const calls = mockFetch({ 'GET /api/shared/tok-1': () => json(200, shared) })
+    const { router, app } = await open('/s/tok-1')
+    expect(router.currentRoute.value.path).toBe('/s/tok-1')
+    expect(app.get('h1').text()).toBe(shared.title)
+    expect(app.find('.user-menu').exists()).toBe(false)
+    expect(calls.map((c) => c.path)).toEqual(['/api/shared/tok-1'])
   })
 
   it('offers a retry when it fails', async () => {
@@ -70,6 +86,6 @@ describe('SharedPage', () => {
     document.documentElement.lang = 'ja'
     mockFetch({ 'GET /api/shared/gone': () => apiError(404, 'not_found') })
     const { app } = await open('/s/gone')
-    expect(app.get('h1').text()).toBe('このリンクでは資料を開けません')
+    expect(app.get('h1').text()).toBe('このリンクは期限切れか、取り消されたか、存在しません')
   })
 })

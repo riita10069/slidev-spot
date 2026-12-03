@@ -177,7 +177,6 @@ export const ja: Messages = {
   'share.error.invalid_groups': '自分が入っているグループを一つ以上選んでください。',
   'share.error.invalid_expiry': 'リンクの有効期間は 1 時間から 90 日までです。',
   'shared.expires': 'リンクで共有された資料です。{date} まで開けます',
-  'shared.notFound.title': 'このリンクでは資料を開けません',
-  'shared.notFound.description': '期限が切れたか、取り消されたリンクです。送ってくれた人に新しいリンクを頼んでください。',
+  'shared.notFound': 'このリンクは期限切れか、取り消されたか、存在しません',
   'error.generic': 'うまくいきませんでした。もう一度お試しください。',
 }

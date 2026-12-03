@@ -130,6 +130,56 @@ describe('router guard', () => {
     expect(calls.map((c) => c.path)).toEqual(['/api/shared/tok-1'])
   })
 
+  it('keeps a signed-in user on a share link\'s deck, without asking for the user', async () => {
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks': () => json(200, { decks: [] }),
+      'GET /api/shared/tok-1': () =>
+        json(200, {
+          title: 'Shared talk',
+          tags: [],
+          updatedAt: '2026-01-01T00:00:00Z',
+          expiresAt: '2026-01-08T00:00:00Z',
+          frameUrl: 'http://decks.test/?spot_grant=x',
+        }),
+    })
+    const { router, app } = await start('/')
+    expect(currentUser.value).toEqual(aiko)
+    calls.length = 0
+    await router.push('/s/tok-1')
+    await vi.waitFor(() => expect(app.text()).toContain('Shared talk'))
+    expect(router.currentRoute.value.path).toBe('/s/tok-1')
+    expect(calls.map((c) => c.path)).toEqual(['/api/shared/tok-1'])
+  })
+
+  it('stays on a share link\'s page when its call says 401', async () => {
+    mockFetch({ 'GET /api/shared/tok-1': () => apiError(401, 'unauthenticated') })
+    const { router } = await start('/s/tok-1')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/s/tok-1')
+  })
+
+  it('shows a guest page signed in with the user it loaded', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      'GET /api/decks/abc': () =>
+        json(200, {
+          id: 'abc',
+          name: 'talk',
+          title: 'Public talk',
+          tags: [],
+          url: 'http://app.test/decks/abc',
+          frameUrl: 'http://decks.test/?grant=x',
+          updatedAt: '2026-01-01T00:00:00Z',
+          owner: false,
+        }),
+    })
+    const { router, app } = await start('/decks/abc')
+    expect(router.currentRoute.value.path).toBe('/decks/abc')
+    expect(currentUser.value).toEqual(aiko)
+    expect(app.find('.user-menu').exists()).toBe(true)
+  })
+
   it('sends a signed-out visitor of a deck they may not see to sign in', async () => {
     mockFetch({
       'GET /api/me': () => apiError(401, 'unauthenticated'),

@@ -1,6 +1,6 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/vue3-vite'
 import { fakeDeckFetch, sampleDecks, sampleLinks } from '../test/fake-deck-api'
-import SharedPage from './SharedPage.vue'
+import SharedDeckPage from './SharedDeckPage.vue'
 
 // The fake deck API knows the seeded links by the token fake-share-token-<id>.
 const withAPI: Decorator = (story) => {
@@ -14,12 +14,12 @@ const withAPI: Decorator = (story) => {
 }
 
 const meta = {
-  title: 'Pages/SharedPage',
-  component: SharedPage,
+  title: 'Pages/SharedDeckPage',
+  component: SharedDeckPage,
   parameters: { layout: 'fullscreen' },
   decorators: [withAPI],
   args: { token: 'fake-share-token-2' },
-} satisfies Meta<typeof SharedPage>
+} satisfies Meta<typeof SharedDeckPage>
 
 export default meta
 type Story = StoryObj<typeof meta>

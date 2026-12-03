@@ -177,8 +177,7 @@ export const en = {
   'share.error.invalid_groups': 'Choose at least one group you are a member of.',
   'share.error.invalid_expiry': 'A link lasts from 1 hour to 90 days.',
   'shared.expires': 'Shared with you through a link, open until {date}',
-  'shared.notFound.title': 'This link does not open a deck',
-  'shared.notFound.description': 'It may have expired or been revoked. Ask the person who sent it for a new one.',
+  'shared.notFound': 'This link has expired, was revoked, or doesn’t exist',
   'error.generic': 'Something went wrong. Try again.',
 }
 

@@ -4,6 +4,7 @@ import { api, ApiError, type SharedDeck } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
+import TagList from '../components/molecules/TagList.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
@@ -11,9 +12,10 @@ import { useI18n } from '../i18n'
 
 // The deck a share link opens, signed in or not: the link is the
 // credential, so the page asks for nobody's session, only
-// /api/shared/<token>. An unknown, expired or revoked link is one "not
-// found" that says nothing about the deck. Every visit asks again, for a
-// fresh frameUrl.
+// /api/shared/<token>, and shows only the deck (brand mark, title, frame,
+// tags), with no user menu, way back, search or list. An unknown, expired
+// or revoked link is one message that says nothing about the deck. Every
+// visit asks again, for a fresh frameUrl.
 const props = defineProps<{ token: string }>()
 const { locale, t } = useI18n()
 
@@ -60,11 +62,11 @@ watch(() => props.token, load, { immediate: true })
           </p>
         </template>
       </DeckFrame>
+      <TagList :tags="deck.tags" plain class="tags" />
     </template>
     <p v-else-if="state === 'loading'" class="loading" role="status">{{ t('deck.loading') }}</p>
-    <section v-else-if="state === 'notFound'" class="missing" aria-labelledby="shared-missing-title">
-      <AppHeading id="shared-missing-title" :level="1" size="2xl">{{ t('shared.notFound.title') }}</AppHeading>
-      <p class="missing-text">{{ t('shared.notFound.description') }}</p>
+    <section v-else-if="state === 'notFound'" class="missing">
+      <AppHeading :level="1" size="2xl">{{ t('shared.notFound') }}</AppHeading>
     </section>
     <div v-else class="failed">
       <FormError>{{ t('deck.failed') }}</FormError>
@@ -83,6 +85,9 @@ watch(() => props.token, load, { immediate: true })
   font-size: var(--text-sm);
   line-height: 1.5;
 }
+.tags {
+  margin-top: var(--space-4);
+}
 .loading {
   color: var(--color-text-subtle);
 }
@@ -91,10 +96,6 @@ watch(() => props.token, load, { immediate: true })
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-6) 0;
-}
-.missing-text {
-  color: var(--color-text-muted);
-  font-size: var(--text-lg);
 }
 .failed {
   display: flex;

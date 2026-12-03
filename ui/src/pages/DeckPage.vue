@@ -15,7 +15,9 @@ import { currentUser, useSignOut } from '../session'
 
 // One deck, framed. Every visit asks for the deck again, which brings a
 // fresh frameUrl: its grant lasts only a minute. Only the deck's owner gets
-// Share, next to Full screen.
+// Share, next to Full screen (the server says owner false signed out).
+// Signed out (a public deck) the page shows only the deck: no user menu, way
+// back or tags to Home, which are all for the signed-in.
 const props = defineProps<{ id: string }>()
 const { t } = useI18n()
 const { signingOut, signOutFailed, signOut } = useSignOut()
@@ -63,7 +65,7 @@ function visibilitySaved(v: Visibility) {
       </AppHeader>
     </template>
     <FormError v-if="signOutFailed" class="notice">{{ t('session.signOutFailed') }}</FormError>
-    <RouterLink to="/" class="back">
+    <RouterLink v-if="currentUser" to="/" class="back">
       <svg class="back-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
         <path d="M12.5 4.5 7 10l5.5 5.5" />
       </svg>
@@ -78,7 +80,7 @@ function visibilitySaved(v: Visibility) {
           <ShareControl :deck-id="deck.id" :visibility="deck.visibility" @update:visibility="visibilitySaved" />
         </template>
       </DeckFrame>
-      <TagList :tags="deck.tags" class="tags" />
+      <TagList :tags="deck.tags" :plain="!currentUser" class="tags" />
     </template>
     <p v-else-if="state === 'loading'" class="loading" role="status">{{ t('deck.loading') }}</p>
     <section v-else-if="state === 'notFound'" class="missing" aria-labelledby="deck-missing-title">

@@ -34,3 +34,7 @@ export const ManyLongTags: Story = {
   },
   globals: { theme: 'dark' },
 }
+
+// Tags for a visitor without Home (a share link, a public deck signed out):
+// pills to read, nothing to press.
+export const Plain: Story = { args: { plain: true } }
