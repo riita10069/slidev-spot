@@ -28,6 +28,8 @@ the page of a deck that is not public or does not exist) redirects to `/signin`,
 `GET /api/decks/{id}` and its version reads of a public deck. For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
 the server's redirect drops the query, while a page the app was already showing keeps it), and signing in opens that page, so a link someone sent you still works after you sign in. A `next` that is not a path on the app opens the home page.
 
+A deck's page is `/decks/<id>`; `/decks/<id>/<n>` opens the same deck at slide `n` (from 1), under the same rule, and its sign-in redirect keeps the slide. The app frames the deck's SPA at `/<n>`, with `#/<n>` as well, so the slide opens whichever `routerMode` the deck was built with.
+
 - Sign in with a username and password. Usernames are case-insensitive (`Ben` signs in as `ben`).
   A wrong password and an unknown username get the same message, so the screen does not tell which usernames exist.
 - After 5 consecutive failed sign-ins for one username, its sign-in is refused for 30 seconds, and each further failure doubles that, up to 15 minutes.
@@ -145,7 +147,8 @@ A multipart publish (`POST /api/decks`) is the one body that is not JSON; with t
 A client that is not a browser (curl, a script) sends neither header and is not refused for its origin, but a request with a body must still be JSON
 (with curl, `-H 'Content-Type: application/json'` next to `-d`). The API sends no CORS headers.
 
-A script, the CLI or an AI agent can use a personal API token instead of the cookie: `Authorization: Bearer ssp_...` (the scheme in any case).
+A script, the CLI or an AI agent can use a personal API token instead of the cookie: `Authorization: Bearer ssp_...` (the scheme in any case),
+or an OAuth access token on the deck routes (see [OAuth for AI agents](#oauth-for-ai-agents)).
 Anyone signed in makes and revokes their own tokens on the Settings screen (`/settings`, linked from the header); a new token is shown there once
 and never again: the server stores only its SHA-256 hash, so a lost token cannot be shown again, only revoked and replaced.
 The token acts as the user who made it, the cookie is then ignored, and no `Origin`, `Referer` or JSON check applies, since a browser never
@@ -164,8 +167,15 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
+<<<<<<< HEAD
 | `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it added a version to your deck of that name, both `{"id","name","title","tags","version","url","updatedAt","owner","visibility"}`; `version` is the number of the version this publish added (`1` for a new deck). Every deck answer carries `version`, the number of its latest version. |
 | `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","version","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+=======
+| `GET /api/oauth/clients` | The OAuth (MCP) clients you allowed, latest first: `{"clients":[{"id","name","approvedAt"}]}`, `approvedAt` in RFC 3339. |
+| `DELETE /api/oauth/clients/{id}` | `204`: your approval is taken away with the client's codes and tokens, so its next request gets `401`. A client you did not allow, another user's included, is `404 not_found`. |
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt","owner","visibility"}`. |
+| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
+>>>>>>> origin/main
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
 | `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to every caller who may see the deck, naming the deck, its latest version, its owner and the caller; the decks origin checks the same rule again on every request. A deck you may not see and a missing one are the same `404 not_found`. Signed out (no valid session and no `Authorization` header), a `public` deck answers `200` with a grant for no one, and any other deck, hidden or missing, the same `401 unauthenticated` as every signed-out path. A deck starts `private` and keeps its visibility when published again. |
 | `GET /api/decks/{id}/versions` | The deck's versions, newest first: `{"versions":[{"version","title","publishedAt","publishedBy","restoredFrom","url","latest"}]}`. `publishedAt` is RFC 3339, `publishedBy` the publisher's username (left out for a signed-out reader of a `public` deck, who is shown no user's name), `restoredFrom` the number of the version a rollback brought back (left out for an upload), `url` the version's page in the app (`PUBLIC_URL/decks/<id>/versions/<n>`; the server lets a signed-out visitor of a `public` deck through to it), and `latest` is `true` for the newest one only. Who may read it, and what everyone else gets, is the same as for `GET /api/decks/{id}`, signed out too. |
@@ -222,6 +232,57 @@ The page gate serves the app's `index.html` for `/s/<token>` to everyone, signed
 `GET /api/shared/{token}`. That page shows only the deck: the brand mark, its title, the link's expiry, the frame and its tags (as plain labels, not links to Home),
 and nothing else (no user menu, way back, search, list or Share), for a signed-in user too, and asks for no session at all: the app makes no `/api/me` call there.
 An unknown, expired or revoked link shows the same "This link has expired, was revoked, or doesn’t exist".
+
+### OAuth for AI agents
+
+slidev-spot is its own OAuth 2.1 authorization server, so an MCP client or another agent can act for a user without a personal token.
+A client finds it through the metadata, served signed in or not as JSON with `Cache-Control: public, max-age=300`
+(and, like every app path, without CORS: a fetch from a page on another origin is refused):
+`GET /.well-known/oauth-authorization-server` (RFC 8414: `issuer` is `PUBLIC_URL` without a trailing slash, the three endpoints below,
+`response_types_supported` `["code"]`, `grant_types_supported` `["authorization_code","refresh_token"]`, `code_challenge_methods_supported` `["S256"]`,
+`token_endpoint_auth_methods_supported` `["none","client_secret_post","client_secret_basic"]`, `scopes_supported` `["decks"]`), and
+`GET /.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (RFC 9728: `resource` is `PUBLIC_URL/mcp`,
+`authorization_servers` `[PUBLIC_URL]`, `scopes_supported` `["decks"]`, `bearer_methods_supported` `["header"]`). Every other path under `/.well-known` is a plain `404`.
+
+An access token is also taken on `/api` as `Authorization: Bearer ...`, when it was issued without `resource` or for `PUBLIC_URL/api`
+(one for `PUBLIC_URL/mcp` alone gets `401 invalid_token`, as an expired or revoked one does). It acts as its user with the rights of a user,
+never an admin's, and reaches only `GET` and `POST /api/decks`, everything under `/api/decks/{id}`, `GET /api/me` and `GET /api/me/groups`;
+every other `/api` path (tokens, OAuth clients, administration) answers `403 forbidden`. Settings lists the clients the user allowed,
+each with a Revoke button, under **MCP clients**, with the MCP server URL (`PUBLIC_URL/mcp`) to copy into a client such as Claude. The endpoints are:
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /oauth/register` | Dynamic client registration (RFC 7591), JSON up to 64 KiB, no sign-in. `201` with `client_id`, `client_name`, `redirect_uris`, `grant_types`, `response_types`, `token_endpoint_auth_method` (`none`, `client_secret_post` or the default `client_secret_basic`), and a `client_secret` (shown once, only its hash kept) for a confidential client. `400 invalid_redirect_uri` or `invalid_client_metadata`. A client no user approves is removed after a day. |
+| `GET /oauth/authorize` | `response_type=code`, `client_id`, a `redirect_uri` the client registered (compared exactly), `code_challenge` with `code_challenge_method=S256`, and optional `state`, `scope` (only `decks`) and `resource`. An unknown client or redirect URI gets an error page and is never redirected; other errors go back to the redirect URI with `error=` and `state`. Signed out, the browser goes to sign in (to the identity provider when SSO is on) and comes back. Signed in, a consent page in English or Japanese names the client, the user it will act as (with that user's access to decks, never admin rights) and where the browser goes back to. Allow or Deny posts to `/oauth/authorize/decision`, which goes on through `/oauth/authorize/continue` to the redirect URI with `code=` or `error=access_denied`. The request lasts 10 minutes and only the user it was shown to can answer it, once. |
+| `POST /oauth/token` | Form-encoded. `grant_type=authorization_code` with `code`, `redirect_uri`, `client_id`, `code_verifier` and optional `resource`, or `grant_type=refresh_token` with `refresh_token`. The client authenticates as it registered: `client_id` alone, or its secret in the form or a Basic header. `{"access_token","token_type":"Bearer","expires_in","refresh_token","scope"}` with `Cache-Control: no-store`; a code works once for 10 minutes, an access token for an hour, a refresh token for 30 days and is replaced at each use. Errors are RFC 6749's (`invalid_grant`, `401 invalid_client`, `unsupported_grant_type`, `invalid_target`, ...). |
+
+Codes, tokens, secrets, states and verifiers are never logged: a refused request logs `oauth request refused` with its `endpoint` and error `category` only.
+Expired codes and tokens are deleted within the hour.
+
+### MCP server
+
+To let an AI agent find and read your decks, add the server URL `PUBLIC_URL/mcp` (for example `http://localhost:3000/mcp`) to an MCP client
+such as Claude, as a remote (Streamable HTTP) server. Nothing else is configured: the client learns from the first `401` where to sign in
+(the OAuth metadata above), registers itself, and opens your browser on slidev-spot's sign-in and consent page; once you allow it,
+it acts as you, seeing only the decks you may see, with three tools: `search_decks` (`query`, `tag`), `read_deck` (`deck_id`, `from_page`, `to_page`)
+and `set_visibility` (`deck_id`, `level`, `groups`). **Settings → MCP clients** lists every client you allowed; Revoke ends its tokens at once.
+The CLI's `--token` takes an access token issued without `resource` or for `PUBLIC_URL/api`, not one for `PUBLIC_URL/mcp` alone (see [Publishing with the CLI](#publishing-with-the-cli)).
+
+`POST /mcp` is an MCP server (Streamable HTTP, protocol 2025-11-25, 2025-06-18 or 2025-03-26) for the OAuth access tokens above,
+issued without `resource` or for `PUBLIC_URL/mcp`. Every request needs `Authorization: Bearer <access token>`; no token, a session cookie,
+a personal `ssp_` token, a token for `PUBLIC_URL/api` alone, and an expired or revoked one get `401` with
+`WWW-Authenticate: Bearer resource_metadata="PUBLIC_URL/.well-known/oauth-protected-resource/mcp", scope="decks"` (plus `error="invalid_token"` when a token was sent).
+It is stateless: one JSON reply per request (`application/json`), no `Mcp-Session-Id`, no event stream (`GET` and `DELETE /mcp` are `405`), no batches.
+The tools act as the token's user with the rights of a user, under the same visibility rule as the app:
+
+| Tool | Arguments | Answer |
+| --- | --- | --- |
+| `search_decks` | `query`, `tag` (one of them at least) | Up to 20 `{id, title, tags, url, snippet}` of the decks the user may see, as `GET /api/decks?q=`, and `more` when there are others. |
+| `read_deck` | `deck_id`, `from_page`, `to_page` | `{id, title, url, page_count, pages: [{page, url, markdown}]}`, each page's `url` being `PUBLIC_URL/decks/<id>/<n>`. About 100 KB of Markdown at most; `next_from_page` then says where to go on. |
+| `set_visibility` | `deck_id`, `level` (`private`, `groups`, `signed_in`, `public`), `groups` (names of the user's own groups; `local:<name>` or `idp:<name>` when two share a name) | `{id, level, groups}`. Only the owner may; an unknown group name gets the list of the user's groups. |
+
+A deck the user may not see and one that does not exist get the same error, byte for byte, in every tool. The log has one `mcp tool call` line
+per call with the tool and the user ID only, never the arguments or the token.
 
 ### Tokens from the command line
 
@@ -317,8 +378,13 @@ The build's output, both of its streams, goes to standard error, and it does not
 | Option | Meaning |
 |---|---|
 | `--url <url>` | The server (`http://` or `https://`), instead of `SLIDEV_SPOT_URL`. Trailing slashes are dropped. |
+<<<<<<< HEAD
 | `--token <token>` | The API token, instead of `SLIDEV_SPOT_TOKEN`. It is sent only as `Authorization: Bearer` and never printed. |
 | `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again adds a new version of that deck. |
+=======
+| `--token <token>` | The token, instead of `SLIDEV_SPOT_TOKEN`: a personal API token from Settings, or an OAuth access token issued without `resource` or for `PUBLIC_URL/api` (see [OAuth for AI agents](#oauth-for-ai-agents)); one for `PUBLIC_URL/mcp` alone gets `invalid_token`. It is sent only as `Authorization: Bearer` and never printed. |
+| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again replaces that deck. |
+>>>>>>> origin/main
 | `--prebuilt <dist>` | Upload this already built SPA instead of running `slidev build`. It must have `index.html` at its root. |
 | `--tag <tag>` | `search` only: the decks with this tag. `--name` and `--prebuilt` are for `publish` only; the other command refuses them (`usage`). |
 | `--json` | Print exactly one JSON object on standard output, whatever happens, and nothing of the CLI's own on standard error. |
@@ -331,8 +397,13 @@ With `--json` (`created` is `false` when the publish added a new version to your
 new deck):
 
 ```json
+<<<<<<< HEAD
 {"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true,"version":1}
 {"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have been revoked: ..."}}
+=======
+{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true}
+{"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have expired or been revoked: ..."}}
+>>>>>>> origin/main
 ```
 
 The exit code is `0` on success, `2` for a command line it cannot run, and `1` for every other failure. The `code` is one of:

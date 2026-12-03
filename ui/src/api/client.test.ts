@@ -5,6 +5,7 @@ import {
   api,
   ApiError,
   errorKey,
+  mcpClientErrorKey,
   setUnauthenticatedHandler,
   shareErrorKey,
   tokenErrorKey,
@@ -167,6 +168,54 @@ describe('token api', () => {
 
   it('maps anything else to the generic message', () => {
     expect(tokenErrorKey(new Error('boom'))).toBe('error.generic')
+  })
+})
+
+describe('mcp client api', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists and revokes MCP clients', async () => {
+    const client = { id: 'c_7f3a9e', name: 'formica-playbook', approvedAt: '2026-11-30T09:12:00Z' }
+    const calls = mockFetch({
+      'GET /api/oauth/clients': () => json(200, { clients: [client] }),
+      'DELETE /api/oauth/clients/c_7f3a9e': () => new Response(null, { status: 204 }),
+    })
+    expect(await api.listMcpClients()).toEqual([client])
+    expect(await api.revokeMcpClient('c_7f3a9e')).toBeUndefined()
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/oauth/clients',
+      'DELETE /api/oauth/clients/c_7f3a9e',
+    ])
+    expect(calls[1]!.init.body).toBeUndefined()
+  })
+
+  it('escapes the id in the path', async () => {
+    const calls = mockFetch({
+      'DELETE /api/oauth/clients/a%2Fb%3Fc%3Dd%23e': () => new Response(null, { status: 204 }),
+    })
+    await api.revokeMcpClient('a/b?c=d#e')
+    expect(calls.map((c) => c.path)).toEqual(['/api/oauth/clients/a%2Fb%3Fc%3Dd%23e'])
+  })
+
+  it('throws not_found when the client is already gone', async () => {
+    mockFetch({ 'DELETE /api/oauth/clients/c_gone': () => apiError(404, 'not_found') })
+    const err = await api.revokeMcpClient('c_gone').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 404, code: 'not_found' })
+  })
+
+  it.each([
+    ['not_found', 'settings.mcp.error.not_found'],
+    ['invalid_token_name', 'error.generic'],
+    ['internal', 'error.generic'],
+  ])('maps %s to %s', (code, key) => {
+    expect(mcpClientErrorKey(new ApiError(400, code))).toBe(key)
+  })
+
+  it('maps anything else to the generic message', () => {
+    expect(mcpClientErrorKey(new Error('boom'))).toBe('error.generic')
   })
 })
 

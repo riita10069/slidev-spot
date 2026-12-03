@@ -3,6 +3,7 @@ package appserver
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -219,7 +220,11 @@ func TestPageGatePublicDeck(t *testing.T) {
 	priv := decodeDeck(t, f.publish(alice, deckForm(t, "plans", "# Plans")...))
 	want(t, f.bearer("PUT", "/api/decks/"+pub.ID+"/visibility", map[string]any{"level": "public"}, alice), http.StatusOK, "")
 
-	for _, p := range []string{"/decks/" + pub.ID, "/Decks/" + pub.ID, "/decks/" + pub.ID + "/"} {
+	for _, p := range []string{
+		"/decks/" + pub.ID, "/Decks/" + pub.ID, "/decks/" + pub.ID + "/",
+		// The deck at one of its pages.
+		"/decks/" + pub.ID + "/3", "/DECKS/" + pub.ID + "/12/", "/decks/" + pub.ID + "/007",
+	} {
 		for _, m := range []string{"GET", "HEAD"} {
 			r := f.sendWith(m, p, nil, "", nil)
 			if r.status != http.StatusOK || r.header.Get("Location") != "" || (m == "GET" && r.body != index) {
@@ -234,6 +239,7 @@ func TestPageGatePublicDeck(t *testing.T) {
 			t.Errorf("GET /decks/%s signed out = %d %q %q", id, r.status, r.header.Get("Location"), r.body)
 		}
 	}
+<<<<<<< HEAD
 	// A public deck's version pages are served too, for versions it has.
 	want(t, f.publish(alice, deckForm(t, "talk", "# Talk again")...), http.StatusOK, "")
 	for _, p := range []string{"/decks/" + pub.ID + "/versions/1", "/decks/" + pub.ID + "/versions/2", "/DECKS/" + pub.ID + "/Versions/2/"} {
@@ -254,6 +260,28 @@ func TestPageGatePublicDeck(t *testing.T) {
 	}
 	for _, p := range []string{"/decks/" + pub.ID + "/x", "/decks/" + pub.ID + ".js", "/decks", "/decks/" + pub.ID + "/versions",
 		"/decks/" + pub.ID + "/versions/1/x", "/decks/" + pub.ID + "/versions/1.js"} {
+=======
+	// At a page, a hidden deck and a missing one get the same answer, and
+	// next= keeps the page, so the visitor lands on it once signed in.
+	atPage := func(id string) reply {
+		r := f.sendWith("GET", "/decks/"+id+"/3", nil, "", nil)
+		r.header.Del("Date")
+		return r
+	}
+	hiddenAt, missingAt := atPage(priv.ID), atPage(missingDeck)
+	if hiddenAt.status != http.StatusFound || hiddenAt.header.Get("Location") != "/signin?next=%2Fdecks%2F"+priv.ID+"%2F3" ||
+		hiddenAt.body != "" || hiddenAt.header.Get("Cache-Control") != "no-store" {
+		t.Errorf("GET /decks/<hidden>/3 signed out = %d %q %q", hiddenAt.status, hiddenAt.header.Get("Location"), hiddenAt.body)
+	}
+	missingAt.header.Set("Location", strings.ReplaceAll(missingAt.header.Get("Location"), missingDeck, priv.ID))
+	if !reflect.DeepEqual(hiddenAt, missingAt) {
+		t.Errorf("a hidden deck at a page = %+v, a missing one = %+v; want the same", hiddenAt, missingAt)
+	}
+	for _, p := range []string{
+		"/decks/" + pub.ID + "/x", "/decks/" + pub.ID + ".js", "/decks",
+		"/decks/" + pub.ID + "/3x", "/decks/" + pub.ID + "/-1", "/decks/" + pub.ID + "/3/4", "/decks/" + pub.ID + "/3.js",
+	} {
+>>>>>>> origin/main
 		if r := f.sendWith("GET", p, nil, "", nil); r.status != http.StatusFound {
 			t.Errorf("GET %s signed out = %d, want the redirect", p, r.status)
 		}

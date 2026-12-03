@@ -20,6 +20,8 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/mcp"
+	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 )
 
@@ -34,6 +36,7 @@ type Options struct {
 	DecksURL   string                      // the decks origin, where frame URLs point
 	Grants     *decks.Grants               // signs the grants in frame URLs
 	OIDC       *oidc.Provider              // single sign-on; nil when it is off
+	OAuth      *oauth.Service              // the OAuth endpoints under /oauth; nil leaves them out
 	CLITarball []byte                      // the packed CLI at /cli/slidev-spot.tgz; nil when not built in
 	Log        *slog.Logger                // nil discards
 }
@@ -42,7 +45,11 @@ type Options struct {
 // is set and ping succeeds. /api is the JSON API (see api.go). Other GET and
 // HEAD requests are served from ui behind the page gate (see pages). With
 // an OIDC provider, /auth/oidc/start and /auth/oidc/callback sign in
-// through it (see sso.go). /cli/slidev-spot.tgz is the packed CLI, public
+// through it (see sso.go). With an OAuth service, /oauth/register,
+// /oauth/authorize and /oauth/token are its endpoints and its metadata is
+// under /.well-known (see oauth.go), /api takes its access tokens, and
+// /mcp is the MCP server, which takes only its own (see internal/mcp).
+// /cli/slidev-spot.tgz is the packed CLI, public
 // so npx can fetch it before anyone has a token (see cliTarball).
 // Requests that pages on other origins make are refused (see isolate).
 func New(o Options) http.Handler {
@@ -75,13 +82,29 @@ func New(o Options) http.Handler {
 		mux.HandleFunc("GET "+ssoStartPath, s.start)
 		mux.HandleFunc("GET "+ssoCallbackPath, s.callback)
 	}
+	if o.OAuth != nil {
+		newOAuth(o.OAuth, api, o.OIDC != nil, log).routes(mux)
+	}
 	mux.Handle("GET "+cliTarballPath, cliTarball(o.CLITarball))
-	mux.Handle("GET /", pages(ui, api, o.OIDC != nil))
+	var (
+		wellKnown map[string][]byte
+		mcpServer http.Handler
+	)
+	if o.OAuth != nil {
+		wellKnown = oauthMetadata(o.OAuth, api.publicURL)
+		mcpServer = mcp.New(mcp.Options{Decks: o.Decks, Users: o.Users, OAuth: o.OAuth, PublicURL: o.PublicURL, Log: log})
+	}
+	mux.Handle("GET /", pages(ui, api, o.OIDC != nil, wellKnown))
 	// /api goes to the API before any routing, whatever the method, so the
 	// API's session check answers every path under it the same way.
 	return logRequests(log, isolate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 			api.ServeHTTP(w, r)
+			return
+		}
+		// /mcp too, whatever the method, so it answers 405 to all but POST.
+		if r.URL.Path == mcp.Path && mcpServer != nil {
+			mcpServer.ServeHTTP(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -123,27 +146,38 @@ const signInPath = "/signin"
 // redirected to /signin, with next= that page's own path for app pages
 // other than home (never its query; files and dotfiles get a plain
 // /signin; see signInFor), so the answer tells nothing about which pages
+<<<<<<< HEAD
 // exist; the one exception is the page of a public deck and the page of
 // each of its versions (see publicDeckPage), served to them as to anyone, while a hidden or missing deck's pages
 // get the same redirect as any other; and /s/<token>, the page
+=======
+// exist; the one exception is the page of a public deck, or of the deck at
+// one of its pages (see publicDeckPage), served to them as to anyone, while a hidden or missing
+// deck's page gets the same redirect as any other; and /s/<token>, the page
+>>>>>>> origin/main
 // of a share link, served to everyone without looking at the token (see
 // sharedPage);
 // /signin itself is served to them, and redirects a signed-in visitor to /.
-// Paths under /.well-known, where nothing is published yet, are a plain 404
-// to everyone.
+// Under /.well-known, the OAuth metadata documents in wellKnown (by path;
+// see oauthMetadata) are served to everyone, and every other path is a
+// plain 404 to everyone.
 // With sso set, <html> also gets data-sso="on", so the UI knows to offer
 // single sign-on without asking.
-func pages(ui fs.FS, a *api, sso bool) http.HandlerFunc {
+func pages(ui fs.FS, a *api, sso bool, wellKnown map[string][]byte) http.HandlerFunc {
 	marks := ""
 	if sso {
 		marks = ` data-sso="on"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		// Nothing is published under /.well-known yet. A client probing
-		// there (an OAuth client looking for metadata) gets a plain 404,
-		// not the sign-in page it would read as a 200.
+		// Only the OAuth metadata is published under /.well-known, at its
+		// exact paths. A client probing for anything else there gets a
+		// plain 404, not the sign-in page it would read as a 200.
 		if name == ".well-known" || strings.HasPrefix(name, ".well-known/") {
+			if doc, ok := wellKnown[r.URL.Path]; ok {
+				serveMetadata(w, doc)
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}
@@ -222,14 +256,21 @@ func signInFor(name string) string {
 }
 
 // publicDeckPage reports whether the page name (cleaned, without the leading
+<<<<<<< HEAD
 // slash) is decks/<id> or decks/<id>/versions/<n> (the fixed elements in any
 // case, as the UI's router matches paths) of a deck the signed-out viewer may
 // see, a public one, and for a version page of a version it has.
+=======
+// slash) is decks/<id> or decks/<id>/<page>, the deck at one of its pages
+// (digits only; the prefix in any case, as the UI's router matches it), of
+// a deck the signed-out viewer may see: a public one.
+>>>>>>> origin/main
 func (a *api) publicDeckPage(ctx context.Context, name string) (bool, error) {
 	rest, ok := cutPrefixFold(name, "decks/")
 	if !ok {
 		return false, nil
 	}
+<<<<<<< HEAD
 	var err error
 	switch parts := strings.Split(rest, "/"); {
 	case len(parts) == 1 && parts[0] != "":
@@ -237,12 +278,29 @@ func (a *api) publicDeckPage(ctx context.Context, name string) (bool, error) {
 	case len(parts) == 3 && parts[0] != "" && strings.EqualFold(parts[1], "versions"):
 		_, _, err = a.deckVersion(ctx, decks.Viewer{}, parts[0], parts[2])
 	default:
+=======
+	id, page, atPage := strings.Cut(rest, "/")
+	if id == "" || (atPage && !digits(page)) {
+>>>>>>> origin/main
 		return false, nil
 	}
 	if errors.Is(err, decks.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// digits reports whether s is one or more ASCII digits.
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // sharedPage reports whether the page name (cleaned, without the leading

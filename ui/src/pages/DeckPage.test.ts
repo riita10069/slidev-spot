@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import App from '../App.vue'
 import { createAppRouter } from '../router'
+import DeckPage from './DeckPage.vue'
 import { currentUser } from '../session'
 import { sampleDecks, sampleVersions } from '../test/fake-deck-api'
 import { apiError, json, mockFetch } from '../test/fetch'
@@ -108,6 +109,39 @@ describe('DeckPage', () => {
     await flushPromises()
     expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=2')
     expect(calls.filter((c) => c.path === path)).toHaveLength(2)
+  })
+
+  it('opens the deck at the page in the path, for either Slidev router mode, keeping the grant', async () => {
+    const grants = ['one', 'two']
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: `http://127.0.0.1:3001/?spot_grant=${grants.shift()}` }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}/3`)
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}/3`)
+    expect(app.get('h1').text()).toBe(deck.title)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/3?spot_grant=one#/3')
+    // Another page of the same deck is another visit, with a fresh grant.
+    await router.push(`/decks/${deck.id}/12`)
+    await flushPromises()
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/12?spot_grant=two#/12')
+    expect(calls.map((c) => c.path)).toEqual(['/api/me', path, '/api/me', path])
+  })
+
+  it('treats page 0 or a page that is not a number as no page', async () => {
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
+    })
+    const { app } = await open(`/decks/${deck.id}/0`)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')
+    const router = createAppRouter(createMemoryHistory())
+    for (const page of ['two', '-1', '1.5', '']) {
+      const one = mount(DeckPage, { props: { id: deck.id, page }, global: { plugins: [router] } })
+      await flushPromises()
+      expect(one.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')
+      one.unmount()
+    }
   })
 
   it('shows only the deck of a public deck signed out: no user menu, way back, Share or tags to Home', async () => {

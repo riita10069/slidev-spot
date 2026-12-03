@@ -235,6 +235,64 @@ describe('router guard', () => {
     expect(router.currentRoute.value.query).toEqual({ next: '/decks/abc' })
   })
 
+  it('opens a public deck at a page signed out', async () => {
+    mockFetch({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'GET /api/decks/abc': () =>
+        json(200, {
+          id: 'abc',
+          name: 'talk',
+          title: 'Public talk',
+          tags: [],
+          url: 'http://app.test/decks/abc',
+          frameUrl: 'http://decks.test/?spot_grant=x',
+          updatedAt: '2026-01-01T00:00:00Z',
+          owner: false,
+        }),
+    })
+    const { router, app } = await start('/decks/abc/2')
+    expect(router.currentRoute.value.path).toBe('/decks/abc/2')
+    expect(router.currentRoute.value.params).toEqual({ id: 'abc', page: '2' })
+    expect(currentUser.value).toBeNull()
+    expect(app.get('iframe').attributes('src')).toBe('http://decks.test/2?spot_grant=x#/2')
+  })
+
+  it('keeps a deck\'s page through sign-in', async () => {
+    let signedIn = false
+    mockFetch({
+      'GET /api/me': () => (signedIn ? json(200, aiko) : apiError(401, 'unauthenticated')),
+      'GET /api/decks/abc': () =>
+        signedIn
+          ? json(200, {
+              id: 'abc',
+              name: 'talk',
+              title: 'Team talk',
+              tags: [],
+              url: 'http://app.test/decks/abc',
+              frameUrl: 'http://decks.test/?spot_grant=x',
+              updatedAt: '2026-01-01T00:00:00Z',
+              owner: false,
+            })
+          : apiError(401, 'unauthenticated'),
+    })
+    const { router, app } = await start('/decks/abc/3')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(router.currentRoute.value.query).toEqual({ next: '/decks/abc/3' })
+    // The sign-in page goes on to next= once signed in.
+    signedIn = true
+    await router.push(afterSignIn(router.currentRoute.value.query.next))
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/decks/abc/3')
+    expect(app.get('iframe').attributes('src')).toBe('http://decks.test/3?spot_grant=x#/3')
+  })
+
+  it('sends a deck path with a page that is not digits home', async () => {
+    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks': () => json(200, { decks: [] }) })
+    const { router } = await start('/decks/abc/two')
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
   it('goes to the sign-in page when a later call finds the session gone', async () => {
     let signedIn = true
     mockFetch({

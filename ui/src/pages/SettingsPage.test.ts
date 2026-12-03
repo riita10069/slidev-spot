@@ -5,6 +5,7 @@ import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
 import { aiko } from '../test/admin-fixtures'
+import { sampleClients } from '../test/fake-mcp-api'
 import { apiError, json, mockFetch } from '../test/fetch'
 
 const noContent = () => new Response(null, { status: 204 })
@@ -14,7 +15,11 @@ const mcp = { id: 1, name: 'MCP', createdAt: '2026-10-02T08:05:00Z' }
 const raw = 'ssp_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ'
 
 async function settings(routes: Parameters<typeof mockFetch>[0]) {
-  const calls = mockFetch({ 'GET /api/me': () => json(200, aiko), ...routes })
+  const calls = mockFetch({
+    'GET /api/me': () => json(200, aiko),
+    'GET /api/oauth/clients': () => json(200, { clients: [] }),
+    ...routes,
+  })
   const router = createAppRouter(createMemoryHistory())
   const app = mount(App, { global: { plugins: [router] }, attachTo: document.body })
   await router.push('/settings')
@@ -24,7 +29,10 @@ async function settings(routes: Parameters<typeof mockFetch>[0]) {
   return { calls, router, app }
 }
 
+const tokensSection = (app: VueWrapper) => app.get('section[aria-labelledby="settings-tokens-title"]')
+const mcpSection = (app: VueWrapper) => app.get('section.mcp')
 const names = (app: VueWrapper) => app.findAll('.token-list .name').map((n) => n.text())
+const clientNames = (app: VueWrapper) => app.findAll('.mcp-client-list .name').map((n) => n.text())
 const publishLines = (app: VueWrapper) => app.findAll('.publish-commands code .text').map((c) => c.text())
 const linesFor = (token: string) => [
   'export SLIDEV_SPOT_URL=http://localhost:3000',
@@ -33,8 +41,14 @@ const linesFor = (token: string) => [
 ]
 
 function row(app: VueWrapper, name: string) {
-  const r = app.findAll('li.row').find((li) => li.get('.name').text() === name)
+  const r = app.findAll('.token-list li.row').find((li) => li.get('.name').text() === name)
   if (!r) throw new Error(`no row for ${name}`)
+  return r
+}
+
+function clientRow(app: VueWrapper, name: string) {
+  const r = app.findAll('.mcp-client-list li.row').find((li) => li.get('.name').text() === name)
+  if (!r) throw new Error(`no MCP client row for ${name}`)
   return r
 }
 
@@ -88,7 +102,7 @@ describe('SettingsPage', () => {
 
   it('shows a load failure', async () => {
     ;({ app } = await settings({ 'GET /api/tokens': () => apiError(500, 'internal') }))
-    expect(app.get('[role="alert"]').text()).toBe('Something went wrong. Try again.')
+    expect(tokensSection(app).get('[role="alert"]').text()).toBe('Something went wrong. Try again.')
     expect(app.find('form').exists()).toBe(false)
   })
 
@@ -172,7 +186,7 @@ describe('SettingsPage', () => {
     await flushPromises()
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/tokens/3'])
     expect(names(app)).toEqual(['MCP'])
-    expect(app.get('[role="status"]').text()).toBe('Revoked the token laptop.')
+    expect(tokensSection(app).get('[role="status"]').text()).toBe('Revoked the token laptop.')
     expect(document.activeElement?.id).toBe('settings-tokens-list')
   })
 
@@ -205,7 +219,7 @@ describe('SettingsPage', () => {
     await row(app, 'laptop').get('button.ask').trigger('click')
     await row(app, 'laptop').get('button.confirm').trigger('click')
     await flushPromises()
-    expect(app.get('.notice [role="alert"]').text()).toBe(
+    expect(tokensSection(app).get('.notice [role="alert"]').text()).toBe(
       'That token is already gone. The list has been refreshed.',
     )
     expect(calls.filter((c) => c.path === '/api/tokens' && c.method === 'GET')).toHaveLength(2)
@@ -220,8 +234,135 @@ describe('SettingsPage', () => {
     await row(app, 'laptop').get('button.ask').trigger('click')
     await row(app, 'laptop').get('button.confirm').trigger('click')
     await flushPromises()
-    expect(app.get('.notice [role="alert"]').text()).toBe('Something went wrong. Try again.')
+    expect(tokensSection(app).get('.notice [role="alert"]').text()).toBe('Something went wrong. Try again.')
     expect(names(app)).toEqual(['laptop'])
     expect(row(app, 'laptop').get('button.ask').attributes('disabled')).toBeUndefined()
+  })
+  it('shows the MCP server URL to give a client, with a copy button', async () => {
+    ;({ app } = await settings({ 'GET /api/tokens': () => json(200, { tokens: [] }) }))
+    const section = mcpSection(app)
+    expect(section.get('#settings-mcp-title').text()).toBe('MCP clients')
+    const server = section.get('.server')
+    expect(server.get('h3').text()).toBe('MCP server URL')
+    expect(server.get('p.hint').text()).toBe(
+      'An MCP client such as Claude needs only this URL. It signs in to slidev-spot by itself and asks you to allow it.',
+    )
+    expect(server.get('.code').text()).toBe('http://localhost:3000/mcp')
+    expect(server.find('.prompt').exists()).toBe(false)
+    expect(server.get('button.copy').attributes('aria-label')).toBe('Copy the MCP server URL')
+    // The section sits between the tokens and the publish lines.
+    const order = app.findAll('section').map((x) => x.attributes('aria-labelledby'))
+    expect(order).toEqual(['settings-tokens-title', 'settings-mcp-title', 'settings-publish-title'])
+  })
+
+  it('lists the MCP clients with when each was approved', async () => {
+    ;({ app } = await settings({
+      'GET /api/tokens': () => json(200, { tokens: [laptop] }),
+      'GET /api/oauth/clients': () => json(200, { clients: sampleClients }),
+    }))
+    expect(app.get('#settings-mcp-list').text()).toBe('Your MCP clients')
+    expect(clientNames(app)).toEqual(sampleClients.map((c) => c.name))
+    const when = clientRow(app, 'formica-playbook').get('time.when')
+    expect(when.attributes('datetime')).toBe('2026-11-30T09:12:00Z')
+    expect(when.text()).toMatch(/^Approved .*2026/)
+    expect(clientRow(app, 'formica-playbook').get('button.ask').attributes('aria-label')).toBe(
+      'Revoke the MCP client formica-playbook',
+    )
+    // The token list has only the tokens.
+    expect(names(app)).toEqual(['laptop'])
+  })
+
+  it('says so when there are no MCP clients', async () => {
+    ;({ app } = await settings({ 'GET /api/tokens': () => json(200, { tokens: [] }) }))
+    expect(app.get('.mcp-client-list .empty').text()).toBe(
+      'No MCP clients yet. Add the server URL above to one to connect it.',
+    )
+  })
+
+  it('revokes an MCP client only after the confirm step, and says so', async () => {
+    const odd = { id: 'c/1?x', name: 'odd one', approvedAt: '2026-11-01T00:00:00Z' }
+    const { calls, app: a } = await settings({
+      'GET /api/tokens': () => json(200, { tokens: [laptop] }),
+      'GET /api/oauth/clients': () => json(200, { clients: [odd, ...sampleClients] }),
+      'DELETE /api/oauth/clients/c%2F1%3Fx': noContent,
+    })
+    app = a
+    const r = clientRow(app, 'odd one')
+    await r.get('button.ask').trigger('click')
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    expect(r.get('button.confirm').text()).toBe('Revoke for good')
+    await r.get('button.confirm').trigger('click')
+    await flushPromises()
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/oauth/clients/c%2F1%3Fx'])
+    expect(clientNames(app)).toEqual(sampleClients.map((c) => c.name))
+    expect(mcpSection(app).get('.notice [role="status"]').text()).toBe(
+      'Revoked odd one. Its access stops at its next request.',
+    )
+    expect(document.activeElement?.id).toBe('settings-mcp-list')
+    // The token section is untouched.
+    expect(tokensSection(app).find('[role="status"]').exists()).toBe(false)
+    expect(names(app)).toEqual(['laptop'])
+  })
+
+  it('reloads the MCP clients when the client is already gone', async () => {
+    const [first, ...rest] = sampleClients
+    let listed = sampleClients
+    const { calls, app: a } = await settings({
+      'GET /api/tokens': () => json(200, { tokens: [] }),
+      'GET /api/oauth/clients': () => json(200, { clients: listed }),
+      [`DELETE /api/oauth/clients/${first!.id}`]: () => apiError(404, 'not_found'),
+    })
+    app = a
+    listed = rest
+    await clientRow(app, first!.name).get('button.ask').trigger('click')
+    await clientRow(app, first!.name).get('button.confirm').trigger('click')
+    await flushPromises()
+    expect(mcpSection(app).get('.notice [role="alert"]').text()).toBe(
+      'That MCP client is already gone. The list has been refreshed.',
+    )
+    expect(calls.filter((c) => c.path === '/api/oauth/clients' && c.method === 'GET')).toHaveLength(2)
+    expect(clientNames(app)).toEqual(rest.map((c) => c.name))
+  })
+
+  it('keeps the MCP client and shows the error when a revoke fails', async () => {
+    const [first] = sampleClients
+    ;({ app } = await settings({
+      'GET /api/tokens': () => json(200, { tokens: [] }),
+      'GET /api/oauth/clients': () => json(200, { clients: [first] }),
+      [`DELETE /api/oauth/clients/${first!.id}`]: () => apiError(500, 'internal'),
+    }))
+    await clientRow(app, first!.name).get('button.ask').trigger('click')
+    await clientRow(app, first!.name).get('button.confirm').trigger('click')
+    await flushPromises()
+    expect(mcpSection(app).get('.notice [role="alert"]').text()).toBe('Something went wrong. Try again.')
+    expect(clientNames(app)).toEqual([first!.name])
+    expect(clientRow(app, first!.name).get('button.ask').attributes('disabled')).toBeUndefined()
+    expect(tokensSection(app).find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows a failure to load the MCP clients in their section, and still lists the tokens', async () => {
+    ;({ app } = await settings({
+      'GET /api/tokens': () => json(200, { tokens: [laptop, mcp] }),
+      'GET /api/oauth/clients': () => apiError(500, 'internal'),
+    }))
+    expect(mcpSection(app).get('[role="alert"]').text()).toBe('Something went wrong. Try again.')
+    expect(app.find('.mcp-client-list').exists()).toBe(false)
+    expect(app.find('#settings-mcp-list').exists()).toBe(false)
+    // The server URL is still there to connect a client.
+    expect(mcpSection(app).get('.server .code').text()).toBe('http://localhost:3000/mcp')
+    expect(names(app)).toEqual(['laptop', 'MCP'])
+    expect(tokensSection(app).find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows the MCP section in Japanese', async () => {
+    document.documentElement.lang = 'ja'
+    ;({ app } = await settings({ 'GET /api/tokens': () => json(200, { tokens: [] }) }))
+    expect(app.get('#settings-mcp-title').text()).toBe('MCP クライアント')
+    expect(app.get('.server h3').text()).toBe('MCP サーバーの URL')
+    expect(app.get('.server p.hint').text()).toBe(
+      'Claude などの MCP クライアントには、この URL を入れるだけです。クライアントが自分で slidev-spot にログインし、許可するかをあなたに尋ねます。',
+    )
+    expect(app.get('.server button.copy').attributes('aria-label')).toBe('MCP サーバーの URL をコピー')
+    expect(app.get('#settings-mcp-list').text()).toBe('あなたの MCP クライアント')
   })
 })

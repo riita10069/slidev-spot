@@ -184,6 +184,47 @@ describe('SignInPage', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin'))
   })
 
+  it('goes back to an OAuth authorization with a full navigation', async () => {
+    let signedIn = false
+    mockFetch({
+      'POST /api/session': () => {
+        signedIn = true
+        return new Response(null, { status: 204 })
+      },
+      'GET /api/me': () =>
+        signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : apiError(401, 'unauthenticated'),
+    })
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    const next = '/oauth/authorize?response_type=code&client_id=c1&state=s'
+    const { router, app } = await signInPage(`/signin?next=${encodeURIComponent(next)}`)
+    await send(app, 'admin', 'pw-12345678')
+    expect(assign).toHaveBeenCalledExactlyOnceWith(next)
+    // The UI's router stays put: the server answers that path.
+    expect(router.currentRoute.value.path).toBe('/signin')
+  })
+
+  it.each(['//evil.example/oauth/authorize', '/\\evil.example/oauth/authorize'])(
+    'does not leave the app for a next of %s',
+    async (next) => {
+      let signedIn = false
+      mockFetch({
+        'POST /api/session': () => {
+          signedIn = true
+          return new Response(null, { status: 204 })
+        },
+        'GET /api/me': () =>
+          signedIn ? json(200, { id: 1, username: 'admin', role: 'admin' }) : apiError(401, 'unauthenticated'),
+      })
+      const assign = vi.fn()
+      vi.stubGlobal('location', { ...window.location, assign })
+      const { router, app } = await signInPage(`/signin?next=${encodeURIComponent(next)}`)
+      await send(app, 'admin', 'pw-12345678')
+      expect(assign).not.toHaveBeenCalled()
+      expect(router.currentRoute.value.fullPath).toBe('/')
+    },
+  )
+
   it.each(['//evil.example/x', '/\\evil.example', 'https://evil.example', 'admin'])(
     'goes home for a next of %s, which is not a page of this app',
     async (next) => {

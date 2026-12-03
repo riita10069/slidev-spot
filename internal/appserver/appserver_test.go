@@ -163,11 +163,12 @@ func TestPageGate(t *testing.T) {
 		{"signed in sign-in page", "GET", "/signin", token, 302, "/", ""},
 		{"signed in sign-in page in another case", "GET", "/SIGNIN", token, 302, "/", ""},
 		{"signed in asset", "GET", "/assets/app.js", token, 200, "", "console.log(1)"},
-		// Nothing is published under /.well-known: a 404 to everyone, so an
-		// OAuth client does not take the sign-in page for metadata.
-		{"well-known", "GET", "/.well-known/oauth-authorization-server", "", 404, "", ""},
+		// Under /.well-known, anything but the OAuth metadata (see
+		// TestOAuthMetadata) is a 404 to everyone, so a client does not
+		// take the sign-in page for a document.
+		{"well-known", "GET", "/.well-known/openid-configuration", "", 404, "", ""},
 		{"well-known root", "GET", "/.well-known", "", 404, "", ""},
-		{"signed in well-known", "GET", "/.well-known/oauth-protected-resource", token, 404, "", ""},
+		{"signed in well-known", "GET", "/.well-known/oauth-protected-resource/other", token, 404, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
