@@ -73,6 +73,8 @@ export interface Deck {
   latestVersion?: number
   snippet?: string
   frameUrl?: string
+  // viewKey, with frameUrl, records this one opening (recordView).
+  viewKey?: string
   // owner says whether the caller owns the deck; visibility, only for the
   // owner, is who else may see it.
   owner?: boolean
@@ -133,6 +135,37 @@ export interface SharedDeck {
   updatedAt: string
   expiresAt: string
   frameUrl: string
+  viewKey: string
+}
+
+// The views of a deck, for its owner only. total counts every opening;
+// days are the last 30 local days, the oldest first, each with its opens
+// (date is YYYY-MM-DD); recent are the latest 20 opens, the newest first,
+// each with when (RFC 3339, UTC), the version opened and the signed-in
+// viewer's username (left out when nobody signed in opened it: signed out,
+// with a share link, or a user deleted since).
+export interface DeckStats {
+  total: number
+  days: { date: string; opens: number }[]
+  recent: { openedAt: string; version: number; openedBy?: string }[]
+}
+
+// What the stats count: one version (left out for every version), without
+// the owner's own views, with days in tz minutes east of UTC.
+export interface DeckStatsQuery {
+  version?: number
+  excludeOwn?: boolean
+  tz?: number
+}
+
+// statsPath is the stats' path with only the parts of the query given.
+function statsPath(id: string, { version, excludeOwn, tz }: DeckStatsQuery): string {
+  const params = new URLSearchParams()
+  if (version !== undefined) params.set('version', String(version))
+  if (excludeOwn) params.set('excludeOwn', '1')
+  if (tz !== undefined) params.set('tz', String(tz))
+  const query = params.toString()
+  return `/api/decks/${encodeURIComponent(id)}/stats${query ? `?${query}` : ''}`
 }
 
 // What to look for: words in the title, text or tags, and one tag that
@@ -203,6 +236,29 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await res.json()) as T
 }
 
+// recordView records one opening of a deck from the viewKey that came with
+// its frameUrl. It is fire-and-forget: nothing waits for it, it outlives
+// the page (keepalive), and any failure, a 401 too, is dropped, so a view
+// that is not recorded never changes what the viewer sees.
+function recordView(key: string) {
+  try {
+    fetch('/api/views', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key }),
+    })
+      // Reading the answer to its end finishes the request; one left unread
+      // is cut off when the viewer leaves the page, and Chrome lists it as a
+      // failed request (net::ERR_ABORTED) though the view was recorded.
+      .then((res) => res.arrayBuffer())
+      .catch(() => {})
+  } catch {
+    // No fetch at all: the view goes unrecorded.
+  }
+}
+
 export const api = {
   signIn: (username: string, password: string) =>
     request<void>('POST', '/api/session', { username, password }),
@@ -252,6 +308,8 @@ export const api = {
   revokeLink: (id: string, linkId: number) =>
     request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}/links/${linkId}`),
   getShared: (token: string) => request<SharedDeck>('GET', `/api/shared/${encodeURIComponent(token)}`),
+  getDeckStats: (id: string, query: DeckStatsQuery = {}) => request<DeckStats>('GET', statsPath(id, query)),
+  recordView,
 }
 
 const adminErrors = [

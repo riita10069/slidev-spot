@@ -10,12 +10,14 @@ import ConfirmButton from '../components/molecules/ConfirmButton.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
+import DeckStats from '../components/organisms/DeckStats.vue'
 import ShareControl from '../components/organisms/ShareControl.vue'
 import VersionHistory from '../components/organisms/VersionHistory.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
 import { useI18n } from '../i18n'
 import type { MessageKey } from '../i18n/en'
 import { currentUser, useSignOut } from '../session'
+import { useViewRecording } from '../views'
 
 // One deck, framed. Every visit asks for the deck again, which brings a
 // fresh frameUrl: its grant lasts only a minute. Only the deck's owner gets
@@ -27,6 +29,8 @@ import { currentUser, useSignOut } from '../session'
 // that is not the latest says so, links to the latest, and offers its
 // owner Restore this version, which adds it again as the newest version
 // and opens the deck at it.
+// Under the history, the deck's owner, and only they, sees its views
+// (DeckStats asks for them; nobody else's page ever does).
 // With a page (/decks/<id>/<n>), the frame opens the deck at that slide.
 const props = defineProps<{ id: string; version?: string; page?: string }>()
 const { t } = useI18n()
@@ -111,19 +115,28 @@ async function restore() {
   }
 }
 
+// The page of the route; one below 1 or not a number is no page.
+const page = computed(() => {
+  const n = Number(props.page)
+  return props.page && Number.isSafeInteger(n) && n >= 1 ? n : undefined
+})
+
 // frameSrc is the frame URL at the page: Slidev's route to the slide, /<n>,
 // as the path (a deck built with the default routerMode, history) and as the
 // hash (routerMode hash, which reads only the hash); the query (the grant)
-// stays. A page below 1 or not a number is no page.
+// stays.
 const frameSrc = computed(() => {
   if (!deck.value) return ''
-  const n = Number(props.page)
-  if (!props.page || !Number.isSafeInteger(n) || n < 1) return deck.value.frameUrl
+  const n = page.value
+  if (n === undefined) return deck.value.frameUrl
   const url = new URL(deck.value.frameUrl)
   url.pathname = `/${n}`
   url.hash = `/${n}`
   return url.toString()
 })
+
+// Each load that shows the deck is one view.
+useViewRecording(() => (state.value === 'ready' && deck.value ? deck.value.viewKey : undefined))
 
 function visibilitySaved(v: Visibility) {
   if (deck.value) deck.value = { ...deck.value, visibility: v }
@@ -202,6 +215,7 @@ function visibilitySaved(v: Visibility) {
             <FormError>{{ t('deck.versions.failed') }}</FormError>
             <AppButton variant="secondary" class="retry-versions" @click="loadVersions">{{ t('deck.retry') }}</AppButton>
           </div>
+          <DeckStats v-if="deck.owner" :deck-id="deck.id" :versions="versions" class="stats" />
         </template>
       </DeckFrame>
     </template>
@@ -293,7 +307,8 @@ function visibilitySaved(v: Visibility) {
 .restoring {
   color: var(--color-text-muted);
 }
-.versions {
+.versions,
+.stats {
   margin-top: var(--space-7);
 }
 .versions-loading {

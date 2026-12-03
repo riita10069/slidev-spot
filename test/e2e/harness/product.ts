@@ -222,10 +222,25 @@ export function helpersFor(site: Running) {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   }
 
-  return { api, admin, newUser, signIn, signInBrowser, newToken, revokedToken, newMember, publish, cli, signInWithForm }
+  // Calls fn with a directory holding the product's DATA_DIR as it is now:
+  // the DATA_DIR itself with the binary, a copy of the container's /data
+  // (docker cp, removed afterwards) with the image. fn only reads it.
+  function readData<T>(fn: (dir: string) => T): T {
+    if (site.target === 'binary') return fn(site.dataDir ?? '')
+    const tmp = mkdtempSync(join(tmpdir(), 'slidev-spot-e2e-data-'))
+    try {
+      execFileSync('docker', ['cp', `${site.container ?? ''}:/data/.`, tmp], { stdio: ['ignore', 'ignore', 'pipe'] })
+      return fn(tmp)
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+
+  return { api, admin, newUser, signIn, signInBrowser, newToken, revokedToken, newMember, publish, cli, signInWithForm, readData }
 }
 
-export const { api, admin, newUser, signIn, signInBrowser, newToken, revokedToken, newMember, publish, cli, signInWithForm } = helpersFor(p)
+export const { api, admin, newUser, signIn, signInBrowser, newToken, revokedToken, newMember, publish, cli, signInWithForm, readData } =
+  helpersFor(p)
 
 // Calls fn until it returns something other than undefined, every 100 ms,
 // and fails after timeoutMs.

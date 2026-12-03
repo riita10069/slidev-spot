@@ -5,7 +5,7 @@ import App from '../App.vue'
 import { createAppRouter } from '../router'
 import DeckPage from './DeckPage.vue'
 import { currentUser } from '../session'
-import { sampleDecks, sampleVersions } from '../test/fake-deck-api'
+import { noStats, sampleDecks, sampleStats, sampleVersions } from '../test/fake-deck-api'
 import { apiError, json, mockFetch } from '../test/fetch'
 
 const aiko = { id: 2, username: 'aiko', role: 'user' }
@@ -21,8 +21,15 @@ const versionRoutes = Object.fromEntries(
   ]),
 )
 
+// The views of each sample deck, for its owner; all of them for the first.
+const tz = -new Date().getTimezoneOffset()
+const statsPath = (id: string) => `/api/decks/${id}/stats?tz=${tz}`
+const statsRoutes = Object.fromEntries(
+  sampleDecks.map((d, i) => [`GET ${statsPath(d.id)}`, () => json(200, i === 0 ? sampleStats : noStats)]),
+)
+
 function mock(routes: Parameters<typeof mockFetch>[0]) {
-  return mockFetch({ ...versionRoutes, ...routes })
+  return mockFetch({ ...versionRoutes, ...statsRoutes, ...routes })
 }
 
 // Version 2 of the first deck, as GET /api/decks/{id}/versions/2 answers.
@@ -125,8 +132,9 @@ describe('DeckPage', () => {
     await router.push(`/decks/${deck.id}/12`)
     await flushPromises()
     expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/12?spot_grant=two#/12')
-    // Each visit asks for the deck's versions too.
-    expect(calls.map((c) => c.path)).toEqual(['/api/me', `${path}/versions`, path, '/api/me', `${path}/versions`, path])
+    // Each visit asks for the deck's versions too, and for its owner its views.
+    const stats = statsPath(deck.id)
+    expect(calls.map((c) => c.path)).toEqual(['/api/me', `${path}/versions`, path, stats, '/api/me', `${path}/versions`, path, stats])
   })
 
   it('treats page 0 or a page that is not a number as no page', async () => {
@@ -222,6 +230,65 @@ describe('DeckPage', () => {
     expect(app.get('h1').text()).toBe(others.title)
     expect(app.find('button.share-open').exists()).toBe(false)
     expect(app.find('dialog').exists()).toBe(false)
+  })
+
+  it('shows the deck\'s views under its versions to its owner', async () => {
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+    })
+    const { app } = await open(`/decks/${deck.id}`)
+    const below = app.get('.deck-frame .below')
+    expect(below.get('.version-history + .deck-stats h2').text()).toBe('Views')
+    expect(below.get('.deck-stats .total-number').text()).toBe('96')
+    // Who opened it lately, not how far the views got.
+    expect(below.find('.deck-stats .chart.pages').exists()).toBe(false)
+    expect(below.get('.deck-stats .chart.recent h3').text()).toBe('Recent opens')
+    expect(below.findAll('.deck-stats .chart.recent .open-by').map((s) => s.text())).toEqual([
+      'ben',
+      'Not named',
+      'aiko',
+      'hanako.yamada-retail-planning-osaka',
+      'Not named',
+      'aiko',
+    ])
+    // The version choice lists the history DeckPage loaded.
+    expect(below.findAll('.deck-stats option').map((o) => o.text())).toEqual([
+      'All versions',
+      'Version 3',
+      'Version 2',
+      'Version 1',
+    ])
+    expect(calls.filter((c) => c.path.startsWith(`${path}/stats`)).map((c) => c.path)).toEqual([statsPath(deck.id)])
+  })
+
+  it('never asks for the views of a deck that is not the viewer\'s, nor signed out', async () => {
+    const others = sampleDecks[2]!
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET /api/decks/${others.id}`]: () => json(200, { ...others, frameUrl: frame('b') }),
+      [`GET /api/decks/${others.id}/versions/1`]: () =>
+        json(200, { ...others, version: 1, latestVersion: 2, frameUrl: frame('c') }),
+    })
+    const { router, app } = await open(`/decks/${others.id}`)
+    expect(app.get('h1').text()).toBe(others.title)
+    expect(app.find('.deck-stats').exists()).toBe(false)
+    await router.push(`/decks/${others.id}/versions/1`)
+    await flushPromises()
+    expect(app.find('.old-version').exists()).toBe(true)
+    expect(app.find('.deck-stats').exists()).toBe(false)
+    expect(calls.some((c) => c.path.includes('/stats'))).toBe(false)
+    currentUser.value = null
+    const signedOut = mock({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      [`GET ${path}`]: () => json(200, { ...deck, owner: false, visibility: undefined, frameUrl: frame('d') }),
+    })
+    await router.push(`/decks/${deck.id}`)
+    await flushPromises()
+    expect(app.get('iframe').attributes('src')).toBe(frame('d'))
+    expect(app.find('.deck-stats').exists()).toBe(false)
+    expect(signedOut.map((c) => c.path)).toContain(path)
+    expect(signedOut.some((c) => c.path.includes('/stats'))).toBe(false)
   })
 
   it('makes and copies a share link from the deck page: Share, Create link, Copy', async () => {

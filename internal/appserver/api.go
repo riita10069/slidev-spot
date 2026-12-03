@@ -40,8 +40,9 @@ const maxBody = 64 << 10
 // cannot learn which ones exist. The exceptions are GET /api/decks/{id} and
 // its version reads (see deckRead), which a signed-out client may call to
 // open a public deck; for any other deck, hidden or missing, they answer
-// that same 401. GET /api/shared/<token> is answered before any of this
-// (see openShared): the share link is its credential.
+// that same 401. GET /api/shared/<token> (see openShared) and the POST
+// that records views (see viewWrite) are answered before the credential
+// check: the share link or the view key is the credential.
 type api struct {
 	users     *auth.Service
 	decks     *decks.Service
@@ -49,6 +50,7 @@ type api struct {
 	publicURL string // PUBLIC_URL without a trailing slash, for deck URLs
 	decksURL  string // DECKS_URL without a trailing slash, for frame URLs
 	grants    *decks.Grants
+	views     *decks.Views   // nil records no views and has no stats
 	oauth     *oauth.Service // nil takes no OAuth access tokens
 	secure    bool           // PUBLIC_URL is https, so the cookie is Secure
 	cookie    string         // SessionCookie, or secureSessionCookie when secure
@@ -65,6 +67,7 @@ func newAPI(o Options, log *slog.Logger) *api {
 		publicURL: strings.TrimRight(o.PublicURL, "/"),
 		decksURL:  strings.TrimRight(o.DecksURL, "/"),
 		grants:    o.Grants,
+		views:     o.Views,
 		oauth:     o.OAuth,
 		secure:    strings.HasPrefix(origin, "https://"),
 		cookie:    SessionCookie,
@@ -89,6 +92,7 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("GET /api/decks/{id}/versions", a.listVersions)
 	m.HandleFunc("GET /api/decks/{id}/versions/{n}", a.getVersion)
 	m.HandleFunc("POST /api/decks/{id}/rollback", a.rollback)
+	m.HandleFunc("GET /api/decks/{id}/stats", a.getStats)
 	m.HandleFunc("GET /api/decks/{id}/visibility", a.getVisibility)
 	m.HandleFunc("PUT /api/decks/{id}/visibility", a.putVisibility)
 	m.HandleFunc("GET /api/decks/{id}/links", a.listLinks)
@@ -119,6 +123,12 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A link's holder needs no session; signed in or not, with a
 		// token or not, the answer is the same.
 		a.openShared(w, r)
+		return
+	}
+	if viewWrite(r) {
+		// The view key is the credential, so a signed-out
+		// viewer records too; any session or token is ignored.
+		a.serveViews(w, r)
 		return
 	}
 	var (

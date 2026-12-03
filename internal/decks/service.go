@@ -98,6 +98,15 @@ type Repository interface {
 	// storing fresh first when there is none, so every start of the server
 	// reads the same value.
 	GetOrCreateSecret(ctx context.Context, name string, fresh []byte) ([]byte, error)
+	// AddView stores v (its ID is ignored) and returns its ID. A missing
+	// deck, a version the deck does not have, or a UserID of no user
+	// returns ErrNotFound.
+	AddView(ctx context.Context, v View) (id int64, err error)
+	// ViewStats counts the deck's views that pass filter: all of them, and
+	// by local day (ViewedAt plus offset, as a date) those viewed at or
+	// after since; and lists the latest StatsRecent of them with their
+	// viewers' usernames. A missing deck has no views.
+	ViewStats(ctx context.Context, deckID string, filter ViewFilter, since time.Time, offset time.Duration) (ViewCounts, error)
 }
 
 // maxSlidesBytes caps slides.md; a variable so tests can lower it.

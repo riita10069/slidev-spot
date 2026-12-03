@@ -35,6 +35,7 @@ type Options struct {
 	PublicURL  string                      // the app origin; writes to /api must come from it
 	DecksURL   string                      // the decks origin, where frame URLs point
 	Grants     *decks.Grants               // signs the grants in frame URLs
+	Views      *decks.Views                // records deck views and gives their stats; nil leaves them out
 	OIDC       *oidc.Provider              // single sign-on; nil when it is off
 	OAuth      *oauth.Service              // the OAuth endpoints under /oauth; nil leaves them out
 	CLITarball []byte                      // the packed CLI at /cli/slidev-spot.tgz; nil when not built in

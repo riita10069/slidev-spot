@@ -243,6 +243,24 @@ var migrations = []string{
 	// as a new link is by default, so it stops following later publishes.
 	`ALTER TABLE share_links ADD COLUMN version INTEGER CHECK (version > 0);
 	UPDATE share_links SET version = (SELECT version FROM decks WHERE decks.id = share_links.deck_id);`,
+
+	// 11: deck views, for the owner's statistics. A row is one opening of
+	// one version and keeps nothing else about the viewer: no address,
+	// user agent, session, link or token, and no page.
+	// user_id is the signed-in viewer, NULL for an anonymous one; a deleted
+	// user's views stay as anonymous ones. A version that goes, also with
+	// its deck, takes its views with it. The index on user_id serves the
+	// SET NULL when a user is deleted.
+	`CREATE TABLE deck_views (
+		id            INTEGER PRIMARY KEY AUTOINCREMENT,
+		deck_id       TEXT NOT NULL,
+		version       INTEGER NOT NULL,
+		viewed_at     INTEGER NOT NULL,
+		user_id       INTEGER REFERENCES users (id) ON DELETE SET NULL,
+		FOREIGN KEY (deck_id, version) REFERENCES deck_versions (deck_id, version) ON DELETE CASCADE
+	);
+	CREATE INDEX deck_views_deck_viewed_at ON deck_views (deck_id, viewed_at);
+	CREATE INDEX deck_views_user_id ON deck_views (user_id);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.
