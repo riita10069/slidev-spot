@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
-import { api, ApiError, tokenErrorKey, type ApiToken, type CreatedApiToken } from '../api/client'
+import {
+  api,
+  ApiError,
+  mcpClientErrorKey,
+  tokenErrorKey,
+  type ApiToken,
+  type CreatedApiToken,
+  type McpClient,
+} from '../api/client'
 import AppHeading from '../components/atoms/AppHeading.vue'
+import CodeSnippet from '../components/atoms/CodeSnippet.vue'
 import FormError from '../components/atoms/FormError.vue'
 import StatusMessage from '../components/atoms/StatusMessage.vue'
 import PublishCommands from '../components/molecules/PublishCommands.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
+import McpClientList from '../components/organisms/McpClientList.vue'
 import TokenCreateForm from '../components/organisms/TokenCreateForm.vue'
 import TokenList from '../components/organisms/TokenList.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
@@ -14,8 +24,9 @@ import { useI18n } from '../i18n'
 import { currentUser, useSignOut } from '../session'
 
 // The signed-in user's own settings: the personal API tokens that the CLI
-// and AI agents use, and the lines that publish with one. A new token is
-// shown once, in its callout and in those lines; the list never has it.
+// and AI agents use, the MCP clients they allowed and the URL that connects
+// one, and the lines that publish with a token. A new token is shown once,
+// in its callout and in those lines; the list never has it.
 const { t } = useI18n()
 const origin = window.location.origin
 const { signingOut, signOutFailed, signOut } = useSignOut()
@@ -53,7 +64,34 @@ async function load() {
   loading.value = false
 }
 
-onMounted(load)
+// The MCP clients the user allowed, with their own state, so a failure to
+// read one list never hides the other.
+const mcpUrl = `${origin}/mcp`
+const clients = ref<McpClient[]>([])
+const clientsLoading = ref(true)
+const clientsLoadFailed = ref(false)
+const clientsNotice = ref<{ ok: boolean; text: string } | null>(null)
+const clientsPending = ref<string[]>([])
+let clientChanges = 0
+
+async function loadClients() {
+  let seen: number
+  do {
+    seen = clientChanges
+    try {
+      const list = await api.listMcpClients()
+      if (seen === clientChanges) {
+        clients.value = list
+        clientsLoadFailed.value = false
+      }
+    } catch {
+      if (seen === clientChanges) clientsLoadFailed.value = true
+    }
+  } while (seen !== clientChanges)
+  clientsLoading.value = false
+}
+
+onMounted(() => Promise.all([load(), loadClients()]))
 
 async function create(name: string) {
   creating.value = true
@@ -93,6 +131,27 @@ async function revoke(token: ApiToken) {
     }
   } finally {
     pending.value = pending.value.filter((x) => x !== token.id)
+  }
+}
+
+async function revokeClient(client: McpClient) {
+  clientsPending.value = [...clientsPending.value, client.id]
+  try {
+    await api.revokeMcpClient(client.id)
+    clientChanges++
+    clients.value = clients.value.filter((x) => x.id !== client.id)
+    clientsNotice.value = { ok: true, text: t('settings.mcp.revoked', { name: client.name }) }
+    await nextTick()
+    document.getElementById('settings-mcp-list')?.focus()
+  } catch (err) {
+    clientsNotice.value = { ok: false, text: t(mcpClientErrorKey(err)) }
+    // Already revoked elsewhere (another tab): the list is out of date.
+    if (err instanceof ApiError && err.code === 'not_found') {
+      clientChanges++
+      await loadClients()
+    }
+  } finally {
+    clientsPending.value = clientsPending.value.filter((x) => x !== client.id)
   }
 }
 </script>
@@ -145,6 +204,31 @@ async function revoke(token: ApiToken) {
         </div>
       </div>
     </section>
+    <section class="section mcp" aria-labelledby="settings-mcp-title">
+      <AppHeading id="settings-mcp-title" :level="2" size="xl" class="section-title">
+        {{ t('settings.mcp.title') }}
+      </AppHeading>
+      <p class="lead">{{ t('settings.mcp.lead') }}</p>
+      <div class="card server">
+        <AppHeading :level="3" size="lg" class="card-title">{{ t('settings.mcp.server') }}</AppHeading>
+        <p class="hint">{{ t('settings.mcp.serverHint') }}</p>
+        <CodeSnippet :code="mcpUrl" :prompt="false" :copy-label="t('settings.mcp.copyUrl')" />
+      </div>
+      <div class="notice" aria-live="polite">
+        <Transition name="notice" mode="out-in">
+          <StatusMessage v-if="clientsNotice?.ok" :key="clientsNotice.text">{{ clientsNotice.text }}</StatusMessage>
+          <FormError v-else-if="clientsNotice" :key="clientsNotice.text">{{ clientsNotice.text }}</FormError>
+        </Transition>
+      </div>
+      <p v-if="clientsLoading" class="loading">{{ t('settings.mcp.loading') }}</p>
+      <FormError v-else-if="clientsLoadFailed">{{ t('error.generic') }}</FormError>
+      <div v-else class="card list">
+        <AppHeading id="settings-mcp-list" :level="3" size="lg" class="card-title" tabindex="-1">
+          {{ t('settings.mcp.list') }}
+        </AppHeading>
+        <McpClientList :clients="clients" :pending-ids="clientsPending" @revoke="revokeClient" />
+      </div>
+    </section>
     <section class="section publish" aria-labelledby="settings-publish-title">
       <AppHeading id="settings-publish-title" :level="2" size="xl" class="section-title">
         {{ t('settings.publish.title') }}
@@ -178,8 +262,30 @@ async function revoke(token: ApiToken) {
 .loading {
   color: var(--color-text-subtle);
 }
+.mcp,
 .publish {
   margin-top: var(--space-8);
+}
+.mcp .lead {
+  margin-bottom: var(--space-5);
+}
+.server .card-title {
+  margin-bottom: var(--space-2);
+}
+.hint {
+  max-width: 40rem;
+  margin-bottom: var(--space-4);
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+/* The URL is the server's address, to be seen whole: on a phone it wraps
+   instead of scrolling on one line. */
+@media (max-width: 40rem) {
+  .server :deep(.code) {
+    text-align: left;
+    white-space: normal;
+    overflow-x: visible;
+  }
 }
 .publish .lead {
   margin-bottom: var(--space-5);

@@ -70,6 +70,9 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
       // One deck, framed from the decks origin; signed out for a public deck.
       { path: '/decks/:id', component: DeckPage, props: true, meta: { guest: true } },
+      // The same deck, opened at one of its pages (the server gate lets the
+      // same digits through signed out).
+      { path: '/decks/:id/:page(\\d+)', component: DeckPage, props: true, meta: { guest: true } },
       // A share link's deck, for anyone who holds the link.
       { path: '/s/:token', component: () => import('./pages/SharedDeckPage.vue'), props: true, meta: { shared: true } },
       // Pages that do not exist (yet) go home; the server has already

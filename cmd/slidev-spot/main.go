@@ -24,6 +24,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/decksorigin"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 	"github.com/riita10069/slidev-spot/internal/web"
@@ -81,6 +82,8 @@ func run(start time.Time, log *slog.Logger) error {
 	deckFiles := decks.NewStorage(cfg.DataDir)
 	deckService := decks.New(store, deckFiles, time.Now, log)
 	go deleteExpired(ctx, log, "share links", deckService.DeleteExpiredLinks)
+	oauthService := oauth.New(store, cfg.PublicURL, time.Now)
+	go deleteExpired(ctx, log, "OAuth codes, tokens and unused clients", oauthService.DeleteExpired)
 	// The key is kept in the store, so open decks survive a restart.
 	grants, err := decks.LoadGrants(ctx, store, time.Now)
 	if err != nil {
@@ -138,6 +141,7 @@ func run(start time.Time, log *slog.Logger) error {
 			DecksURL:   cfg.DecksURL,
 			Grants:     grants,
 			OIDC:       provider,
+			OAuth:      oauthService,
 			CLITarball: web.CLITarball(),
 			Log:        log,
 		}))},
@@ -170,8 +174,9 @@ func run(start time.Time, log *slog.Logger) error {
 	return serve(ctx, log, &ready, origins)
 }
 
-// expirySweepEvery is how often expired sessions and share links are
-// deleted; lookups already ignore them, so this only keeps the tables small.
+// expirySweepEvery is how often expired sessions, share links and OAuth
+// codes and tokens are deleted; lookups already ignore them, so this only
+// keeps the tables small.
 const expirySweepEvery = time.Hour
 
 // deleteExpired calls del now and then every expirySweepEvery until ctx is

@@ -273,6 +273,17 @@ func TestFrameServesTheDeck(t *testing.T) {
 	// History routes are the SPA's index.html; a missing file is not.
 	f.want(f.get(c, "/3", frame), "GET /3", "<p>talk")
 	f.want(f.get(c, "/presenter/3", ""), "GET /presenter/3 without a Referer", "<p>talk")
+	// The app frames the deck at a page with the grant on that page's path
+	// (/decks/<id>/3 frames /3?spot_grant=…): a fresh browser gets the SPA
+	// and the cookie from it.
+	at := browser(t)
+	page := strings.Replace(f.frame(d, alice), "/?", "/3?", 1)
+	a = f.get(at, page, "")
+	f.want(a, "GET /3 with a grant", "<p>talk")
+	if a.header.Get("Content-Type") != "text/html; charset=utf-8" || len((&http.Response{Header: a.header}).Cookies()) != 1 {
+		t.Errorf("GET /3 with a grant: Content-Type %q, Set-Cookie %v", a.header.Get("Content-Type"), a.header.Values("Set-Cookie"))
+	}
+	f.want(f.get(at, "/assets/app.js", page), "GET an asset of the deck framed at a page", "console.log(1)")
 	f.wantNotFound(f.get(c, "/assets/missing.js", frame), "GET a missing asset")
 	f.wantNotFound(f.do(c, "POST", "/", nil), "POST /")
 

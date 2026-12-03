@@ -162,6 +162,57 @@ var migrations = []string{
 	);
 	CREATE INDEX share_links_deck_id ON share_links (deck_id);
 	CREATE INDEX share_links_expires_at ON share_links (expires_at);`,
+
+	// 8: slidev-spot's OAuth authorization server for MCP clients. Only the
+	// SHA-256 hex of codes, tokens and client secrets is stored. A client
+	// gets in only through a user's consent: codes and tokens reference the
+	// consent, so revoking it, or deleting its user or client, removes them.
+	// redirect_uris, grant_types and audience are JSON arrays of strings.
+	`CREATE TABLE oauth_clients (
+		client_id     TEXT PRIMARY KEY,
+		name          TEXT NOT NULL,
+		redirect_uris TEXT NOT NULL,
+		grant_types   TEXT NOT NULL,
+		auth_method   TEXT NOT NULL CHECK (auth_method IN ('none', 'client_secret_post', 'client_secret_basic')),
+		secret_hash   TEXT,
+		created_at    INTEGER NOT NULL,
+		CHECK ((auth_method = 'none') = (secret_hash IS NULL))
+	);
+	CREATE INDEX oauth_clients_created_at ON oauth_clients (created_at);
+	CREATE TABLE oauth_consents (
+		user_id     INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		client_id   TEXT NOT NULL REFERENCES oauth_clients (client_id) ON DELETE CASCADE,
+		approved_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, client_id)
+	);
+	CREATE INDEX oauth_consents_client_id ON oauth_consents (client_id);
+	CREATE TABLE oauth_codes (
+		code_hash      TEXT PRIMARY KEY,
+		client_id      TEXT NOT NULL,
+		user_id        INTEGER NOT NULL,
+		redirect_uri   TEXT NOT NULL,
+		code_challenge TEXT NOT NULL,
+		scope          TEXT NOT NULL,
+		audience       TEXT NOT NULL,
+		expires_at     INTEGER NOT NULL,
+		FOREIGN KEY (user_id, client_id) REFERENCES oauth_consents (user_id, client_id) ON DELETE CASCADE
+	);
+	CREATE INDEX oauth_codes_consent ON oauth_codes (user_id, client_id);
+	CREATE INDEX oauth_codes_expires_at ON oauth_codes (expires_at);
+	CREATE TABLE oauth_tokens (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		token_hash TEXT NOT NULL UNIQUE,
+		kind       TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
+		client_id  TEXT NOT NULL,
+		user_id    INTEGER NOT NULL,
+		scope      TEXT NOT NULL,
+		audience   TEXT NOT NULL,
+		expires_at INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		FOREIGN KEY (user_id, client_id) REFERENCES oauth_consents (user_id, client_id) ON DELETE CASCADE
+	);
+	CREATE INDEX oauth_tokens_consent ON oauth_tokens (user_id, client_id);
+	CREATE INDEX oauth_tokens_expires_at ON oauth_tokens (expires_at);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

@@ -16,6 +16,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/config"
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/oauth"
 )
 
 // SessionCookie holds the raw session token. It is host-only (no Domain),
@@ -31,7 +32,9 @@ const secureSessionCookie = "__Host-" + SessionCookie
 const maxBody = 64 << 10
 
 // api serves /api/*. A request with an Authorization header is checked as a
-// personal API token; any other request passes the write check and, except
+// personal API token (ssp_) or, any other token, as an OAuth access token
+// for PUBLIC_URL/api (see oauthUser), which reaches only the deck routes and
+// the caller's own profile (see oauthPath); any other request passes the write check and, except
 // for the sign-in, the session check before routing, so a signed-out client
 // gets the same 401 for every path and cannot learn which ones exist. The
 // one exception is GET /api/decks/{id} (see deckRead), which a signed-out
@@ -45,8 +48,9 @@ type api struct {
 	publicURL string // PUBLIC_URL without a trailing slash, for deck URLs
 	decksURL  string // DECKS_URL without a trailing slash, for frame URLs
 	grants    *decks.Grants
-	secure    bool   // PUBLIC_URL is https, so the cookie is Secure
-	cookie    string // SessionCookie, or secureSessionCookie when secure
+	oauth     *oauth.Service // nil takes no OAuth access tokens
+	secure    bool           // PUBLIC_URL is https, so the cookie is Secure
+	cookie    string         // SessionCookie, or secureSessionCookie when secure
 	log       *slog.Logger
 	mux       *http.ServeMux
 }
@@ -60,6 +64,7 @@ func newAPI(o Options, log *slog.Logger) *api {
 		publicURL: strings.TrimRight(o.PublicURL, "/"),
 		decksURL:  strings.TrimRight(o.DecksURL, "/"),
 		grants:    o.Grants,
+		oauth:     o.OAuth,
 		secure:    strings.HasPrefix(origin, "https://"),
 		cookie:    SessionCookie,
 		log:       log,
@@ -75,6 +80,8 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("GET /api/tokens", a.listTokens)
 	m.HandleFunc("POST /api/tokens", a.createToken)
 	m.HandleFunc("DELETE /api/tokens/{id}", a.revokeToken)
+	m.HandleFunc("GET /api/oauth/clients", a.listOAuthClients)
+	m.HandleFunc("DELETE /api/oauth/clients/{id}", a.revokeOAuthClient)
 	m.HandleFunc("GET /api/decks", a.listDecks)
 	m.HandleFunc("POST /api/decks", a.publishDeck)
 	m.HandleFunc("GET /api/decks/{id}", a.getDeck)
@@ -118,7 +125,15 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A browser never attaches a token by itself, so a token request
 		// needs no CSRF check, and the cookie is ignored. The session's
 		// sign-in and sign-out stay cookie-only.
-		user, err = a.users.AuthenticateToken(r.Context(), bearerToken(r))
+		raw := bearerToken(r)
+		if a.oauth == nil || strings.HasPrefix(raw, identity.APITokenPrefix) {
+			user, err = a.users.AuthenticateToken(r.Context(), raw)
+		} else if user, err = a.oauthUser(r.Context(), raw); err == nil && !oauthPath(r) {
+			// The same answer for every other path, so an OAuth client
+			// learns nothing about tokens, administration or clients.
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
 	} else {
 		if !safeMethod(r.Method) && !a.writeAllowed(r) {
 			writeError(w, http.StatusForbidden, "forbidden")
@@ -146,6 +161,48 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+}
+
+// oauthUser returns the user an OAuth access token acts as, when the token
+// lets its bearer into the deck API (PUBLIC_URL/api): the token's user with
+// the role of a user, whatever theirs is, since the consent page promises
+// the client that user's access to decks and never admin rights. Any other
+// token, one only for /mcp included, is auth.ErrInvalidToken.
+func (a *api) oauthUser(ctx context.Context, raw string) (identity.User, error) {
+	userID, _, err := a.oauth.AuthenticateAccess(ctx, raw, a.oauth.APIResource())
+	if errors.Is(err, oauth.ErrInvalidToken) {
+		return identity.User{}, auth.ErrInvalidToken
+	}
+	if err != nil {
+		return identity.User{}, err
+	}
+	u, err := a.users.TokenUser(ctx, userID)
+	if err != nil {
+		return identity.User{}, err
+	}
+	u.Role = identity.RoleUser
+	return u, nil
+}
+
+// oauthPath reports whether r is one an OAuth access token may make: GET or
+// POST /api/decks, anything under /api/decks/ (the routes of one deck), and
+// GET /api/me and /api/me/groups. The path must be clean, so a dot segment
+// cannot lead elsewhere.
+func oauthPath(r *http.Request) bool {
+	p := r.URL.Path
+	if path.Clean(p) != p {
+		return false
+	}
+	get := r.Method == http.MethodGet || r.Method == http.MethodHead
+	switch {
+	case p == "/api/decks":
+		return get || r.Method == http.MethodPost
+	case strings.HasPrefix(p, "/api/decks/"):
+		return true
+	case p == "/api/me", p == "/api/me/groups":
+		return get
+	}
+	return false
 }
 
 // deckRead reports whether r is GET /api/decks/{id}, the one route a
@@ -359,6 +416,43 @@ func (a *api) revokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.noContent(w, r, a.users.RevokeToken(r.Context(), actor(r), id))
+}
+
+// oauthClientJSON is an OAuth client (an MCP client such as Claude) that
+// the caller approved, as Settings lists it. ApprovedAt is RFC 3339 in UTC.
+type oauthClientJSON struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	ApprovedAt string `json:"approvedAt"`
+}
+
+// listOAuthClients lists the clients the caller approved, the latest first.
+// An OAuth access token never gets here (see oauthPath), so a client
+// cannot see or revoke the others.
+func (a *api) listOAuthClients(w http.ResponseWriter, r *http.Request) {
+	out := []oauthClientJSON{}
+	if a.oauth != nil {
+		consents, err := a.oauth.ListConsents(r.Context(), actor(r).ID)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		for _, c := range consents {
+			out = append(out, oauthClientJSON{ID: c.ClientID, Name: c.ClientName, ApprovedAt: c.ApprovedAt.UTC().Format(time.RFC3339)})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string][]oauthClientJSON{"clients": out})
+}
+
+// revokeOAuthClient takes the caller's consent of the client away, with its
+// codes and tokens, so the client's next request is refused. A client the
+// caller did not approve, another user's included, is 404 not_found.
+func (a *api) revokeOAuthClient(w http.ResponseWriter, r *http.Request) {
+	if a.oauth == nil {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	a.noContent(w, r, a.oauth.RevokeConsent(r.Context(), actor(r).ID, r.PathValue("id")))
 }
 
 func (a *api) listUsers(w http.ResponseWriter, r *http.Request) {
