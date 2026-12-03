@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -569,6 +570,72 @@ func TestSessionCookieGivesNoAccess(t *testing.T) {
 	if _, err := users.Authenticate(f.ctx, cookie.Value); err != nil {
 		t.Errorf("session after the decks origin requests: %v", err)
 	}
+}
+
+// Signing out of the app ends the decks the browser opened while signed in:
+// the next request of their frames, and one without a key, is the 404, so
+// whoever uses the browser next sees none of them.
+func TestSignOutEndsTheFrames(t *testing.T) {
+	f := newFixture(t)
+	users, err := auth.New(f.store, identity.MinCost, func() time.Time { return f.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, err := users.CreateUser(f.ctx, identity.User{Role: identity.RoleAdmin}, "alice", "alice-password-1", identity.RoleUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := f.publish(alice, "secret", "index.html", "<p>alice's secret", "notes.txt", "notes")
+	app := appserver.New(appserver.Options{Users: users, Decks: f.svc, PublicURL: appURL, DecksURL: f.url, Grants: f.grants})
+	call := func(method, path, body string, session *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, appURL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", appURL)
+		if session != nil {
+			req.AddCookie(session)
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, req)
+		return rec
+	}
+	signIn := func(previous *http.Cookie) *http.Cookie {
+		t.Helper()
+		rec := call("POST", "/api/session", `{"username":"alice","password":"alice-password-1"}`, previous)
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == appserver.SessionCookie {
+				return &http.Cookie{Name: c.Name, Value: c.Value}
+			}
+		}
+		t.Fatalf("sign-in = %d, want a session cookie", rec.Code)
+		return nil
+	}
+	frame := func(session *http.Cookie) string {
+		t.Helper()
+		var deck struct{ FrameURL string }
+		if rec := call("GET", "/api/decks/"+d.ID, "", session); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &deck) != nil {
+			t.Fatalf("GET deck = %d %s", rec.Code, rec.Body)
+		}
+		return deck.FrameURL
+	}
+	c := browser(t)
+	first := signIn(nil)
+	firstFrame := frame(first)
+	f.want(f.get(c, firstFrame, ""), "the frame signed in", "<p>alice's secret")
+	f.want(f.get(c, "/notes.txt", ""), "a file without a key signed in", "notes")
+	// Signing in again in the same browser ends the first session.
+	second := signIn(first)
+	f.wantNotFound(f.get(c, firstFrame, ""), "the first session's frame after signing in again")
+	secondFrame := frame(second)
+	f.want(f.get(c, secondFrame, ""), "the second session's frame", "<p>alice's secret")
+	if rec := call("DELETE", "/api/session", "", second); rec.Code != http.StatusNoContent {
+		t.Fatalf("sign-out = %d %s", rec.Code, rec.Body)
+	}
+	f.wantNotFound(f.get(c, secondFrame, ""), "the frame after sign-out")
+	f.wantNotFound(f.get(c, "/", ""), "/ after sign-out")
+	f.wantNotFound(f.get(c, "/notes.txt", secondFrame), "a file of the frame after sign-out")
+	// The first session's grant, still live, names another viewer than the
+	// cookie: refused, it ends the cookie, as any such grant does.
+	f.wantEnding(f.get(c, firstFrame, ""), "the first frame after sign-out")
 }
 
 // A deck opened from another user's link in the same browser drops the

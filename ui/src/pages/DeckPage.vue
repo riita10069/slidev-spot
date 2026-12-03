@@ -1,12 +1,7 @@
 <script setup lang="ts">
-<<<<<<< HEAD
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, ApiError, shareErrorKey, type Deck, type DeckVersion, type Visibility } from '../api/client'
-=======
-import { computed, ref, watch } from 'vue'
-import { api, ApiError, type Deck, type Visibility } from '../api/client'
->>>>>>> origin/main
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
@@ -27,17 +22,13 @@ import { currentUser, useSignOut } from '../session'
 // Share, next to Full screen (the server says owner false signed out).
 // Signed out (a public deck) the page shows only the deck: no user menu, way
 // back or tags to Home, which are all for the signed-in.
-<<<<<<< HEAD
 // With version (/decks/:id/versions/:version) the page shows that version
 // of the deck; below the deck is its version history either way. A version
 // that is not the latest says so, links to the latest, and offers its
 // owner Restore this version, which adds it again as the newest version
 // and opens the deck at it.
-const props = defineProps<{ id: string; version?: string }>()
-=======
 // With a page (/decks/<id>/<n>), the frame opens the deck at that slide.
-const props = defineProps<{ id: string; page?: string }>()
->>>>>>> origin/main
+const props = defineProps<{ id: string; version?: string; page?: string }>()
 const { t } = useI18n()
 const router = useRouter()
 const { signingOut, signOutFailed, signOut } = useSignOut()
@@ -58,8 +49,8 @@ const old = computed(() => {
   return d?.latestVersion !== undefined && d.version !== d.latestVersion
 })
 
-// Only the newest load may change the page, when the id or version changes
-// while one is still in flight.
+// Only the newest load may change the page, when the id, version or page
+// changes while one is still in flight.
 let loads = 0
 let versionLoads = 0
 
@@ -80,7 +71,6 @@ async function load() {
   }
 }
 
-<<<<<<< HEAD
 async function loadVersions() {
   const mine = ++versionLoads
   versionsState.value = 'loading'
@@ -96,7 +86,8 @@ async function loadVersions() {
   }
 }
 
-watch(() => [props.id, props.version], load, { immediate: true })
+// Another page or version of the deck is another visit too.
+watch([() => props.id, () => props.version, () => props.page], load, { immediate: true })
 
 async function restore() {
   const d = deck.value
@@ -119,9 +110,6 @@ async function restore() {
     restoring.delete(job)
   }
 }
-=======
-// Another page of the deck is another visit too.
-watch([() => props.id, () => props.page], load, { immediate: true })
 
 // frameSrc is the frame URL at the page: Slidev's route to the slide, /<n>,
 // as the path (a deck built with the default routerMode, history) and as the
@@ -136,7 +124,6 @@ const frameSrc = computed(() => {
   url.hash = `/${n}`
   return url.toString()
 })
->>>>>>> origin/main
 
 function visibilitySaved(v: Visibility) {
   if (deck.value) deck.value = { ...deck.value, visibility: v }
@@ -164,8 +151,7 @@ function visibilitySaved(v: Visibility) {
       {{ t('deck.back') }}
     </RouterLink>
     <template v-if="state === 'ready' && deck">
-<<<<<<< HEAD
-      <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title">
+      <DeckFrame :key="frameSrc" :src="frameSrc" :title="deck.title">
         <template v-if="old" #notice>
           <div class="old-version">
             <p class="old-text">{{ t('deck.version.old', { n: deck.version }) }}</p>
@@ -188,9 +174,6 @@ function visibilitySaved(v: Visibility) {
             <FormError v-if="restoreError">{{ t(restoreError) }}</FormError>
           </div>
         </template>
-=======
-      <DeckFrame :key="frameSrc" :src="frameSrc" :title="deck.title">
->>>>>>> origin/main
         <template #heading>
           <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
         </template>

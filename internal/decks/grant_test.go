@@ -322,4 +322,48 @@ func TestForGrant(t *testing.T) {
 	check("a live link", expiring, true)
 	f.now = f.now.Add(decks.MinLinkTTL)
 	check("an expired link", expiring, false)
+
+	// A grant asked for from a browser session opens only while that
+	// session is live, and only for the session's own user.
+	session := func(u identity.User, ttl time.Duration) string {
+		t.Helper()
+		_, digest := identity.NewSessionToken()
+		if err := f.store.CreateSession(f.ctx, identity.Session{TokenHash: digest, UserID: u.ID, CreatedAt: f.now, ExpiresAt: f.now.Add(ttl)}); err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	inSession := func(u identity.User, s string) decks.Grant {
+		g := of(u)
+		g.Session = s
+		return g
+	}
+	alices, bobs, short := session(alice, time.Hour), session(bob, time.Hour), session(alice, time.Minute)
+	check("alice's live session", inSession(alice, alices), true)
+	check("bob's session in alice's grant", inSession(alice, bobs), false)
+	check("a missing session", inSession(alice, strings.Repeat("0", 64)), false)
+	check("a session without a user", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, Session: alices}, false)
+	check("a session of a link holder", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, LinkID: l2.ID, Session: alices}, false)
+	check("a short session", inSession(alice, short), true)
+	f.now = f.now.Add(time.Minute)
+	check("an expired session", inSession(alice, short), false)
+	if err := f.store.DeleteSession(f.ctx, alices); err != nil {
+		t.Fatal(err)
+	}
+	check("a signed-out session", inSession(alice, alices), false)
+	check("the same user without a session", of(alice), true)
+}
+
+// Two sessions of one user are two viewers: an entry of the new one drops
+// the other's, so a browser signed in again keeps nothing of before.
+func TestAddEntryOtherSession(t *testing.T) {
+	old := decks.Grant{DeckID: "a", Version: 1, OwnerID: 1, UserID: 1, Session: "s1"}
+	e := decks.Grant{DeckID: "b", Version: 1, OwnerID: 1, UserID: 1, Session: "s2"}
+	if got := decks.AddEntry([]decks.Grant{old}, e); len(got) != 1 || got[0].DeckID != "b" {
+		t.Errorf("AddEntry(other session) = %+v, want only the new entry", got)
+	}
+	same := decks.Grant{DeckID: "b", Version: 1, OwnerID: 1, UserID: 1, Session: "s1"}
+	if got := decks.AddEntry([]decks.Grant{old}, same); len(got) != 2 {
+		t.Errorf("AddEntry(same session) = %+v, want both entries", got)
+	}
 }

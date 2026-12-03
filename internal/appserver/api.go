@@ -34,13 +34,14 @@ const maxBody = 64 << 10
 // api serves /api/*. A request with an Authorization header is checked as a
 // personal API token (ssp_) or, any other token, as an OAuth access token
 // for PUBLIC_URL/api (see oauthUser), which reaches only the deck routes and
-// the caller's own profile (see oauthPath); any other request passes the write check and, except
-// for the sign-in, the session check before routing, so a signed-out client
-// gets the same 401 for every path and cannot learn which ones exist. The
-// exceptions are GET /api/decks/{id} and its version reads (see deckRead),
-// which a signed-out client may call to open a public deck; for any other
-// deck, hidden or missing, they answer that same 401. GET /api/shared/<token> is answered
-// before any of this (see openShared): the share link is its credential.
+// the caller's own profile (see oauthPath); any other request passes the
+// write check and, except for the sign-in, the session check before
+// routing, so a signed-out client gets the same 401 for every path and
+// cannot learn which ones exist. The exceptions are GET /api/decks/{id} and
+// its version reads (see deckRead), which a signed-out client may call to
+// open a public deck; for any other deck, hidden or missing, they answer
+// that same 401. GET /api/shared/<token> is answered before any of this
+// (see openShared): the share link is its credential.
 type api struct {
 	users     *auth.Service
 	decks     *decks.Service
@@ -166,11 +167,6 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
 }
 
-<<<<<<< HEAD
-// deckRead reports whether r is one of the routes a signed-out client may
-// call: GET /api/decks/{id}, /api/decks/{id}/versions or
-// /api/decks/{id}/versions/{n}, each path element clean and not empty.
-=======
 // oauthUser returns the user an OAuth access token acts as, when the token
 // lets its bearer into the deck API (PUBLIC_URL/api): the token's user with
 // the role of a user, whatever theirs is, since the consent page promises
@@ -213,9 +209,9 @@ func oauthPath(r *http.Request) bool {
 	return false
 }
 
-// deckRead reports whether r is GET /api/decks/{id}, the one route a
-// signed-out client may call: one clean path element after /api/decks/.
->>>>>>> origin/main
+// deckRead reports whether r is one of the routes a signed-out client may
+// call: GET /api/decks/{id}, /api/decks/{id}/versions or
+// /api/decks/{id}/versions/{n}, each path element clean and not empty.
 // Anything else, a trailing slash or a dot segment included, stays behind
 // the session check.
 func deckRead(r *http.Request) bool {
@@ -309,6 +305,17 @@ func (a *api) sessionToken(r *http.Request) string {
 	return cs[0].Value
 }
 
+// grantSession is the digest of the session cookie a signed-in caller's
+// request came with, for the grants it gets (decks.Grant.Session), so the
+// frames end when that session does; "" for a request with a token (the
+// cookie is ignored then) and for a signed-out one.
+func (a *api) grantSession(r *http.Request, caller identity.User) string {
+	if _, ok := r.Header["Authorization"]; ok || caller.ID <= 0 {
+		return ""
+	}
+	return identity.HashSessionToken(a.sessionToken(r))
+}
+
 func actor(r *http.Request) identity.User {
 	u, _ := r.Context().Value(userKey{}).(identity.User)
 	return u
@@ -326,6 +333,13 @@ func (a *api) signIn(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	// As single sign-on does, signing in again ends the browser's previous
+	// session, and with it the decks it opened (decks.Grant.Session).
+	if old := a.sessionToken(r); old != "" {
+		if err := a.users.SignOut(r.Context(), old); err != nil {
+			a.log.Error("end the previous session", "err", err)
+		}
 	}
 	a.setSession(w, s)
 	w.WriteHeader(http.StatusNoContent)

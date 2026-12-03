@@ -132,11 +132,11 @@ func TestAddVersion(t *testing.T) {
 	}
 }
 
-// Migration 8 makes every deck stored before it its version 1.
+// Migration 9 makes every deck stored before it its version 1.
 func TestVersionsAfterUpgrade(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	old, err := open(ctx, dir, migrations[:7])
+	old, err := open(ctx, dir, migrations[:8])
 	if err != nil {
 		t.Fatal(err)
 	}

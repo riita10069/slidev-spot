@@ -52,6 +52,9 @@ type Repository interface {
 	SearchDecks(ctx context.Context, viewer Viewer, terms []string, tag string) ([]SearchHit, error)
 	// GetUserByID returns the user of the id.
 	GetUserByID(ctx context.Context, id int64) (identity.User, error)
+	// GetSession returns the session of the cookie token digest while now
+	// is before its ExpiresAt; ErrNotFound otherwise, a signed-out one too.
+	GetSession(ctx context.Context, tokenHash string, now time.Time) (identity.Session, error)
 	// UserGroupIDs returns the IDs of the groups the user is a member of.
 	UserGroupIDs(ctx context.Context, userID int64) ([]int64, error)
 	// SetVisibility sets the deck's level and replaces its groups with

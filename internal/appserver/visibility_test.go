@@ -239,7 +239,6 @@ func TestPageGatePublicDeck(t *testing.T) {
 			t.Errorf("GET /decks/%s signed out = %d %q %q", id, r.status, r.header.Get("Location"), r.body)
 		}
 	}
-<<<<<<< HEAD
 	// A public deck's version pages are served too, for versions it has.
 	want(t, f.publish(alice, deckForm(t, "talk", "# Talk again")...), http.StatusOK, "")
 	for _, p := range []string{"/decks/" + pub.ID + "/versions/1", "/decks/" + pub.ID + "/versions/2", "/DECKS/" + pub.ID + "/Versions/2/"} {
@@ -258,9 +257,6 @@ func TestPageGatePublicDeck(t *testing.T) {
 			t.Errorf("GET %s signed out = %d %q, want the redirect", p, r.status, r.header.Get("Location"))
 		}
 	}
-	for _, p := range []string{"/decks/" + pub.ID + "/x", "/decks/" + pub.ID + ".js", "/decks", "/decks/" + pub.ID + "/versions",
-		"/decks/" + pub.ID + "/versions/1/x", "/decks/" + pub.ID + "/versions/1.js"} {
-=======
 	// At a page, a hidden deck and a missing one get the same answer, and
 	// next= keeps the page, so the visitor lands on it once signed in.
 	atPage := func(id string) reply {
@@ -280,8 +276,8 @@ func TestPageGatePublicDeck(t *testing.T) {
 	for _, p := range []string{
 		"/decks/" + pub.ID + "/x", "/decks/" + pub.ID + ".js", "/decks",
 		"/decks/" + pub.ID + "/3x", "/decks/" + pub.ID + "/-1", "/decks/" + pub.ID + "/3/4", "/decks/" + pub.ID + "/3.js",
+		"/decks/" + pub.ID + "/versions", "/decks/" + pub.ID + "/versions/1/x", "/decks/" + pub.ID + "/versions/1.js",
 	} {
->>>>>>> origin/main
 		if r := f.sendWith("GET", p, nil, "", nil); r.status != http.StatusFound {
 			t.Errorf("GET %s signed out = %d, want the redirect", p, r.status)
 		}

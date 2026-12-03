@@ -113,7 +113,7 @@ describe('DeckPage', () => {
 
   it('opens the deck at the page in the path, for either Slidev router mode, keeping the grant', async () => {
     const grants = ['one', 'two']
-    const calls = mockFetch({
+    const calls = mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () => json(200, { ...deck, frameUrl: `http://127.0.0.1:3001/?spot_grant=${grants.shift()}` }),
     })
@@ -125,11 +125,12 @@ describe('DeckPage', () => {
     await router.push(`/decks/${deck.id}/12`)
     await flushPromises()
     expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/12?spot_grant=two#/12')
-    expect(calls.map((c) => c.path)).toEqual(['/api/me', path, '/api/me', path])
+    // Each visit asks for the deck's versions too.
+    expect(calls.map((c) => c.path)).toEqual(['/api/me', `${path}/versions`, path, '/api/me', `${path}/versions`, path])
   })
 
   it('treats page 0 or a page that is not a number as no page', async () => {
-    mockFetch({
+    mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
     })

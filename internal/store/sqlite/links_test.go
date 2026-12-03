@@ -151,7 +151,7 @@ func TestShareLinkVersion(t *testing.T) {
 func TestShareLinksAfterUpgrade(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	old, err := open(ctx, dir, migrations[:8])
+	old, err := open(ctx, dir, migrations[:9])
 	if err != nil {
 		t.Fatal(err)
 	}

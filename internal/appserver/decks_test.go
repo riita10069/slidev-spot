@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -647,6 +648,34 @@ func (f *apiFixture) grantOf(frame string) (decks.Grant, bool) {
 		return decks.Grant{}, false
 	}
 	return f.grants.Parse(key)
+}
+
+// A grant asked for with the session cookie names that session, so the
+// decks origin stops serving it once the session ends; one asked for with a
+// token names none.
+func TestGrantNamesTheSession(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, _, aliceSession := f.usersWithTokens()
+	d := decodeDeck(t, f.publish(alice, deckForm(t, "talk", "# Talk")...))
+	for _, p := range []string{"/api/decks/" + d.ID, "/api/decks/" + d.ID + "/versions/1"} {
+		bySession := decodeDeck(t, f.send("GET", p, nil, aliceSession))
+		if g, ok := f.grantOf(bySession.FrameURL); !ok || g.UserID == 0 || g.Session != identity.HashSessionToken(aliceSession) {
+			t.Errorf("GET %s with the session: grant %+v, want the session's digest", p, g)
+		}
+		byToken := decodeDeck(t, f.bearer("GET", p, nil, alice))
+		if g, ok := f.grantOf(byToken.FrameURL); !ok || g.UserID == 0 || g.Session != "" {
+			t.Errorf("GET %s with a token: grant %+v, want no session", p, g)
+		}
+	}
+	want(t, f.send("DELETE", "/api/session", nil, aliceSession), http.StatusNoContent, "")
+	g, _ := f.grantOf(decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)).FrameURL)
+	if _, _, err := f.decks.ForGrant(t.Context(), g); err != nil {
+		t.Errorf("a token's grant after the session ended: %v", err)
+	}
+	g.Session = identity.HashSessionToken(aliceSession)
+	if _, _, err := f.decks.ForGrant(t.Context(), g); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("the ended session's grant: %v, want ErrNotFound", err)
+	}
 }
 
 // The owner lists a deck's versions, opens one of them with a grant of that

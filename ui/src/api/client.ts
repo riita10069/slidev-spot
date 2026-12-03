@@ -287,9 +287,6 @@ export function tokenErrorKey(err: unknown): MessageKey {
   return 'error.generic'
 }
 
-<<<<<<< HEAD
-const shareErrors = ['invalid_groups', 'invalid_expiry', 'invalid_version'] as const
-=======
 const mcpClientErrors = ['not_found'] as const
 
 // mcpClientErrorKey maps an MCP client API error to its message; any other
@@ -301,8 +298,7 @@ export function mcpClientErrorKey(err: unknown): MessageKey {
   return 'error.generic'
 }
 
-const shareErrors = ['invalid_groups', 'invalid_expiry'] as const
->>>>>>> origin/main
+const shareErrors = ['invalid_groups', 'invalid_expiry', 'invalid_version'] as const
 
 // shareErrorKey maps a visibility, share-link or rollback API error to its message;
 // any other failure gets the generic one.

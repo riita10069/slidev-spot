@@ -132,7 +132,7 @@ func (a *api) getVersion(w http.ResponseWriter, r *http.Request) {
 	out.LatestVersion = d.Version
 	out.URL = a.versionURL(d.ID, v.Number)
 	out.UpdatedAt = v.PublishedAt.UTC().Format(time.RFC3339)
-	g := decks.Grant{DeckID: d.ID, Version: int64(v.Number), OwnerID: d.OwnerID, UserID: viewer.UserID}
+	g := decks.Grant{DeckID: d.ID, Version: int64(v.Number), OwnerID: d.OwnerID, UserID: viewer.UserID, Session: a.grantSession(r, caller)}
 	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g)
 	writeJSON(w, http.StatusOK, out)
 }

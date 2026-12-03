@@ -70,8 +70,9 @@ type handler struct {
 //
 // The entry's viewer must still be allowed to see the deck, which must
 // still have the entry's owner (decks.Service.ForGrant): a narrowed
-// visibility, a member removed from a group, a deleted user and a revoked
-// or expired share link all refuse the next request. A missing path
+// visibility, a member removed from a group, a deleted user, a user's
+// ended session (signed out in the app) and a revoked or expired share link
+// all refuse the next request. A missing path
 // without an extension is the index.html of the version the entry names,
 // for the SPA's history routes. slides.md and slidev.md are never served.
 // Every refusal is the same 404 without a cookie, so nothing tells whether
@@ -129,7 +130,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The cookie keeps one entry per deck version (see decks.AddEntry).
 		var entry *decks.Grant
 		for i, e := range entries {
-			if e.DeckID == g.DeckID && e.Version == g.Version && e.OwnerID == g.OwnerID && e.UserID == g.UserID && e.LinkID == g.LinkID {
+			if e.DeckID == g.DeckID && e.Version == g.Version && e.SameViewer(g) {
 				entry = &entries[i]
 				break
 			}

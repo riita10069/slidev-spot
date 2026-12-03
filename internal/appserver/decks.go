@@ -158,7 +158,7 @@ func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
 	// checks the same rule again on every request (decks.Service.ForGrant);
 	// each call issues a new one, valid for decks.GrantTTL, of the latest
 	// version.
-	g := decks.Grant{DeckID: d.ID, Version: int64(d.Version), OwnerID: d.OwnerID, UserID: viewer.UserID}
+	g := decks.Grant{DeckID: d.ID, Version: int64(d.Version), OwnerID: d.OwnerID, UserID: viewer.UserID, Session: a.grantSession(r, caller)}
 	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g)
 	writeJSON(w, http.StatusOK, out)
 }

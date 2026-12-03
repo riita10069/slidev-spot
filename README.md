@@ -23,7 +23,7 @@ Everything it keeps (the SQLite database and the deck files) lives in the `/data
 
 ## Signing in
 
-Every page except the sign-in screen and the page of a public deck (`/decks/<id>`, and `/decks/<id>/versions/<n>` for each version it has) needs a session. Signed out, any other page (`/`, `/admin`, a path that does not exist,
+Every page except the sign-in screen and the page of a public deck (`/decks/<id>`, `/decks/<id>/<n>` at a slide, and `/decks/<id>/versions/<n>` for each version it has) needs a session. Signed out, any other page (`/`, `/admin`, a path that does not exist,
 the page of a deck that is not public or does not exist) redirects to `/signin`, and every `/api` path answers the same `401` (see [API](#api)), except
 `GET /api/decks/{id}` and its version reads of a public deck. For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
 the server's redirect drops the query, while a page the app was already showing keeps it), and signing in opens that page, so a link someone sent you still works after you sign in. A `next` that is not a path on the app opens the home page.
@@ -167,15 +167,10 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
-<<<<<<< HEAD
-| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it added a version to your deck of that name, both `{"id","name","title","tags","version","url","updatedAt","owner","visibility"}`; `version` is the number of the version this publish added (`1` for a new deck). Every deck answer carries `version`, the number of its latest version. |
-| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","version","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
-=======
 | `GET /api/oauth/clients` | The OAuth (MCP) clients you allowed, latest first: `{"clients":[{"id","name","approvedAt"}]}`, `approvedAt` in RFC 3339. |
 | `DELETE /api/oauth/clients/{id}` | `204`: your approval is taken away with the client's codes and tokens, so its next request gets `401`. A client you did not allow, another user's included, is `404 not_found`. |
-| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt","owner","visibility"}`. |
-| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
->>>>>>> origin/main
+| `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it added a version to your deck of that name, both `{"id","name","title","tags","version","url","updatedAt","owner","visibility"}`; `version` is the number of the version this publish added (`1` for a new deck). Every deck answer carries `version`, the number of its latest version. |
+| `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","version","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
 | `GET /api/decks/{id}` | The deck, with the same fields plus `frameUrl`: `DECKS_URL/?spot_grant=<grant>`, which opens the deck's SPA on the decks origin (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Every call issues a new grant, to every caller who may see the deck, naming the deck, its latest version, its owner and the caller; the decks origin checks the same rule again on every request. A deck you may not see and a missing one are the same `404 not_found`. Signed out (no valid session and no `Authorization` header), a `public` deck answers `200` with a grant for no one, and any other deck, hidden or missing, the same `401 unauthenticated` as every signed-out path. A deck starts `private` and keeps its visibility when published again. |
 | `GET /api/decks/{id}/versions` | The deck's versions, newest first: `{"versions":[{"version","title","publishedAt","publishedBy","restoredFrom","url","latest"}]}`. `publishedAt` is RFC 3339, `publishedBy` the publisher's username (left out for a signed-out reader of a `public` deck, who is shown no user's name), `restoredFrom` the number of the version a rollback brought back (left out for an upload), `url` the version's page in the app (`PUBLIC_URL/decks/<id>/versions/<n>`; the server lets a signed-out visitor of a `public` deck through to it), and `latest` is `true` for the newest one only. Who may read it, and what everyone else gets, is the same as for `GET /api/decks/{id}`, signed out too. |
@@ -305,6 +300,11 @@ a wrong command line and `1` otherwise (no such account, an invalid `--name`, no
 
 The decks origin never sees the app's session. `frameUrl` carries a grant signed with HMAC-SHA256 by a key the server makes on its first start
 and keeps in the database, naming the deck, one of its versions, the deck's owner, the viewer and an expiry 60 seconds away.
+For a user who asked from the browser, the grant also names that session (by the digest the server stores, from which the cookie cannot be made),
+and opens only while the session lives: once they sign out, or the session expires, the decks it opened answer `404` on the decks origin,
+so whoever uses the browser next sees none of them; signing in again ends the browser's previous session, as signing out does.
+A grant asked for with a token names no session. Grants and decks cookies made before grants named the session no longer open anything:
+a deck open across the upgrade needs its page reloaded.
 The decks origin serves that version's files, not whatever the deck's latest is when the request comes: a frame opened on one version keeps
 showing its pages and assets after the deck is published again or rolled back, as long as its requests carry the grant in their URL or `Referer`
 (a request with neither gets the newest version that has the file, see below). `GET /api/decks/{id}` names the
@@ -378,13 +378,8 @@ The build's output, both of its streams, goes to standard error, and it does not
 | Option | Meaning |
 |---|---|
 | `--url <url>` | The server (`http://` or `https://`), instead of `SLIDEV_SPOT_URL`. Trailing slashes are dropped. |
-<<<<<<< HEAD
-| `--token <token>` | The API token, instead of `SLIDEV_SPOT_TOKEN`. It is sent only as `Authorization: Bearer` and never printed. |
-| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again adds a new version of that deck. |
-=======
 | `--token <token>` | The token, instead of `SLIDEV_SPOT_TOKEN`: a personal API token from Settings, or an OAuth access token issued without `resource` or for `PUBLIC_URL/api` (see [OAuth for AI agents](#oauth-for-ai-agents)); one for `PUBLIC_URL/mcp` alone gets `invalid_token`. It is sent only as `Authorization: Bearer` and never printed. |
-| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again replaces that deck. |
->>>>>>> origin/main
+| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again adds a new version of that deck. |
 | `--prebuilt <dist>` | Upload this already built SPA instead of running `slidev build`. It must have `index.html` at its root. |
 | `--tag <tag>` | `search` only: the decks with this tag. `--name` and `--prebuilt` are for `publish` only; the other command refuses them (`usage`). |
 | `--json` | Print exactly one JSON object on standard output, whatever happens, and nothing of the CLI's own on standard error. |
@@ -397,13 +392,8 @@ With `--json` (`created` is `false` when the publish added a new version to your
 new deck):
 
 ```json
-<<<<<<< HEAD
 {"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true,"version":1}
-{"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have been revoked: ..."}}
-=======
-{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true}
 {"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have expired or been revoked: ..."}}
->>>>>>> origin/main
 ```
 
 The exit code is `0` on success, `2` for a command line it cannot run, and `1` for every other failure. The `code` is one of:
