@@ -15,8 +15,9 @@ import (
 )
 
 // Repository keeps the deck rows and the server's secrets. The SQLite store
-// (internal/store/sqlite) implements it. Lookups of a missing row return
-// ErrNotFound.
+// (internal/store/sqlite) and the PostgreSQL store (internal/store/postgres)
+// implement it and keep the same contract (internal/store/storetest).
+// Lookups of a missing row return ErrNotFound.
 type Repository interface {
 	// UpsertDeck stores d and, in the same transaction, adds its next
 	// version (one more than the deck's highest, 1 for a new deck, published

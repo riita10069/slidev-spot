@@ -27,7 +27,7 @@ const (
 // between a first `---` line and the next `---` line (nil without one) and
 // body the lines after it (all of them without a headmatter).
 func splitSlides(slidesMD []byte) (head, body []string) {
-	s := strings.ToValidUTF8(string(slidesMD), "\uFFFD")
+	s := validText(string(slidesMD))
 	s = strings.TrimPrefix(s, "\uFEFF")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
@@ -84,9 +84,17 @@ func Tags(slidesMD []byte) []string {
 }
 
 // normalizeTag trims s, folds its ASCII letters to lower case and cuts it
-// to 64 characters, as Tags does to each tag.
+// to 64 characters, as Tags does to each tag, and makes it validText.
 func normalizeTag(s string) string {
-	return strings.TrimSpace(cutRunes(FoldASCII(strings.TrimSpace(s)), maxTagLen))
+	return strings.TrimSpace(cutRunes(FoldASCII(strings.TrimSpace(validText(s))), maxTagLen))
+}
+
+// validText returns s as valid UTF-8 without NUL: invalid bytes and NUL,
+// which PostgreSQL's text cannot hold, become U+FFFD. The text of a deck
+// that is stored or searched for goes through it, so every store gets the
+// same text and gives the same answer.
+func validText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
 }
 
 // blockList reads the `- item` lines that follow a `tags:` line, skipping
@@ -221,7 +229,7 @@ func cutRunes(s string, n int) string {
 	return s
 }
 
-// IndexBody returns the text of slidesMD to search: valid UTF-8 without the
+// IndexBody returns the text of slidesMD to search: validText without the
 // BOM, the \r line ends and the headmatter block. The dist is never read.
 func IndexBody(slidesMD []byte) string {
 	_, body := splitSlides(slidesMD)
@@ -237,7 +245,7 @@ func ParseQuery(q string) []string {
 	terms := []string{}
 	var folded []string
 	left := maxQueryLen
-	for _, t := range strings.FieldsFunc(strings.ToValidUTF8(q, "\uFFFD"), unicode.IsSpace) {
+	for _, t := range strings.FieldsFunc(validText(q), unicode.IsSpace) {
 		if len(terms) == maxQueryTerms || left == 0 {
 			break
 		}

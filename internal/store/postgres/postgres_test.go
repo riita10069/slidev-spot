@@ -7,11 +7,13 @@ import (
 	"testing"
 
 	"github.com/riita10069/slidev-spot/internal/auth"
+	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/oauth"
 )
 
 var (
 	_ auth.Repository  = (*Store)(nil)
+	_ decks.Repository = (*Store)(nil)
 	_ oauth.Repository = (*Store)(nil)
 )
 

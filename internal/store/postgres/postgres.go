@@ -109,9 +109,14 @@ var migrations = []string{
 		body    TEXT NOT NULL,
 		tags    TEXT NOT NULL
 	);
-	CREATE INDEX deck_search_title ON deck_search USING gin (title gin_trgm_ops);
-	CREATE INDEX deck_search_body ON deck_search USING gin (body gin_trgm_ops);
-	CREATE INDEX deck_search_tags ON deck_search USING gin (tags gin_trgm_ops);
+	-- On the columns folded as foldedColumn (decks.go) folds them, the
+	-- expressions SearchDecks matches with LIKE.
+	CREATE INDEX deck_search_title ON deck_search
+		USING gin (translate(title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') gin_trgm_ops);
+	CREATE INDEX deck_search_body ON deck_search
+		USING gin (translate(body, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') gin_trgm_ops);
+	CREATE INDEX deck_search_tags ON deck_search
+		USING gin (translate(tags, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') gin_trgm_ops);
 
 	CREATE TABLE deck_groups (
 		deck_id  TEXT COLLATE "C" NOT NULL REFERENCES decks (id) ON DELETE CASCADE,

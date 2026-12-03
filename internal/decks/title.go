@@ -17,7 +17,7 @@ const maxTitleLen = 200
 //
 // It reads just enough YAML for the title and is cut to 200 characters.
 func Title(slidesMD []byte, name string) string {
-	s := strings.ToValidUTF8(string(slidesMD), "\uFFFD")
+	s := validText(string(slidesMD))
 	s = strings.TrimPrefix(s, "\uFEFF")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {

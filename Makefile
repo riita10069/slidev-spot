@@ -85,8 +85,9 @@ test-timed:
 # when any did. With TEST_S3_ENDPOINT it also runs the deck files contract
 # on that server, in a fresh bucket per test. With TEST_DATABASE_URL (a
 # PostgreSQL 15 or later with ICU and pg_trgm, whose user may create
-# databases) it also runs the PostgreSQL store's tests, each in a fresh
-# database spot_test_<random> dropped at its end. -count=1: the result depends on the binary and the
+# databases) it also runs the PostgreSQL store's tests, the store contract
+# (internal/store/storetest) among them, each in a fresh database
+# spot_test_<random> dropped at its end. -count=1: the result depends on the binary and the
 # servers, which the test cache does not track.
 integration_files := volume $(if $(TEST_S3_ENDPOINT),s3)
 test-integration: build
