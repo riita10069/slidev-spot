@@ -1,8 +1,10 @@
-.PHONY: deps test test-integration build run storybook image-size
+.PHONY: deps test test-timed test-integration e2e build run storybook image-size
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
 CLI_TGZ_DIR := internal/web/dist/cli
+UNIT_BUDGET_SECONDS ?= 120
+UNIT_REPORT_DIR := .cache/unit-report
 
 # npm stops when its cache is not writable (a root-owned ~/.npm, as in some
 # sandbox images); keep the cache inside the repo then.
@@ -23,19 +25,74 @@ deps:
 	go mod download
 	npm ci --prefix ui
 	npm ci --prefix cli
+	npm ci --prefix test/e2e
+
+# With TEST_REPORT_DIR=<dir>, each runner also writes a machine-readable
+# report there (go.jsonl, ui.json, cli.xml; read by
+# test/e2e/tools/slowest-tests.ts) and still prints its failures and keeps its
+# exit status. Without it the runners print as they always have.
+ifdef TEST_REPORT_DIR
+report_dir := $(abspath $(TEST_REPORT_DIR))
+# make runs recipes with /bin/sh, which has no pipefail: go test's status is
+# kept in a variable, and its plain output is printed back from the JSON.
+go_test = mkdir -p '$(report_dir)' && { go test -json ./... > '$(report_dir)/go.jsonl'; status=$$?; \
+	node test/e2e/tools/slowest-tests.ts --go-output '$(report_dir)/go.jsonl' && exit $$status; }
+ui_test = npm --prefix ui run test -- --reporter=default --reporter=json --outputFile.json='$(report_dir)/ui.json'
+cli_test = npm --prefix cli test -- --test-reporter=spec --test-reporter-destination=stdout \
+	--test-reporter=junit --test-reporter-destination='$(report_dir)/cli.xml'
+else
+go_test = go test ./...
+ui_test = npm --prefix ui run test
+cli_test = npm --prefix cli test
+endif
 
 test:
-	go test ./...
+	go vet ./...
+	go vet -tags integration ./...
+	$(go_test)
 	npm --prefix ui run typecheck
-	npm --prefix ui run test
+	$(ui_test)
 	npm --prefix cli run typecheck
-	npm --prefix cli test
+	$(cli_test)
+	npm --prefix test/e2e run typecheck
+	npm --prefix test/e2e run test:unit
+
+# make test with reports in $(UNIT_REPORT_DIR), timed: prints the 10 slowest
+# tests (also when a test failed) and how long make test took, both appended
+# to $$GITHUB_STEP_SUMMARY when it is set, and fails when make test failed,
+# the report could not be made or make test took longer than
+# UNIT_BUDGET_SECONDS.
+test-timed:
+	@rm -rf '$(UNIT_REPORT_DIR)' && mkdir -p '$(UNIT_REPORT_DIR)' || exit 1; \
+	start=$$(date +%s%N); \
+	$(MAKE) --no-print-directory test TEST_REPORT_DIR='$(UNIT_REPORT_DIR)'; status=$$?; \
+	end=$$(date +%s%N); \
+	echo; node test/e2e/tools/slowest-tests.ts '$(UNIT_REPORT_DIR)'; report=$$?; \
+	line=$$(awk -v ns=$$((end - start)) -v budget='$(UNIT_BUDGET_SECONDS)' 'BEGIN { \
+		printf "make test took %.1fs (budget %ss)%s", ns / 1e9, budget, (ns / 1e9 > budget ? ": over the budget" : "") }'); \
+	echo "$$line"; \
+	if [ -n "$$GITHUB_STEP_SUMMARY" ]; then printf '%s\n' "$$line" >> "$$GITHUB_STEP_SUMMARY"; fi; \
+	if [ $$status -ne 0 ]; then echo "make test failed (exit $$status)"; exit $$status; fi; \
+	if [ $$report -ne 0 ]; then echo "the slowest-tests report failed (exit $$report)"; exit $$report; fi; \
+	case "$$line" in *"over the budget") exit 1;; esac
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
 # checks it over HTTP. -count=1: the result depends on the binary, which the
 # test cache does not track.
 test-integration: build
 	go test -count=1 -tags integration ./test/integration/...
+
+# The end-to-end tests (test/e2e/harness/run.ts): builds the product, starts
+# the test IdP and the product with SSO pointed at it, and runs
+# test/e2e/suite/*.test.ts in Chrome and over HTTP, writing
+# test/e2e/out/{measurements.json,summary.md,product.log}. E2E_TARGET=image
+# (default) builds and runs the Docker image on ports 3000 and 3001;
+# E2E_TARGET=binary runs bin/slidev-spot on free ports, without docker.
+# E2E_SKIP_BUILD=1 uses the image or binary already built (CI builds the
+# image with buildx first).
+E2E_TARGET ?= image
+e2e:
+	E2E_TARGET='$(E2E_TARGET)' node test/e2e/harness/run.ts
 
 # The component catalogue, built to ui/storybook-static.
 storybook:
@@ -61,7 +118,10 @@ run: build
 	exec ./$(BIN)
 
 # One line for e2e/measure.sh, nothing else on stdout. When docker can build
-# the Dockerfile: `<N>MB image`, the image size. Otherwise (no docker, as in
+# the Dockerfile: `<N>MB image`, the image size; with E2E_SKIP_BUILD=1 (make
+# e2e in CI, after buildx built and loaded the image with its cache) the
+# existing $(IMAGE) is measured without building it (and it fails without
+# docker or the image). Otherwise (no docker, as in
 # the sandbox): `<N>MB contents`, the size of $(BIN) with the UI embedded,
 # about all the image puts on top of distroless. MB is 10^6 bytes. Errors go
 # to stderr. An existing $(BIN) is measured as it is: measure.sh runs this
@@ -69,11 +129,13 @@ run: build
 # a running binary fails with "Text file busy".
 image-size:
 	@if docker info >/dev/null 2>&1; then \
-		if docker build -q -t $(IMAGE) . >/dev/null; then \
-			docker image inspect -f '{{.Size}}' $(IMAGE) | awk '{ printf "%.1fMB image\n", $$1 / 1000000 }'; \
+		if [ "$$E2E_SKIP_BUILD" = 1 ] || docker build -q -t $(IMAGE) . >/dev/null; then \
+			size=$$(docker image inspect -f '{{.Size}}' $(IMAGE)) || exit 1; \
+			echo "$$size" | awk '{ printf "%.1fMB image\n", $$1 / 1000000 }'; \
 			exit 0; \
 		fi; \
 		echo "image-size: docker build failed; printing the size of $(BIN) instead" >&2; \
 	fi; \
+	if [ "$$E2E_SKIP_BUILD" = 1 ]; then echo "image-size: E2E_SKIP_BUILD=1, but docker is not reachable" >&2; exit 1; fi; \
 	test -f $(BIN) || $(MAKE) -s build >/dev/null || exit 1; \
 	wc -c < $(BIN) | awk '{ printf "%.1fMB contents\n", $$1 / 1000000 }'

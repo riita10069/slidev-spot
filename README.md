@@ -378,15 +378,79 @@ is left in `.staging` and any content the database does not name (from a crash i
 
 Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and vitest accept (22.22.2+ also works). The image builds the UI with Node 26 LTS.
 
+What each CI job checks, how to run it locally and the rules for tests are in [CONTRIBUTING.md](CONTRIBUTING.md) (English and 日本語).
+
 | Target | What it does |
 |---|---|
-| `make deps` | Downloads the Go modules and installs the UI and CLI packages (`npm ci`). |
-| `make test` | Go unit tests, the UI and CLI type checks and the UI and CLI unit tests. |
+| `make deps` | Downloads the Go modules and installs the UI, CLI and test tool (`test/e2e`) packages (`npm ci`). |
+| `make test` | `go vet` (also with `-tags integration`), Go unit tests, the UI, CLI and `test/e2e` type checks and their unit tests. With `TEST_REPORT_DIR=<dir>`, the runners also write `go.jsonl`, `ui.json` and `cli.xml` reports there. |
+| `make test-timed` | Runs `make test` with reports in `.cache/unit-report`, prints its 10 slowest tests (fewer when fewer ran) and `make test took Ns (budget Bs)` (both also appended to `$GITHUB_STEP_SUMMARY` when set), and fails when a test failed, the report could not be made, or `make test` took longer than `UNIT_BUDGET_SECONDS` (default 120). |
 | `make build` | Builds the UI into `internal/web/dist`, compiles the CLI (`cli/`, TypeScript) with `tsc` into `cli/dist` and packs it into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
+| `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. `E2E_SKIP_BUILD=1` uses the image or binary already built instead of building it. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |
-| `make image-size` | Prints one line: `<N>MB image` (the image size) when docker can build the Dockerfile, otherwise `<N>MB contents` (the size of `bin/slidev-spot`, about everything the image adds to its base). MB is 10^6 bytes. |
+| `make image-size` | Prints one line: `<N>MB image` (the image size) when docker can build the Dockerfile, otherwise `<N>MB contents` (the size of `bin/slidev-spot`, about everything the image adds to its base). With `E2E_SKIP_BUILD=1` it measures the existing `slidev-spot:local` without building it (and fails without docker or that image). MB is 10^6 bytes. |
+
+### End-to-end tests
+
+`make e2e` runs `test/e2e/harness/run.ts`, which checks the product from the outside, the way people and agents use it:
+
+1. It builds the product: `docker build -t slidev-spot:local .` with `E2E_TARGET=image` (the default), or `make build` with `E2E_TARGET=binary`.
+   With `E2E_SKIP_BUILD=1` it uses the `slidev-spot:local` image or the `bin/slidev-spot` already there and stops when there is none.
+   With `E2E_TARGET=image` it first checks `docker info` and stops at once, naming `E2E_TARGET=binary`, when docker is not reachable.
+2. It starts a test OpenID Connect provider (`test/e2e/harness/idp.ts`, Node.js only): discovery, authorize (with `login_hint` for a sign-in
+   over plain HTTP, otherwise a page with a **Sign in as &lt;name&gt;** button per user), token (checks the client secret and PKCE `S256`) and JWKS,
+   with an RS256 key made at start. Its users are aiko (group `sales`), ben (`engineering`) and chika (both).
+   With the image it listens on all interfaces (`0.0.0.0`) while the run lasts and its issuer is the docker bridge gateway (such as
+   `http://172.17.0.1:<port>`), which the browser and the container both reach on a Linux docker host (as in CI; with Docker Desktop the gateway
+   is inside its VM, so use `E2E_TARGET=binary` there); with the binary it is on `127.0.0.1`.
+3. It starts the product (`test/e2e/harness/launch.ts`) with a new admin and the provider as its `OIDC_*` settings: with the image as in [Run it](#run-it)
+   (`docker run -d -p 3000:3000 -p 3001:3001 -v <new volume>:/data -e ADMIN_USERNAME -e ADMIN_PASSWORD -e OIDC_...`, so the tests use
+   `http://localhost:3000` and `:3001`, which must be free), and with the binary on free ports and a new `DATA_DIR` (the `OIDC_*` of the
+   environment are replaced). It waits for `GET /healthz` to answer `200`.
+4. It runs each `test/e2e/suite/*.test.ts` with `node --test`. The tests get the URLs, the admin and a way to make an API token
+   (`token create` through `docker exec` or the binary) from `harness/context.ts`, and browser tests use `browserTest` from `harness/browser.ts`.
+   `harness/product.ts` has what the feature tests share: API calls with a token or a session cookie, new users and tokens (also revoked
+   ones), signing a browser in, publishing, the test decks and the CLI the product serves (`npx <app>/cli/slidev-spot.tgz`), all bound to
+   the product of the run, and `helpersFor` gives the same for a product a test starts itself with `launch` from `harness/launch.ts`.
+   `harness/leak.ts` looks for a deck's secrets in an answer or a page. There is a file per shipped feature:
+
+   | File | What it checks |
+   |---|---|
+   | `smoke.test.ts` | `/healthz`, the admin signing in on the sign-in screen and with `POST /api/session`, a wrong password |
+   | `auth.test.ts` | Sign-out ending the session, `/signin?next=` and back, SSO through the test IdP (`/api/me` has `source` `sso`, the IdP's groups show for the admin) |
+   | `tokens.test.ts` | A token made on `/settings` (shown once, works as Bearer), with `POST /api/tokens` (revoked: `401 invalid_token`), with the binary's `token create` |
+   | `publish.test.ts` | The CLI's `publish --prebuilt` (two lines on stdout, the deck in `GET /api/decks`, `Replaced` the second time), `POST /api/decks` 201 and 200 |
+   | `view.test.ts` | `/decks/<id>` framing the decks origin with the deck's content visible inside the frame, timed as `deck_open_seconds` |
+   | `search.test.ts` | Japanese substrings and English parts of words, and tags, on the home page (`/?q=`, `/?tag=`), in `GET /api/decks` with snippets and with the CLI's `search` |
+   | `permissions.test.ts` | The permission matrix: user B's deck with a unique title, word, tag and file, tried every way in by user A with a cookie or a token, signed out and with a revoked token: the home page, `/?q=`, `/?tag=`, `/decks/<id>`; `GET /api/decks`, `?q=`, `?tag=`, `/api/decks/<id>`; the CLI's `search` (the callers without a cookie); the decks origin with the caller's credentials alone (nothing, the app's session cookie or a Bearer token), with A's decks cookie and with a forged or expired `spot_grant`. Nothing shows the deck's title, word, tag, name or id (except what the caller sent); a request naming the deck (its word, tag or id) answers as the same request about a value no deck has, and the decks origin answers every one with the `404` of a missing deck and no `Set-Cookie`. The rows are data (way in, caller, check), so a new way in is a new row; a failure names both |
+   | `isolation.test.ts` | A deck's JavaScript (`fixtures/probe`) fetching the app's `/api/me` and `/api/decks` with credentials fails and the app answers `403` (seen in Chrome's network log), its `document.cookie` has no session cookie; the decks origin answers a valid session cookie as a missing deck and never sets it; and on a second product it starts with `DECKS_URL` on `127.0.0.1` while `PUBLIC_URL` is on `localhost`, no request to the decks origin carries the session cookie |
+
+   Each test makes its own local users and decks with new names (only the SSO test uses one of the IdP's fixed users), so the tests do not
+   depend on their order, and waits by polling with a deadline, never by sleeping. The decks are the handmade ones in `test/e2e/fixtures/` and the real Slidev build of the sales-pitch deck that is committed
+   under `.formica` (`git ls-files`), decoded into a temporary directory.
+5. It writes `test/e2e/out/`: `measurements.json` (`startup_seconds` from launch to the first `200` of `/healthz`, `deck_open_seconds` from
+   navigating to `/decks/<id>` until the deck's content is visible in its frame, `image_size` from
+   `make -s image-size` as `image` or `contents` (with the binary: the size of `bin/slidev-spot` as `contents`), the test counts, the failures),
+   `summary.md` (also appended to `$GITHUB_STEP_SUMMARY` when set), `product.log` (the product's log, from `docker logs` with the image),
+   `product-decks-host.log` (the second product's, of `isolation.test.ts`), `launched.jsonl` (what was started, see below) and
+   `screenshots/<test>.png` of every browser test that failed.
+
+It never retries, always removes what it started (the container and volume, or the process and `DATA_DIR`; whatever a test file started and
+left behind, such as when the file was stopped, is in `out/launched.jsonl` and removed at the end), and exits non-zero when a test failed
+or the product did not build or start. On `Ctrl-C` (or `SIGTERM`) it stops the running step, cleans up and still writes `out/`; a second one exits at once, without removing anything.
+
+The browser is a Chrome already on the machine: `CHROME_PATH`, else `/usr/bin/google-chrome`, `/usr/bin/chromium` and the other usual places.
+Without one, `npx playwright-core install chromium` in `test/e2e` (optional) installs a Chromium that playwright-core then uses.
+`make deps` installs the package (`npm ci --prefix test/e2e`).
+
+In CI (`.github/workflows/ci.yml`), the `e2e` job runs next to `unit` and `integration`: it builds the image once with
+`docker/build-push-action` (`load: true`, tagged `slidev-spot:local`, never pushed, layers in the GitHub Actions cache), then runs
+`make e2e` with `E2E_TARGET=image`, `E2E_SKIP_BUILD=1` and the runner's Chrome (`CHROME_PATH=/usr/bin/google-chrome`). The job summary
+shows `summary.md`; `measurements.json` is uploaded as the artifact `measurements` on every run, and when the job fails the logs
+(`out/*.log`) and `out/screenshots/` as `e2e-failure`. The workflow only has `contents: read`: the cache is reached with the runner's own
+cache token, not `GITHUB_TOKEN`.
 
 ## Dependencies and licenses
 
@@ -446,3 +510,17 @@ and typescript (Apache-2.0).
 The CLI's package (`/cli/slidev-spot.tgz`) has no dependencies: it is the JavaScript that `tsc` compiles from `cli/src`, using only Node.js's own modules.
 `cli/package-lock.json` has 3 packages, all dev-only, for the compile and the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
 The tests run the TypeScript sources directly with `node --test` (Node.js strips the types).
+
+### npm packages of the end-to-end tests
+
+`test/e2e` is a private package for the end-to-end tests (`make e2e`) and the test tools (`tools/slowest-tests.ts`, which make test-timed runs).
+None of it is shipped: nothing in it is in the binary, the image or the CLI. `test/e2e/package-lock.json` has 4 packages, all dev-only:
+
+| Package | Version | License | Used for |
+|---|---|---|---|
+| playwright-core | 1.65.1 | Apache-2.0 | Driving Chrome in `make e2e`. It never downloads a browser by itself. |
+| typescript | 6.0.3 | Apache-2.0 | The type check. |
+| @types/node | 24.19.4 | MIT | The type check. |
+| undici-types | 7.24.6 | MIT | A dependency of @types/node. |
+
+The test IdP (`test/e2e/harness/idp.ts`) and the rest of the harness use only Node.js's own modules; Node.js runs the TypeScript directly.
