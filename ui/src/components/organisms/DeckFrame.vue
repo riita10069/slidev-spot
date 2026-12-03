@@ -8,8 +8,9 @@ import AppButton from '../atoms/AppButton.vue'
 // needs both) and nothing more: no top navigation, popups or forms. Focus
 // moves into the frame once it loads, so the arrow keys, Space and Page
 // Up/Down turn the slides straight away. The heading slot (the deck's
-// title) shares the row above the stage with the Full screen button, so the
-// stage gets the rest of the screen's height.
+// title) shares the row above the stage with the actions slot (Share, for
+// the deck's owner) and the Full screen button, so the stage gets the rest
+// of the screen's height.
 defineProps<{ src: string; title: string }>()
 const { t } = useI18n()
 
@@ -35,12 +36,15 @@ async function fullScreen() {
   <div class="deck-frame">
     <div class="top">
       <div class="heading"><slot name="heading" /></div>
-      <AppButton class="full-screen" @click="fullScreen">
-        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-          <path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" />
-        </svg>
-        {{ t('deck.fullscreen') }}
-      </AppButton>
+      <div class="actions">
+        <slot name="actions" />
+        <AppButton class="full-screen" @click="fullScreen">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" />
+          </svg>
+          {{ t('deck.fullscreen') }}
+        </AppButton>
+      </div>
     </div>
     <div class="stage">
       <iframe
@@ -101,6 +105,11 @@ async function fullScreen() {
 .heading {
   flex: 1 1 16rem;
   min-width: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 .keys {
   width: var(--stage-width);

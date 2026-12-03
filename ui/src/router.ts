@@ -20,6 +20,9 @@ declare module 'vue-router' {
     // it signed out only when there is something to show (a public deck),
     // and a later 401 still ends on the sign-in page.
     guest?: boolean
+    // A shared page is a share link's deck: the link is the credential, so
+    // it opens for anyone and asks for no user at all.
+    shared?: boolean
   }
 }
 
@@ -34,6 +37,7 @@ let checking = false
 // user on (home, or its next page) and otherwise calls nothing. An admin page sends a user who is
 // not an admin home.
 export async function authGuard(to: RouteLocationNormalized) {
+  if (to.meta.shared) return true
   if (to.meta.public) {
     // The sign-in page is the only public page; the router matches it in
     // any case (/SignIn), so the check does not look at the path.
@@ -66,6 +70,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
       // One deck, framed from the decks origin; signed out for a public deck.
       { path: '/decks/:id', component: DeckPage, props: true, meta: { guest: true } },
+      // A share link's deck, for anyone who holds the link.
+      { path: '/s/:token', component: () => import('./pages/SharedPage.vue'), props: true, meta: { shared: true } },
       // Pages that do not exist (yet) go home; the server has already
       // checked the session for them.
       { path: '/:rest(.*)*', redirect: '/' },
@@ -77,7 +83,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
   setUnauthenticatedHandler(() => {
     currentUser.value = null
     const here = router.currentRoute.value
-    if (!checking && !here.meta.public) void router.replace(signInFor(here.fullPath))
+    if (!checking && !here.meta.public && !here.meta.shared) void router.replace(signInFor(here.fullPath))
   })
   return router
 }

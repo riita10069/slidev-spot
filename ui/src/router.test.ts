@@ -112,6 +112,24 @@ describe('router guard', () => {
     expect(app.text()).toContain('Public talk')
   })
 
+  it('opens a share link\'s deck for anyone, without asking for a user', async () => {
+    const calls = mockFetch({
+      'GET /api/shared/tok-1': () =>
+        json(200, {
+          title: 'Shared talk',
+          tags: [],
+          updatedAt: '2026-01-01T00:00:00Z',
+          expiresAt: '2026-01-08T00:00:00Z',
+          frameUrl: 'http://decks.test/?spot_grant=x',
+        }),
+    })
+    const { router, app } = await start('/s/tok-1')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/s/tok-1')
+    expect(app.text()).toContain('Shared talk')
+    expect(calls.map((c) => c.path)).toEqual(['/api/shared/tok-1'])
+  })
+
   it('sends a signed-out visitor of a deck they may not see to sign in', async () => {
     mockFetch({
       'GET /api/me': () => apiError(401, 'unauthenticated'),

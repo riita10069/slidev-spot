@@ -95,9 +95,16 @@ describe('ConfirmButton', () => {
     await w.get('button.cancel').trigger('click')
     expect(w.find('button.ask').exists()).toBe(true)
     await w.get('button.ask').trigger('click')
-    await w.get('button.confirm').trigger('keydown', { key: 'Escape' })
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    w.get('button.confirm').element.dispatchEvent(esc)
+    await w.vm.$nextTick()
     expect(w.find('button.ask').exists()).toBe(true)
     expect(w.emitted('confirm')).toBeUndefined()
+    // Only the confirm step goes: a dialog around it does not take the Esc.
+    expect(esc.defaultPrevented).toBe(true)
+    const later = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    w.get('button.ask').element.dispatchEvent(later)
+    expect(later.defaultPrevented).toBe(false)
   })
 
   it('does nothing while disabled', async () => {

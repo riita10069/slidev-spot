@@ -210,7 +210,8 @@ changing the deck. The grant in `frameUrl` is signed, not encrypted, so it does 
 `GET /api/decks/{id}` or the deck's page in the app. An unknown, expired, revoked or malformed token is the same `404 not_found`,
 byte for byte, so a holder cannot tell which.
 The page gate serves the app's `index.html` for `/s/<token>` to everyone, signed out too, without looking at the token; the page asks
-`GET /api/shared/{token}`. The share-link view in the UI is a later step; until then, the API is the way in.
+`GET /api/shared/{token}`. That page frames the deck with its title and the link's expiry, and nothing else (no user menu, no tags to Home, no Share), and asks
+for no session at all: the app makes no `/api/me` call there. An unknown, expired or revoked link shows the same "This link does not open a deck".
 
 ### Tokens from the command line
 
@@ -304,6 +305,10 @@ With the session cookie instead of a token, the request must carry an `Origin` (
 The decks you may see (your own, and those shared with you by their visibility) show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
+On your own deck the page also has **Share**, which opens a dialog: who may see the deck (the four levels of
+`PUT /api/decks/{id}/visibility`, with a checkbox for each of your groups for `groups`, and for any group the deck is still shared with that you have since left, so it can be unticked), and its share links. **Create link** makes one that lasts
+1 hour, 1 day, 7 days (the default), 30 days or 90 days and shows its URL once, in a read-only field with **Copy**, until the dialog closes; the live
+links are listed with when each expires, and each can be revoked. From the home page a copied link is four actions away: the deck's card, Share, Create link, Copy.
 With no decks yet, the home page shows the two commands to publish one with the CLI from this server, with links to Settings for a token and to this section.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),

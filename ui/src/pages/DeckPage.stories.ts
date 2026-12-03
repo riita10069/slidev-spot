@@ -46,6 +46,19 @@ export const NoTags: Story = {
   ],
 }
 
+// The owner's Share button, pressed: who may see the deck, and its links.
+export const ShareOpen: Story = {
+  play: async ({ canvasElement }) => {
+    for (let i = 0; i < 50 && !canvasElement.querySelector('button.share-open'); i++) {
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    canvasElement.querySelector<HTMLButtonElement>('button.share-open')?.click()
+  },
+}
+
+// Someone else's deck: no Share button.
+export const NotOwner: Story = { args: { id: sampleDecks[2]!.id } }
+
 export const NotFound: Story = { args: { id: 'missing' } }
 
 export const NotFoundJapanese: Story = { args: { id: 'missing' }, globals: { locale: 'ja' } }
