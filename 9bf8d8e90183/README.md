@@ -1,0 +1,41 @@
+# Evidence for 9bf8d8e9018328a876502677e4bdb9972a2715ff
+
+- [charter first-visit 1](8-charter-first-visit-1.png) (image)
+- [charter first-visit 2](8-charter-first-visit-2.png) (image)
+- [charter first-visit 3](8-charter-first-visit-3.png) (image)
+- [charter first-visit 4](8-charter-first-visit-4.png) (image)
+- [charter first-visit 5](8-charter-first-visit-5.png) (image)
+- [charter first-visit 6](8-charter-first-visit-6.png) (image)
+- [charter first-visit 7](8-charter-first-visit-7.png) (image)
+- [charter first-visit 8](8-charter-first-visit-8.png) (image)
+- [charter first-visit 9](8-charter-first-visit-9.png) (image)
+- [charter first-visit 10](8-charter-first-visit-10.png) (image)
+- [charter first-visit 11](8-charter-first-visit-11.png) (image)
+- [charter first-visit 12](8-charter-first-visit-12.png) (image)
+- [charter first-visit 13](8-charter-first-visit-13.png) (image)
+- [charter first-visit 14](8-charter-first-visit-14.png) (image)
+- [charter first-visit 15](8-charter-first-visit-15.png) (image)
+- [charter first-visit 16](8-charter-first-visit-16.png) (image)
+- [charter ai-agent 1](8-charter-ai-agent-1.png) (image)
+- [charter ai-agent 2](8-charter-ai-agent-2.png) (image)
+- [playbook home-loads](8-playbook-home-loads.png) (image)
+- [browser session 1](8-session-1.webm) (video)
+- [product log](product.log) (log)
+- [service-oidc log](service-oidc.log) (log)
+- [service-postgres log](service-postgres.log) (log)
+- [service-s3 log](service-s3.log) (log)
+- [check unit](check-unit.log) (log)
+- [check storybook](check-storybook.log) (log)
+- [check backends](check-backends.log) (log)
+- [playbook home-loads](7-playbook-home-loads.png) (image)
+- [browser session 1](7-session-1.webm) (video)
+
+Left out:
+- playbook home-loads: over the image limit
+- browser session 1: over the video limit
+- playbook home-loads: over the image limit
+- browser session 1: over the video limit
+- playbook home-loads: over the image limit
+- browser session 1: over the video limit
+- playbook home-loads: over the image limit
+- browser session 1: over the video limit
