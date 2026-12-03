@@ -354,6 +354,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
 
 1. It builds the product: `docker build -t slidev-spot:local .` with `E2E_TARGET=image` (the default), or `make build` with `E2E_TARGET=binary`.
    With `E2E_SKIP_BUILD=1` it uses the `slidev-spot:local` image or the `bin/slidev-spot` already there and stops when there is none.
+   With `E2E_TARGET=image` it first checks `docker info` and stops at once, naming `E2E_TARGET=binary`, when docker is not reachable.
 2. It starts a test OpenID Connect provider (`test/e2e/harness/idp.ts`, Node.js only): discovery, authorize (with `login_hint` for a sign-in
    over plain HTTP, otherwise a page with a **Sign in as &lt;name&gt;** button per user), token (checks the client secret and PKCE `S256`) and JWKS,
    with an RS256 key made at start. Its users are aiko (group `sales`), ben (`engineering`) and chika (both).

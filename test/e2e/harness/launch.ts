@@ -64,6 +64,20 @@ export async function must(what: string, file: string, args: string[], opts: Par
   return done.stdout
 }
 
+// Fails at once when docker cannot be used (not installed, or no daemon to
+// talk to), naming the way to test without it, rather than letting the
+// image build fail with an unclear error.
+export async function needDocker(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const done = await exec('docker', ['info', '--format', '{{.ServerVersion}}'], { env, stdio: ['ignore', 'ignore', 'ignore'] })
+  if (done.code === 0) return
+  // exec gives a negative code (-errno) when docker could not be started.
+  const why = done.code !== null && done.code < 0 ? 'docker is not installed' : `docker info: ${done.signal ?? `exit ${done.code}`}`
+  throw new Error(
+    `E2E_TARGET=image needs docker, but it is not reachable (${why}): ` +
+      'start docker, or run `make e2e E2E_TARGET=binary` to test bin/slidev-spot without it',
+  )
+}
+
 export function freePort(): Promise<number> {
   return new Promise((resolvePort, reject) => {
     const s = createServer()

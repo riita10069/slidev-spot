@@ -8,7 +8,7 @@ import { join } from 'node:path'
 
 import { chromePaths, findChrome, screenshotName } from '../harness/browser.ts'
 import { contextEnv, contextFrom, tokenCommand, type Context } from '../harness/context.ts'
-import { image, parseLedger, repo, skipBuild, sweep } from '../harness/launch.ts'
+import { image, needDocker, parseLedger, repo, skipBuild, sweep } from '../harness/launch.ts'
 import { leaks, masked } from '../harness/leak.ts'
 import { errorMessage, resultOf } from '../harness/reporter.ts'
 import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type Measurements } from '../harness/report.ts'
@@ -69,6 +69,22 @@ test('E2E_SKIP_BUILD is 1 to skip the build, unset or empty to build, nothing el
   assert.equal(skipBuild({}), false)
   assert.equal(skipBuild({ E2E_SKIP_BUILD: '' }), false)
   for (const value of ['0', 'true', 'yes', ' 1']) assert.throws(() => skipBuild({ E2E_SKIP_BUILD: value }), /E2E_SKIP_BUILD must be 1 or empty/)
+})
+
+test('the image target stops at once, naming E2E_TARGET=binary, when docker is not reachable', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-docker-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const docker = (status: number) => {
+    writeFileSync(join(dir, 'docker'), `#!/bin/sh\n[ "$1" = info ] || exit 99\nexit ${status}\n`)
+    chmodSync(join(dir, 'docker'), 0o755)
+  }
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+  docker(0)
+  await needDocker(env)
+  docker(1)
+  await assert.rejects(needDocker(env), /needs docker, but it is not reachable \(docker info: exit 1\).*make e2e E2E_TARGET=binary/)
+  // No docker at all: spawn fails (exec reports it as a negative exit code).
+  await assert.rejects(needDocker({ ...process.env, PATH: dir.replace(/$/, '-missing') }), /needs docker, but it is not reachable \(docker is not installed\)/)
 })
 
 test('make image-size with E2E_SKIP_BUILD=1 measures the image there without building it', (t) => {

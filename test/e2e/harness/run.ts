@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 
 import { contextEnv, recordedFile, type Context, type Target } from './context.ts'
 import { startIdp, type Idp } from './idp.ts'
-import { children, exec, image, launch, ledgerFile, must, repo, skipBuild, sweep } from './launch.ts'
+import { children, exec, image, launch, ledgerFile, must, needDocker, repo, skipBuild, sweep } from './launch.ts'
 import type { Result } from './reporter.ts'
 import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type ImageSize, type Measurements } from './report.ts'
 
@@ -70,6 +70,7 @@ function idpEnv(idp: Idp): Record<string, string> {
 
 async function build(target: Target, skip: boolean): Promise<ImageSize | null> {
   if (target === 'image') {
+    await needDocker()
     if (skip) {
       log(`E2E_SKIP_BUILD=1: using the image ${image} as it is`)
       const found = await exec('docker', ['image', 'inspect', image], { stdio: ['ignore', 'ignore', 'ignore'] })

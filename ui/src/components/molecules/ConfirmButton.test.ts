@@ -9,7 +9,16 @@ describe('ConfirmButton', () => {
     mounted.push(w)
     return w
   }) as typeof mount
+  // The real Transition waits for animation frames between its steps; the
+  // fake clock runs them without waiting.
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(20)
+      await flushPromises()
+    }
+  }
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
     for (const w of mounted.splice(0)) w.unmount()
     document.body.innerHTML = ''
@@ -27,17 +36,12 @@ describe('ConfirmButton', () => {
   // With the real Transition, the next button comes in only after the
   // last one has left; focus has to follow it there.
   it('moves focus to the confirm step and back to Remove', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
     const w = mountIt(ConfirmButton, {
       props: { label: 'Remove aiko' },
       attachTo: document.body,
       global: { stubs: { transition: false } },
     })
-    const settle = async () => {
-      for (let i = 0; i < 10; i++) {
-        await new Promise((r) => setTimeout(r, 20))
-        await flushPromises()
-      }
-    }
     const ask = w.get('button.ask').element as HTMLButtonElement
     ask.focus()
     await w.get('button.ask').trigger('click')
@@ -52,17 +56,12 @@ describe('ConfirmButton', () => {
   // A failed removal leaves the row; focus returns to its Remove button
   // once the button is enabled again.
   it('gives focus back to Remove when a pending removal ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
     const w = mountIt(ConfirmButton, {
       props: { label: 'Remove aiko' },
       attachTo: document.body,
       global: { stubs: { transition: false } },
     })
-    const settle = async () => {
-      for (let i = 0; i < 10; i++) {
-        await new Promise((r) => setTimeout(r, 20))
-        await flushPromises()
-      }
-    }
     await w.get('button.ask').trigger('click')
     await settle()
     await w.get('button.confirm').trigger('click')

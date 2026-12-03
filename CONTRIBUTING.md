@@ -28,7 +28,7 @@ make e2e E2E_TARGET=binary      # the e2e job with bin/slidev-spot, without dock
 
 `make e2e` needs a Chrome or Chromium. It uses `CHROME_PATH` when set (for example `CHROME_PATH=/usr/bin/chromium make e2e E2E_TARGET=binary`), else one in the usual places.
 Without one, install one for playwright-core: `cd test/e2e && npx playwright-core install chromium`.
-With the image, ports 3000 and 3001 must be free. With Docker Desktop, use `E2E_TARGET=binary` (the test provider is reached through the docker bridge, which Docker Desktop keeps in its VM).
+With the image, docker must be running (without it `make e2e` stops at once and names `E2E_TARGET=binary`), and ports 3000 and 3001 must be free. With Docker Desktop, use `E2E_TARGET=binary` (the test provider is reached through the docker bridge, which Docker Desktop keeps in its VM).
 The results are in `test/e2e/out/` (`summary.md`, `measurements.json`, `product.log`, `screenshots/`).
 `make test-integration` needs no services: it checks the default SQLite and volume, and does not read `TEST_DATABASE_URL` or `TEST_S3_*` yet.
 
@@ -36,7 +36,7 @@ The results are in `test/e2e/out/` (`summary.md`, `measurements.json`, `product.
 
 - A new feature lands with its unit tests and its end-to-end regression tests: a file in `test/e2e/suite/` for a new feature, a test in the feature's file for a change, and a row in the README's [End-to-end tests](README.md#end-to-end-tests) table for a new file.
 - A new way in (a screen, an API route, an MCP tool, a CLI command, a path on the decks origin) adds rows to the permission matrix in `test/e2e/suite/permissions.test.ts`. The rows are data (way in, caller, check), so this is a new row, not a new test.
-- Unit tests use no network, no docker, no sleeps and no waits on the real clock. Use fakes, `httptest`, temporary directories and fake timers. Anything that needs a running product belongs in `test/integration` or `test/e2e`. A few older unit tests still sleep a few milliseconds (`internal/appserver/decks_test.go`, `internal/oidc/oidc_test.go`, `ui/src/components/molecules/ConfirmButton.test.ts`); do not add more, and remove them when you touch those tests.
+- Unit tests use no network, no docker, no sleeps and no waits on the real clock. Use fakes, `httptest`, temporary directories and fake timers. Anything that needs a running product belongs in `test/integration` or `test/e2e`. A test that needs time to pass uses a clock it controls: the decks service and the OIDC provider take a `now` function, and the UI tests use `vi.useFakeTimers()`.
 - Never skip, loosen or retry a test to make CI green. When a test fails, fix the code or the test's real mistake. A slow test is fixed, not moved out of the budget. The e2e harness never retries, and end-to-end tests wait by polling with a deadline, never by sleeping.
 
 ## 日本語
@@ -65,7 +65,7 @@ make e2e E2E_TARGET=binary      # docker なしで bin/slidev-spot を使う e2e
 
 `make e2e` には Chrome か Chromium が要ります。`CHROME_PATH` があればそれを（たとえば `CHROME_PATH=/usr/bin/chromium make e2e E2E_TARGET=binary`）、なければよくある場所のものを使います。
 どれも無いときは playwright-core 用に入れます：`cd test/e2e && npx playwright-core install chromium`。
-image で動かすときはポート 3000 と 3001 が空いている必要があります。Docker Desktop では `E2E_TARGET=binary` を使います（テストのプロバイダには docker bridge を通して届きますが、Docker Desktop ではそれが VM の中にあるためです）。
+image で動かすときは docker が動いていて（無ければ `make e2e` はすぐに止まり、`E2E_TARGET=binary` を案内します）、ポート 3000 と 3001 が空いている必要があります。Docker Desktop では `E2E_TARGET=binary` を使います（テストのプロバイダには docker bridge を通して届きますが、Docker Desktop ではそれが VM の中にあるためです）。
 結果は `test/e2e/out/`（`summary.md`、`measurements.json`、`product.log`、`screenshots/`）にあります。
 `make test-integration` にサービスは要りません。既定の SQLite と volume で確かめ、`TEST_DATABASE_URL` と `TEST_S3_*` はまだ読みません。
 
@@ -73,5 +73,5 @@ image で動かすときはポート 3000 と 3001 が空いている必要が�
 
 - 新しい機能は、単体テストと end-to-end の回帰テストと一緒に入れます。新しい機能なら `test/e2e/suite/` にファイルを足し、変更ならその機能のファイルにテストを足し、新しいファイルは README の [End-to-end tests](README.md#end-to-end-tests) の表に一行足します。
 - 新しい入り口（画面、API の経路、MCP のツール、CLI のコマンド、資料の origin のパス）を足したら、`test/e2e/suite/permissions.test.ts` の権限の表に行を足します。行はデータ（入り口、呼ぶ人、確かめ方）なので、足すのはテストではなく行です。
-- 単体テストは、ネットワーク、docker、sleep、実時間の待ちを使いません。fake、`httptest`、一時ディレクトリ、fake timer を使います。動いている製品が要るものは `test/integration` か `test/e2e` に置きます。古い単体テストのいくつかはまだ数ミリ秒 sleep しています（`internal/appserver/decks_test.go`、`internal/oidc/oidc_test.go`、`ui/src/components/molecules/ConfirmButton.test.ts`）。増やさず、そのテストに触るときに取り除きます。
+- 単体テストは、ネットワーク、docker、sleep、実時間の待ちを使いません。fake、`httptest`、一時ディレクトリ、fake timer を使います。動いている製品が要るものは `test/integration` か `test/e2e` に置きます。時間が進む必要のあるテストは、自分で動かせる時計を使います。資料のサービスと OIDC のプロバイダは `now` の関数を受け取り、UI のテストは `vi.useFakeTimers()` を使います。
 - CI を緑にするために、テストを飛ばしたり、緩めたり、やり直したりしません。テストが落ちたら、コードか、テストの本当の誤りを直します。遅いテストは予算の外に出さずに速くします。e2e の harness はやり直さず、end-to-end のテストは sleep ではなく期限つきの polling で待ちます。
