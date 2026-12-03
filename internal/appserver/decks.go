@@ -30,7 +30,7 @@ const maxQueryBytes = 1024
 // deckJSON is a deck as the API shows it. Tags is always an array. URL is
 // the deck's page in the app (/decks/<id> on PUBLIC_URL). FrameURL, only
 // on GET /api/decks/{id}, opens the deck's SPA on the decks origin with a
-// fresh grant. Snippet, only on a list with q, is the slides.md text a
+// fresh grant; ViewKey, with it, is that grant, for POST /api/views. Snippet, only on a list with q, is the slides.md text a
 // reader sees (the markup left out) around the first match. Owner says
 // whether the caller owns the deck; Visibility, only for the owner, is who
 // else may see it. Version is the number of the latest version, so a
@@ -46,6 +46,7 @@ type deckJSON struct {
 	LatestVersion int             `json:"latestVersion,omitempty"`
 	URL           string          `json:"url"`
 	FrameURL      string          `json:"frameUrl,omitempty"`
+	ViewKey       string          `json:"viewKey,omitempty"`
 	UpdatedAt     string          `json:"updatedAt"`
 	Snippet       string          `json:"snippet,omitempty"`
 	Owner         bool            `json:"owner"`
@@ -159,7 +160,7 @@ func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
 	// each call issues a new one, valid for decks.GrantTTL, of the latest
 	// version.
 	g := decks.Grant{DeckID: d.ID, Version: int64(d.Version), OwnerID: d.OwnerID, UserID: viewer.UserID, Session: a.grantSession(r, caller)}
-	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g)
+	out.FrameURL, out.ViewKey = a.frame(g)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -311,4 +312,12 @@ func (pr *partReader) Read(b []byte) (int, error) {
 		*pr.err = err
 	}
 	return n, err
+}
+
+// frame issues a grant of g and returns the frame URL that opens it on the
+// decks origin and the view key, the grant itself, that records the
+// opening (POST /api/views).
+func (a *api) frame(g decks.Grant) (url, viewKey string) {
+	grant := a.grants.Issue(g)
+	return a.decksURL + "/?" + decks.GrantParam + "=" + grant, grant
 }

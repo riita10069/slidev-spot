@@ -149,13 +149,14 @@ type sharedJSON struct {
 	UpdatedAt string   `json:"updatedAt"`
 	ExpiresAt string   `json:"expiresAt"`
 	FrameURL  string   `json:"frameUrl"`
+	ViewKey   string   `json:"viewKey"`
 }
 
 // openShared answers the version of the deck the token in the path is a
 // live link to that the link shows (the one it is pinned to, or the
 // latest), signed in or not, the same way: that version's title, tags and
 // publish time, with a frame URL whose grant names that version and the
-// link as the viewer. An unknown, expired, revoked or malformed token is
+// link as the viewer, and that grant as the view key. An unknown, expired, revoked or malformed token is
 // the one 404 not_found.
 func (a *api) openShared(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimPrefix(r.URL.Path, sharedPrefix)
@@ -173,11 +174,13 @@ func (a *api) openShared(w http.ResponseWriter, r *http.Request) {
 		tags = []string{}
 	}
 	g := decks.Grant{DeckID: d.ID, Version: int64(v.Number), OwnerID: d.OwnerID, LinkID: l.ID}
+	frame, key := a.frame(g)
 	writeJSON(w, http.StatusOK, sharedJSON{
 		Title:     v.Title,
 		Tags:      tags,
 		UpdatedAt: v.PublishedAt.UTC().Format(time.RFC3339),
 		ExpiresAt: l.ExpiresAt.UTC().Format(time.RFC3339),
-		FrameURL:  a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g),
+		FrameURL:  frame,
+		ViewKey:   key,
 	})
 }

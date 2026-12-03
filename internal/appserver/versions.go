@@ -101,7 +101,7 @@ func (a *api) deckVersion(ctx context.Context, viewer decks.Viewer, id, n string
 // getVersion answers one version of a deck the caller may see, as getDeck
 // answers the deck: the version's title, tags and number, updatedAt when it
 // was published, latestVersion the deck's newest number, url the version's
-// page, and a frame URL whose grant names this version. Anything it cannot
+// page, and a frame URL whose grant names this version, with its view key. Anything it cannot
 // answer is 404 signed in and the one 401 signed out.
 func (a *api) getVersion(w http.ResponseWriter, r *http.Request) {
 	caller := actor(r)
@@ -133,7 +133,7 @@ func (a *api) getVersion(w http.ResponseWriter, r *http.Request) {
 	out.URL = a.versionURL(d.ID, v.Number)
 	out.UpdatedAt = v.PublishedAt.UTC().Format(time.RFC3339)
 	g := decks.Grant{DeckID: d.ID, Version: int64(v.Number), OwnerID: d.OwnerID, UserID: viewer.UserID, Session: a.grantSession(r, caller)}
-	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g)
+	out.FrameURL, out.ViewKey = a.frame(g)
 	writeJSON(w, http.StatusOK, out)
 }
 

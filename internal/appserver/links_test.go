@@ -166,7 +166,7 @@ func TestSharedLinkLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(open.body), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 5 || got["title"] != "Plans" || got["updatedAt"] != d.UpdatedAt || got["expiresAt"] != l.ExpiresAt {
+	if len(got) != 6 || got["title"] != "Plans" || got["updatedAt"] != d.UpdatedAt || got["expiresAt"] != l.ExpiresAt {
 		t.Errorf("shared = %s", open.body)
 	}
 	if tags, _ := json.Marshal(got["tags"]); string(tags) != `["q3","sales"]` {
@@ -182,6 +182,9 @@ func TestSharedLinkLifecycle(t *testing.T) {
 	}
 	frame, _ := got["frameUrl"].(string)
 	key, ok := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
+	if got["viewKey"] != key {
+		t.Errorf("viewKey = %v, want the frame's grant %q", got["viewKey"], key)
+	}
 	g, live := f.grants.Parse(key)
 	if !ok || !live || g.DeckID != d.ID || g.Version != 1 || g.OwnerID != owner.ID || g.UserID != 0 || g.LinkID != l.ID {
 		t.Fatalf("frameUrl %q: grant %+v %v", frame, g, live)
@@ -201,8 +204,10 @@ func TestSharedLinkLifecycle(t *testing.T) {
 		want(t, r, http.StatusOK, "")
 		var again map[string]any
 		json.Unmarshal([]byte(r.body), &again)
-		delete(again, "frameUrl")
-		delete(got, "frameUrl")
+		for _, k := range []string{"frameUrl", "viewKey"} {
+			delete(again, k)
+			delete(got, k)
+		}
 		if a, b := mustJSON(t, again), mustJSON(t, got); a != b {
 			t.Errorf("signed-in shared = %s, want %s", a, b)
 		}
