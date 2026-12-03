@@ -114,19 +114,19 @@ var maxSlidesBytes int64 = 10 << 20
 
 // Service publishes decks and finds them for their owner.
 type Service struct {
-	repo    Repository
-	storage *Storage
-	now     func() time.Time
-	log     *slog.Logger
+	repo  Repository
+	files Files
+	now   func() time.Time
+	log   *slog.Logger
 	// publishing makes the move of the files and the switch of the row one
 	// step, so two publishes of the same name cannot interleave.
 	publishing sync.Mutex
 }
 
-// New returns a Service that keeps rows in repo and files in storage, and
-// reads the time from now.
-func New(repo Repository, storage *Storage, now func() time.Time, log *slog.Logger) *Service {
-	return &Service{repo: repo, storage: storage, now: now, log: log}
+// New returns a Service that keeps rows in repo and deck files in files,
+// and reads the time from now.
+func New(repo Repository, files Files, now func() time.Time, log *slog.Logger) *Service {
+	return &Service{repo: repo, files: files, now: now, log: log}
 }
 
 // Upload is one publish being received: slides.md and the dist are written
@@ -140,9 +140,10 @@ type Upload struct {
 	dist   bool
 }
 
-// NewUpload starts an upload in a fresh staging directory.
+// NewUpload starts an upload in a fresh stage on the local disk (see
+// Files).
 func (s *Service) NewUpload() (*Upload, error) {
-	stage, err := s.storage.newStage()
+	stage, err := s.files.NewStage()
 	if err != nil {
 		return nil, err
 	}
@@ -213,12 +214,13 @@ func (u *Upload) Commit(ctx context.Context, actor identity.User, name string) (
 	case !errors.Is(err, ErrNotFound):
 		return Deck{}, false, err
 	}
-	if err := s.storage.install(u.stage, d.ID, d.ContentID); err != nil {
+	if err := s.files.Install(ctx, u.stage, d.ID, d.ContentID); err != nil {
 		return Deck{}, false, err
 	}
 	stored, err := s.repo.UpsertDeck(ctx, d, IndexBody(u.md))
 	if err != nil {
-		return Deck{}, false, errors.Join(err, s.storage.removeContent(d.ID, d.ContentID))
+		// Even when ctx has ended, which may be why the row failed.
+		return Deck{}, false, errors.Join(err, s.files.RemoveContent(context.WithoutCancel(ctx), d.ID, d.ContentID))
 	}
 	return stored, stored.Version == 1, nil
 }
@@ -333,7 +335,7 @@ func (s *Service) Rollback(ctx context.Context, actor identity.User, deckID stri
 	if err != nil {
 		return Deck{}, err
 	}
-	md, err := os.ReadFile(filepath.Join(s.storage.ContentDir(d.ID, v.ContentID), "slides.md"))
+	md, err := s.files.ReadSlides(ctx, d.ID, v.ContentID)
 	if err != nil {
 		return Deck{}, err
 	}
@@ -360,7 +362,7 @@ func (s *Service) Reindex(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, d := range list {
-		md, err := os.ReadFile(filepath.Join(s.storage.ContentDir(d.ID, d.ContentID), "slides.md"))
+		md, err := s.files.ReadSlides(ctx, d.ID, d.ContentID)
 		if err != nil {
 			s.log.Error("read slides.md to index", "deck", d.ID, "err", err)
 			continue
@@ -375,8 +377,8 @@ func (s *Service) Reindex(ctx context.Context) (int, error) {
 
 // Sweep removes the files no version of a deck points at: uploads cut off
 // by a crash, files a failed removal left, and the decks of deleted users.
-// It returns how many directories it removed. Run it before serving, while
-// no publish is writing.
+// It returns how many it removed (see Files.Sweep). Run it before
+// serving, while no publish is writing.
 func (s *Service) Sweep(ctx context.Context) (int, error) {
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
@@ -384,5 +386,5 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return s.storage.sweep(keep)
+	return s.files.Sweep(ctx, keep)
 }

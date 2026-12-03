@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -236,7 +234,7 @@ func (s *Service) Pages(ctx context.Context, viewer Viewer, id string) (Deck, []
 	if err != nil {
 		return Deck{}, nil, err
 	}
-	md, err := os.ReadFile(filepath.Join(s.storage.ContentDir(d.ID, d.ContentID), "slides.md"))
+	md, err := s.files.ReadSlides(ctx, d.ID, d.ContentID)
 	if errors.Is(err, fs.ErrNotExist) {
 		// A publish of the deck may have replaced these files meanwhile;
 		// read the deck's new ones.
@@ -245,7 +243,7 @@ func (s *Service) Pages(ctx context.Context, viewer Viewer, id string) (Deck, []
 			return Deck{}, nil, err
 		}
 		d = again
-		md, err = os.ReadFile(filepath.Join(s.storage.ContentDir(d.ID, d.ContentID), "slides.md"))
+		md, err = s.files.ReadSlides(ctx, d.ID, d.ContentID)
 	}
 	if err != nil {
 		return Deck{}, nil, err

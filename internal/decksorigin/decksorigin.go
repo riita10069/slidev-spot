@@ -12,13 +12,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,7 +33,7 @@ const CookieName = "slidev_spot_decks"
 // Options are what the decks origin serves from.
 type Options struct {
 	Decks     *decks.Service // decides, on every request, who may see a deck
-	Files     *decks.Storage
+	Files     decks.Files
 	Grants    *decks.Grants // also the clock of every expiry
 	DecksURL  string        // the decks origin; Referers from it carry grants
 	PublicURL string        // the app origin, the only one that may frame a deck
@@ -217,37 +216,31 @@ func (h *handler) deck(r *http.Request, e decks.Grant) (decks.Deck, decks.Versio
 // open opens the file of the clean path p in the dist of the deck's
 // content (one version's files), or its index.html when p has no extension
 // and names no file, and returns the name it opened.
-func (h *handler) open(r *http.Request, deckID, contentID, p string) (*os.File, string, bool) {
-	root, err := os.OpenRoot(filepath.Join(h.o.Files.ContentDir(deckID, contentID), "dist"))
-	if err != nil {
-		h.logError(r, "open deck files", err)
-		return nil, "", false
-	}
-	defer root.Close() // files opened through it stay open
+func (h *handler) open(r *http.Request, deckID, contentID, p string) (io.ReadSeekCloser, string, bool) {
 	name := strings.TrimPrefix(p, "/")
 	if name == "" {
 		name = "index.html"
 	}
-	if f, ok := openFile(root, name); ok {
+	if f, ok := h.openFile(r, deckID, contentID, name); ok {
 		return f, name, true
 	}
 	if path.Ext(name) != "" {
 		return nil, "", false
 	}
-	if f, ok := openFile(root, "index.html"); ok {
+	if f, ok := h.openFile(r, deckID, contentID, "index.html"); ok {
 		return f, "index.html", true
 	}
 	return nil, "", false
 }
 
-// openFile opens name in root when it is a regular file.
-func openFile(root *os.Root, name string) (*os.File, bool) {
-	f, err := root.Open(name)
+// openFile opens name in the content's dist when it is a regular file, and
+// logs any failure but a missing one.
+func (h *handler) openFile(r *http.Request, deckID, contentID, name string) (io.ReadSeekCloser, bool) {
+	f, err := h.o.Files.Open(r.Context(), deckID, contentID, name)
 	if err != nil {
-		return nil, false
-	}
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		f.Close()
+		if !errors.Is(err, fs.ErrNotExist) {
+			h.logError(r, "open deck files", err)
+		}
 		return nil, false
 	}
 	return f, true

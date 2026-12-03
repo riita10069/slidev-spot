@@ -1,11 +1,15 @@
 package decks
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 )
 
 // stagingDir is where uploads are written before they become a deck's
@@ -13,7 +17,8 @@ import (
 // place is a rename on one filesystem.
 const stagingDir = ".staging"
 
-// Storage lays the deck files out under DATA_DIR/decks:
+// Storage is the Files on the volume. It lays the deck files out under
+// DATA_DIR/decks:
 //
 //	<deckID>/<contentID>/slides.md
 //	<deckID>/<contentID>/dist/...
@@ -33,8 +38,10 @@ func (s *Storage) ContentDir(deckID, contentID string) string {
 	return filepath.Join(s.root, deckID, contentID)
 }
 
-// newStage makes a fresh, empty directory for an upload.
-func (s *Storage) newStage() (string, error) {
+var _ Files = (*Storage)(nil)
+
+// NewStage makes a fresh, empty directory for an upload.
+func (s *Storage) NewStage() (string, error) {
 	dir := filepath.Join(s.root, stagingDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -43,8 +50,9 @@ func (s *Storage) newStage() (string, error) {
 	return stage, os.Mkdir(stage, 0o755)
 }
 
-// install moves a complete stage into place as the deck's content.
-func (s *Storage) install(stage, deckID, contentID string) error {
+// Install moves a complete stage into place as the deck's content: one
+// rename, as the stage is on the same filesystem.
+func (s *Storage) Install(_ context.Context, stage, deckID, contentID string) error {
 	if err := os.MkdirAll(filepath.Join(s.root, deckID), 0o755); err != nil {
 		return err
 	}
@@ -56,10 +64,9 @@ func (s *Storage) install(stage, deckID, contentID string) error {
 	return nil
 }
 
-// removeContent removes one version of a deck's files, and the deck's
-// directory when nothing else is left in it. Only a failed publish removes
-// its own new files this way; a stored version's files are never removed.
-func (s *Storage) removeContent(deckID, contentID string) error {
+// RemoveContent removes one version of a deck's files, and the deck's
+// directory when nothing else is left in it.
+func (s *Storage) RemoveContent(_ context.Context, deckID, contentID string) error {
 	if err := os.RemoveAll(s.ContentDir(deckID, contentID)); err != nil {
 		return err
 	}
@@ -68,11 +75,43 @@ func (s *Storage) removeContent(deckID, contentID string) error {
 	return nil
 }
 
-// sweep removes every upload left in staging and every deck or content
-// directory that keep (deck ID -> the content IDs of its versions) does not
-// name, and returns how many directories it removed. It must not run while
-// an upload is being written.
-func (s *Storage) sweep(keep map[string][]string) (int, error) {
+// ReadSlides reads the content's slides.md.
+func (s *Storage) ReadSlides(_ context.Context, deckID, contentID string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(s.ContentDir(deckID, contentID), "slides.md"))
+}
+
+// Open opens name through an os.Root of the content's dist, so no name
+// reaches outside it.
+func (s *Storage) Open(_ context.Context, deckID, contentID, name string) (io.ReadSeekCloser, error) {
+	root, err := os.OpenRoot(filepath.Join(s.ContentDir(deckID, contentID), "dist"))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close() // files opened through it stay open
+	f, err := root.Open(name)
+	if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG) {
+		// A name through a file (index.html/x), or too long to be one.
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fmt.Errorf("%w: %w", fs.ErrNotExist, err)}
+	}
+	if err != nil {
+		return nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		f.Close()
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fmt.Errorf("not a regular file: %w", fs.ErrNotExist)}
+	}
+	return f, nil
+}
+
+// Sweep removes every upload left in staging and every deck or content
+// directory that keep does not name, and returns how many directories it
+// removed.
+func (s *Storage) Sweep(_ context.Context, keep map[string][]string) (int, error) {
 	decks, err := os.ReadDir(s.root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
@@ -119,4 +158,12 @@ func (s *Storage) sweep(keep map[string][]string) (int, error) {
 		}
 	}
 	return removed, errors.Join(errs...)
+}
+
+// Ping checks that DATA_DIR/decks, when there is one yet, can be read.
+func (s *Storage) Ping(context.Context) error {
+	if _, err := os.Stat(s.root); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
