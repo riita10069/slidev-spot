@@ -4,12 +4,17 @@ import { useI18n } from '../../i18n'
 import ConfirmButton from '../molecules/ConfirmButton.vue'
 
 // A deck's live share links, newest first as the API lists them, each with
-// when it expires and when it was made. Revoke asks first.
+// when it expires, what it shows (a version, or the latest version) and when
+// it was made. Revoke asks first.
 withDefaults(defineProps<{ links: ShareLink[]; pendingIds?: number[] }>(), { pendingIds: () => [] })
 const emit = defineEmits<{ revoke: [link: ShareLink] }>()
 const { locale, t } = useI18n()
 
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+
+function kind(link: ShareLink): string {
+  return link.version === 'latest' ? t('share.links.kind.latest') : t('share.links.kind.version', { n: link.version })
+}
 
 function format(at: string): string {
   const d = new Date(at)
@@ -29,16 +34,19 @@ function format(at: string): string {
           </svg>
         </span>
         <span class="what">
-          <time class="expires" :datetime="link.expiresAt">
-            {{ t('share.links.expires', { date: format(link.expiresAt) }) }}
-          </time>
+          <span class="line">
+            <time class="expires" :datetime="link.expiresAt">
+              {{ t('share.links.expires', { date: format(link.expiresAt) }) }}
+            </time>
+            <span class="kind">{{ kind(link) }}</span>
+          </span>
           <time class="created" :datetime="link.createdAt">
             {{ t('share.links.created', { date: format(link.createdAt) }) }}
           </time>
         </span>
         <ConfirmButton
           class="revoke"
-          :label="t('share.links.revokeLink', { date: format(link.expiresAt) })"
+          :label="t('share.links.revokeLink', { kind: kind(link), date: format(link.expiresAt) })"
           :action="t('share.links.revoke')"
           :confirm-text="t('share.links.confirm')"
           :pending="pendingIds.includes(link.id)"
@@ -92,9 +100,24 @@ function format(at: string): string {
   gap: var(--space-1);
   min-width: 0;
 }
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
 .expires {
   font-weight: var(--weight-medium);
   line-height: 1.4;
+}
+.kind {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  white-space: nowrap;
 }
 .created {
   color: var(--color-text-subtle);

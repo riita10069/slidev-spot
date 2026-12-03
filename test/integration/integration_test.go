@@ -428,7 +428,7 @@ func TestProduct(t *testing.T) {
 			"日本語/ページ.html":     []byte("<p>こんにちは"),
 		}
 		slides := []byte("---\ntitle: 統合テスト\n---\n\n# One\n\n---\n\n# Two\n")
-		publish := func() (int, string) {
+		publish := func(slides []byte) (int, string) {
 			t.Helper()
 			body, ct := deckForm(t, "integration", slides, files)
 			req, err := http.NewRequest("POST", app+"/api/decks", bytes.NewReader(body))
@@ -445,14 +445,19 @@ func TestProduct(t *testing.T) {
 			b, _ := io.ReadAll(res.Body)
 			return res.StatusCode, string(b)
 		}
-		status, body := publish()
-		var d struct{ ID, Name, Title, URL string }
+		status, body := publish(slides)
+		var d struct {
+			ID, Name, Title, URL string
+			Version              int
+		}
 		if status != http.StatusCreated || json.Unmarshal([]byte(body), &d) != nil ||
-			d.Name != "integration" || d.Title != "統合テスト" || d.URL != app+"/decks/"+d.ID {
+			d.Name != "integration" || d.Title != "統合テスト" || d.URL != app+"/decks/"+d.ID || d.Version != 1 {
 			t.Fatalf("POST /api/decks = %d %s", status, body)
 		}
-		if status, body := publish(); status != http.StatusOK || !strings.Contains(body, `"id":"`+d.ID+`"`) {
-			t.Fatalf("republish = %d %s, want 200 with id %s", status, body, d.ID)
+		slides2 := []byte("---\ntitle: 統合テスト\n---\n\n# One, again\n")
+		if status, body := publish(slides2); status != http.StatusOK || !strings.Contains(body, `"id":"`+d.ID+`"`) ||
+			!strings.Contains(body, `"version":2`) {
+			t.Fatalf("republish = %d %s, want 200 with id %s and version 2", status, body, d.ID)
 		}
 
 		res, body := get(t, client, app+"/api/decks", bearer)
@@ -465,14 +470,26 @@ func TestProduct(t *testing.T) {
 			t.Errorf("signed-out GET /api/decks/%s = %d %s", d.ID, res.StatusCode, body)
 		}
 
-		// One content directory: the republish removed the first.
+		// SC-005: two content directories, one per version, and version 1
+		// is still byte for byte what was uploaded.
 		contents, err := filepath.Glob(filepath.Join(dataDir, "decks", d.ID, "*"))
-		if err != nil || len(contents) != 1 {
-			t.Fatalf("content dirs of the deck = %v, %v; want one", contents, err)
+		if err != nil || len(contents) != 2 {
+			t.Fatalf("content dirs of the deck = %v, %v; want two", contents, err)
 		}
-		dir := contents[0]
-		if got, err := os.ReadFile(filepath.Join(dir, "slides.md")); err != nil || !bytes.Equal(got, slides) {
-			t.Errorf("slides.md = %q, %v", got, err)
+		var dir string
+		var seen [][]byte
+		for _, c := range contents {
+			got, err := os.ReadFile(filepath.Join(c, "slides.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen = append(seen, got)
+			if bytes.Equal(got, slides) {
+				dir = c
+			}
+		}
+		if dir == "" || !(bytes.Equal(seen[0], slides2) || bytes.Equal(seen[1], slides2)) {
+			t.Fatalf("slides.md of the versions = %q, want version 1's and version 2's", seen)
 		}
 		var stored []string
 		filepath.WalkDir(filepath.Join(dir, "dist"), func(p string, e fs.DirEntry, err error) error {
@@ -886,18 +903,19 @@ func TestProduct(t *testing.T) {
 		var d struct {
 			ID, Name, Title, URL string
 			Created              bool
+			Version              int
 		}
 		line, ok := strings.CutSuffix(stdout, "\n")
 		if code != 0 || !ok || strings.Contains(line, "\n") || json.Unmarshal([]byte(line), &d) != nil || d.ID == "" || d.URL == "" {
 			t.Fatalf("npx publish --json = exit %d, stdout %q, stderr %q; want exit 0 and one JSON object with id and url", code, stdout, stderr)
 		}
-		if d.URL != app+"/decks/"+d.ID || d.Name != "npx-deck" || d.Title != "npx で置いた資料" || !d.Created {
-			t.Errorf("npx publish --json = %s, want url %s/decks/<id>, name npx-deck, the slides' title and created", line, app)
+		if d.URL != app+"/decks/"+d.ID || d.Name != "npx-deck" || d.Title != "npx で置いた資料" || !d.Created || d.Version != 1 {
+			t.Errorf("npx publish --json = %s, want url %s/decks/<id>, name npx-deck, the slides' title, created and version 1", line, app)
 		}
-		// Again in text mode: the same deck, replaced, and only its URL on stdout.
+		// Again in text mode: the same deck, its version 2, and only its URL on stdout.
 		if code, stdout, stderr := npxPublish(token); code != 0 || stdout != d.URL+"\n" ||
-			stderr != "slidev-spot: published \"npx で置いた資料\", replacing your deck npx-deck\n" {
-			t.Errorf("npx publish again = exit %d, stdout %q, stderr %q; want %s and the note that it replaced npx-deck", code, stdout, stderr, d.URL)
+			stderr != "slidev-spot: published \"npx で置いた資料\" as version 2 of your deck npx-deck\n" {
+			t.Errorf("npx publish again = exit %d, stdout %q, stderr %q; want %s and the note that it is version 2 of npx-deck", code, stdout, stderr, d.URL)
 		}
 
 		res, body := get(t, client, app+"/api/decks/"+d.ID, bearer)

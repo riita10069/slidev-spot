@@ -53,7 +53,8 @@ async function fakeServer(reply: (r: Received) => Reply = created) {
   };
 }
 
-function created(r: Received): Reply {
+// version: what the server says the publish made (1 for a new deck).
+function created(r: Received, version = 1): Reply {
   return {
     status: 201,
     body: JSON.stringify({
@@ -61,9 +62,15 @@ function created(r: Received): Reply {
       name: nameOf(r),
       title: "Quarterly pitch",
       url: "http://spot.example.com/decks/d-1",
+      version,
       updatedAt: "2026-12-01T00:00:00Z",
     }),
   };
+}
+
+// A deck published again: the server answers 200 with the next version.
+function republished(r: Received, version = 3): Reply {
+  return { ...created(r, version), status: 200 };
 }
 
 function apiError(status: number, code: string): () => Reply {
@@ -187,7 +194,7 @@ describe("publish --prebuilt", () => {
       assert.deepEqual(r, {
         status: 0,
         stdout: "http://spot.example.com/decks/d-1\n",
-        stderr: 'slidev-spot: published "Quarterly pitch" as the new deck q4-pitch\n',
+        stderr: 'slidev-spot: published "Quarterly pitch" as the new deck q4-pitch (version 1)\n',
       });
 
       assert.equal(server.received.length, 1);
@@ -221,7 +228,7 @@ describe("publish --prebuilt", () => {
   });
 
   it("prints the deck as one JSON object with --json, also for a replaced deck (200)", async () => {
-    const server = await fakeServer((r) => ({ ...created(r), status: r.body.includes("again") ? 200 : 201 }));
+    const server = await fakeServer((r) => (r.body.includes("again") ? republished(r) : created(r)));
     try {
       const deck = makeDeck();
       const flags = ["--prebuilt", deck.dist, "--json", "--url", server.url, "--token", token];
@@ -229,18 +236,18 @@ describe("publish --prebuilt", () => {
       assert.equal(first.status, 0);
       assert.equal(first.stderr, "");
       const want = { id: "d-1", name: "q4-pitch", title: "Quarterly pitch", url: "http://spot.example.com/decks/d-1" };
-      assert.deepEqual(JSON.parse(first.stdout), { ...want, created: true });
+      assert.deepEqual(JSON.parse(first.stdout), { ...want, created: true, version: 1 });
       const r = await cli(["publish", deck.dir, ...flags, "--name", "again"]);
       assert.equal(r.status, 0);
       assert.equal(r.stderr, "");
-      assert.deepEqual(JSON.parse(r.stdout), { ...want, name: "again", created: false });
+      assert.deepEqual(JSON.parse(r.stdout), { ...want, name: "again", created: false, version: 3 });
     } finally {
       await server.close();
     }
   });
 
-  it("says on stderr which deck it published and whether it replaced one, in the user's language", async () => {
-    const server = await fakeServer((r) => ({ ...created(r), status: nameOf(r) === "q4-pitch" ? 200 : 201 }));
+  it("says on stderr which deck it published, as which version, in the user's language", async () => {
+    const server = await fakeServer((r) => (nameOf(r) === "q4-pitch" ? republished(r) : created(r)));
     try {
       const deck = makeDeck();
       const env = { SLIDEV_SPOT_URL: server.url, SLIDEV_SPOT_TOKEN: token };
@@ -248,14 +255,14 @@ describe("publish --prebuilt", () => {
       assert.deepEqual(replaced, {
         status: 0,
         stdout: "http://spot.example.com/decks/d-1\n",
-        stderr: 'slidev-spot: published "Quarterly pitch", replacing your deck q4-pitch\n',
+        stderr: 'slidev-spot: published "Quarterly pitch" as version 3 of your deck q4-pitch\n',
       });
       const ja = { ...env, LANG: "ja_JP.UTF-8" };
       const jaNew = await cli(["publish", deck.dir, "--prebuilt", deck.dist, "--name", "新しい名前"], ja);
       assert.equal(jaNew.stdout, "http://spot.example.com/decks/d-1\n");
-      assert.equal(jaNew.stderr, "slidev-spot: 「Quarterly pitch」を新しい資料 新しい名前 として置きました\n");
+      assert.equal(jaNew.stderr, "slidev-spot: 「Quarterly pitch」を新しい資料 新しい名前 (版 1) として置きました\n");
       const jaReplaced = await cli(["publish", deck.dir, "--prebuilt", deck.dist], ja);
-      assert.equal(jaReplaced.stderr, "slidev-spot: 「Quarterly pitch」で、あなたの資料 q4-pitch を置き換えました\n");
+      assert.equal(jaReplaced.stderr, "slidev-spot: 「Quarterly pitch」を、あなたの資料 q4-pitch の版 3 として置きました\n");
     } finally {
       await server.close();
     }
@@ -465,11 +472,11 @@ describe("publish without --prebuilt", () => {
       // The build's stdout and stderr are two pipes, so their lines may come
       // in either order.
       assert.deepEqual(lines(text.stderr).sort(), [
-        'slidev-spot: published "Quarterly pitch" as the new deck talk',
+        'slidev-spot: published "Quarterly pitch" as the new deck talk (version 1)',
         `stand-in args=[build] cwd=${deck.dir} token=unset`,
         "stand-in warning",
       ]);
-      assert.equal(lines(text.stderr).at(-1), 'slidev-spot: published "Quarterly pitch" as the new deck talk');
+      assert.equal(lines(text.stderr).at(-1), 'slidev-spot: published "Quarterly pitch" as the new deck talk (version 1)');
 
       const form = await formOf(server.received[0]!);
       assert.equal(form.get("name"), "talk");
@@ -582,7 +589,7 @@ describe("publish without --prebuilt", () => {
         `npx args=[--yes --package @slidev/cli --package @slidev/theme-seriph --package slidev-addon-qrcode -- slidev ${step}] cwd=${deck.dir} token=unset`;
       assert.deepEqual(got.slice(1, 3).sort(), [npxArgs("--version"), "npx progress --version"]);
       assert.deepEqual(got.slice(3, 5).sort(), [npxArgs("build"), "npx progress build"]);
-      assert.deepEqual(got.slice(5), ['slidev-spot: published "Quarterly pitch" as the new deck talk']);
+      assert.deepEqual(got.slice(5), ['slidev-spot: published "Quarterly pitch" as the new deck talk (version 1)']);
       const form = await formOf(server.received[0]!);
       assert.deepEqual(Buffer.from(await (form.get("slides") as File).arrayBuffer()), deck.slides);
       const tar = join(root, `npx-${Date.now()}.tar`);
@@ -764,6 +771,11 @@ describe("publish failures", () => {
       { status: 502, body: "<html>bad gateway</html>", headers: { "content-type": "text/html" } },
       { status: 200, body: "<html>a different app</html>", headers: { "content-type": "text/html" } },
       { status: 201, body: JSON.stringify({ id: "d-1" }) },
+      // A deck without its version: a server from before versions, or not slidev-spot.
+      ...[undefined, "2", 0, -1, 1.5, null].map((version) => ({
+        status: 200,
+        body: JSON.stringify({ id: "d-1", name: "q4-pitch", title: "Quarterly pitch", url: "http://spot.example.com/decks/d-1", version }),
+      })),
       { status: 400, body: JSON.stringify({ error: { code: "Not A Code" } }) },
       { status: 404, body: JSON.stringify({ error: "nope" }) },
       { status: 302, body: "", headers: { location: "http://127.0.0.1:1/elsewhere" } },

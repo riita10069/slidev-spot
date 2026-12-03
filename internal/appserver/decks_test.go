@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -113,6 +114,8 @@ type deckReply struct {
 	Name       string          `json:"name"`
 	Title      string          `json:"title"`
 	Tags       []string        `json:"tags"`
+	Version    int             `json:"version"`
+	Latest     int             `json:"latestVersion"`
 	URL        string          `json:"url"`
 	FrameURL   string          `json:"frameUrl"`
 	UpdatedAt  string          `json:"updatedAt"`
@@ -157,11 +160,11 @@ func TestPublishWithToken(t *testing.T) {
 	want(t, r, http.StatusCreated, "")
 	first := decodeDeck(t, r)
 	if len(first.ID) != 16 || first.Name != "sales-pitch" || first.Title != "Sales pitch" ||
-		first.URL != appURL+"/decks/"+first.ID || first.UpdatedAt == "" {
+		first.URL != appURL+"/decks/"+first.ID || first.UpdatedAt == "" || first.Version != 1 {
 		t.Fatalf("POST /api/decks = %s", r.body)
 	}
 
-	// Parts in another order; the same name replaces the files.
+	// Parts in another order; the same name adds version 2 with new files.
 	r = f.publish(alice,
 		file("dist", "dist.tgz", tgz(t, "index.html", "<p>v2")),
 		file("slides", "slides.md", []byte("# Sales pitch v2")),
@@ -170,8 +173,8 @@ func TestPublishWithToken(t *testing.T) {
 	)
 	want(t, r, http.StatusOK, "")
 	second := decodeDeck(t, r)
-	if second.ID != first.ID || second.Title != "Sales pitch v2" {
-		t.Fatalf("republish = %s, want the same id %s", r.body, first.ID)
+	if second.ID != first.ID || second.Title != "Sales pitch v2" || second.Version != 2 {
+		t.Fatalf("republish = %s, want version 2 of the same id %s", r.body, first.ID)
 	}
 	d, err := f.decks.Get(t.Context(), decks.Viewer{UserID: mustUser(t, f, "alice").ID}, first.ID)
 	if err != nil {
@@ -182,7 +185,14 @@ func TestPublishWithToken(t *testing.T) {
 		t.Errorf("index.html = %q", b)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dist", "assets")); !os.IsNotExist(err) {
-		t.Errorf("the old files are still there: %v", err)
+		t.Errorf("version 1's files were carried over: %v", err)
+	}
+	v1, err := f.decks.Version(t.Context(), decks.Viewer{UserID: mustUser(t, f, "alice").ID}, first.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(decks.NewStorage(f.dir).ContentDir(d.ID, v1.ContentID), "dist", "assets", "app.js")); string(b) != "console.log(1)" {
+		t.Errorf("version 1's app.js = %q", b)
 	}
 	f.noStage()
 
@@ -237,13 +247,20 @@ func TestFrameURL(t *testing.T) {
 			t.Fatalf("frameUrl = %q, want %s/?%s=<grant>", frame, decksURL, decks.GrantParam)
 		}
 		g, ok := f.grants.Parse(key)
-		if !ok || g.DeckID != d.ID || g.OwnerID != owner.ID || g.UserID != owner.ID || g.LinkID != 0 || !f.grants.Live(g) {
-			t.Errorf("grant of %q = %+v, %v; want a live grant of the deck for alice", frame, g, ok)
+		if !ok || g.DeckID != d.ID || g.Version != 1 || g.OwnerID != owner.ID || g.UserID != owner.ID || g.LinkID != 0 || !f.grants.Live(g) {
+			t.Errorf("grant of %q = %+v, %v; want a live grant of the deck's version 1 for alice", frame, g, ok)
 		}
 		if seen[key] {
 			t.Errorf("the grant %q was issued twice", key)
 		}
 		seen[key] = true
+	}
+	// Published again, the deck's grant names its latest version.
+	want(t, f.publish(alice, deckForm(t, "talk", "# Talk again")...), http.StatusOK, "")
+	frame := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)).FrameURL
+	key, _ := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
+	if g, ok := f.grants.Parse(key); !ok || g.DeckID != d.ID || g.Version != 2 {
+		t.Errorf("grant after a second publish = %+v, %v; want version 2", g, ok)
 	}
 	// Another user gets no grant, only the 404.
 	want(t, f.bearer("GET", "/api/decks/"+d.ID, nil, bob), http.StatusNotFound, errBody("not_found"))
@@ -599,4 +616,177 @@ func TestDecksFollowVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(t, f.sendWith("GET", "/api/decks/"+d.ID, nil, "", nil), http.StatusOK, "")
+}
+
+// versionsReply is the body of GET /api/decks/{id}/versions.
+type versionsReply struct {
+	Versions []struct {
+		Version      int    `json:"version"`
+		Title        string `json:"title"`
+		PublishedAt  string `json:"publishedAt"`
+		PublishedBy  string `json:"publishedBy"`
+		RestoredFrom int    `json:"restoredFrom"`
+		URL          string `json:"url"`
+		Latest       bool   `json:"latest"`
+	} `json:"versions"`
+}
+
+func decodeVersions(t *testing.T, r reply) versionsReply {
+	t.Helper()
+	want(t, r, http.StatusOK, "")
+	var v versionsReply
+	if err := json.Unmarshal([]byte(r.body), &v); err != nil {
+		t.Fatalf("body %s: %v", r.body, err)
+	}
+	return v
+}
+
+// grantOf parses the grant in a frame URL.
+func (f *apiFixture) grantOf(frame string) (decks.Grant, bool) {
+	key, ok := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
+	if !ok {
+		return decks.Grant{}, false
+	}
+	return f.grants.Parse(key)
+}
+
+// A grant asked for with the session cookie names that session, so the
+// decks origin stops serving it once the session ends; one asked for with a
+// token names none.
+func TestGrantNamesTheSession(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, _, aliceSession := f.usersWithTokens()
+	d := decodeDeck(t, f.publish(alice, deckForm(t, "talk", "# Talk")...))
+	for _, p := range []string{"/api/decks/" + d.ID, "/api/decks/" + d.ID + "/versions/1"} {
+		bySession := decodeDeck(t, f.send("GET", p, nil, aliceSession))
+		if g, ok := f.grantOf(bySession.FrameURL); !ok || g.UserID == 0 || g.Session != identity.HashSessionToken(aliceSession) {
+			t.Errorf("GET %s with the session: grant %+v, want the session's digest", p, g)
+		}
+		byToken := decodeDeck(t, f.bearer("GET", p, nil, alice))
+		if g, ok := f.grantOf(byToken.FrameURL); !ok || g.UserID == 0 || g.Session != "" {
+			t.Errorf("GET %s with a token: grant %+v, want no session", p, g)
+		}
+	}
+	want(t, f.send("DELETE", "/api/session", nil, aliceSession), http.StatusNoContent, "")
+	g, _ := f.grantOf(decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)).FrameURL)
+	if _, _, err := f.decks.ForGrant(t.Context(), g); err != nil {
+		t.Errorf("a token's grant after the session ended: %v", err)
+	}
+	g.Session = identity.HashSessionToken(aliceSession)
+	if _, _, err := f.decks.ForGrant(t.Context(), g); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("the ended session's grant: %v, want ErrNotFound", err)
+	}
+}
+
+// The owner lists a deck's versions, opens one of them with a grant of that
+// version, and rolls back to it, which adds a new latest version.
+func TestVersionsAPI(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, bob, aliceSession := f.usersWithTokens()
+	d := decodeDeck(t, f.publish(alice, deckForm(t, "talk", "---\ntitle: First talk\ntags: [sales]\n---\n# One")...))
+	want(t, f.publish(alice, deckForm(t, "talk", "# Second talk")...), http.StatusOK, "")
+	owner := mustUser(t, f, "alice")
+	base := "/api/decks/" + d.ID
+
+	r := f.bearer("GET", base+"/versions", nil, alice)
+	if strings.Contains(r.body, "restoredFrom") {
+		t.Errorf("uploads show restoredFrom: %s", r.body)
+	}
+	list := decodeVersions(t, r).Versions
+	if len(list) != 2 {
+		t.Fatalf("versions = %s", r.body)
+	}
+	for i, wantV := range []struct {
+		n      int
+		title  string
+		latest bool
+	}{{2, "Second talk", true}, {1, "First talk", false}} {
+		v := list[i]
+		if v.Version != wantV.n || v.Title != wantV.title || v.Latest != wantV.latest || v.PublishedBy != "alice" ||
+			v.URL != appURL+"/decks/"+d.ID+"/versions/"+itoa(int64(wantV.n)) || v.PublishedAt == "" || v.RestoredFrom != 0 {
+			t.Errorf("versions[%d] = %+v", i, v)
+		}
+	}
+	// The session reads the same list.
+	if got := f.send("GET", base+"/versions", nil, aliceSession); got.body != r.body {
+		t.Errorf("with the session = %s, want %s", got.body, r.body)
+	}
+
+	// Version 1 as it was, with a grant of version 1 for alice.
+	r = f.bearer("GET", base+"/versions/1", nil, alice)
+	want(t, r, http.StatusOK, "")
+	v1 := decodeDeck(t, r)
+	g, ok := f.grantOf(v1.FrameURL)
+	if v1.ID != d.ID || v1.Name != "talk" || v1.Title != "First talk" || !slices.Equal(v1.Tags, []string{"sales"}) ||
+		v1.Version != 1 || v1.Latest != 2 || v1.URL != appURL+"/decks/"+d.ID+"/versions/1" || v1.UpdatedAt != list[1].PublishedAt ||
+		!v1.Owner || v1.Visibility == nil {
+		t.Errorf("version 1 = %s", r.body)
+	}
+	if !ok || g.DeckID != d.ID || g.Version != 1 || g.OwnerID != owner.ID || g.UserID != owner.ID || g.LinkID != 0 || !f.grants.Live(g) {
+		t.Errorf("grant of version 1 = %+v %v", g, ok)
+	}
+	v2 := decodeDeck(t, f.bearer("GET", base+"/versions/2", nil, alice))
+	if g, _ := f.grantOf(v2.FrameURL); v2.Title != "Second talk" || !slices.Equal(v2.Tags, []string{}) || v2.Version != 2 || v2.Latest != 2 || g.Version != 2 {
+		t.Errorf("version 2 = %+v, grant %+v", v2, g)
+	}
+	// The deck itself has no latestVersion.
+	if r := f.bearer("GET", base, nil, alice); strings.Contains(r.body, "latestVersion") {
+		t.Errorf("GET deck = %s, want no latestVersion", r.body)
+	}
+
+	// Anything but a version the deck has is the 404 of a missing deck.
+	for _, n := range []string{"0", "3", "01", "+1", "-1", "1.0", "x", "1e0", "99999999999999999999999"} {
+		want(t, f.bearer("GET", base+"/versions/"+n, nil, alice), http.StatusNotFound, errBody("not_found"))
+	}
+
+	// Rolling back to 1 adds version 3 with 1's content.
+	r = f.bearer("POST", base+"/rollback", map[string]any{"version": 1}, alice)
+	want(t, r, http.StatusCreated, "")
+	v3 := decodeDeck(t, r)
+	if v3.ID != d.ID || v3.Version != 3 || v3.Title != "First talk" || !slices.Equal(v3.Tags, []string{"sales"}) ||
+		v3.URL != appURL+"/decks/"+d.ID || !v3.Owner || v3.FrameURL != "" || strings.Contains(r.body, "latestVersion") {
+		t.Errorf("rollback = %s", r.body)
+	}
+	list = decodeVersions(t, f.bearer("GET", base+"/versions", nil, alice)).Versions
+	if len(list) != 3 || list[0].Version != 3 || !list[0].Latest || list[0].RestoredFrom != 1 || list[0].Title != "First talk" || list[1].Latest {
+		t.Errorf("versions after the rollback = %+v", list)
+	}
+	if got := decodeDeck(t, f.bearer("GET", base, nil, alice)); got.Version != 3 || got.Title != "First talk" {
+		t.Errorf("deck after the rollback = %+v", got)
+	}
+	// From the app's page, with the session and a JSON body.
+	r = f.send("POST", base+"/rollback", map[string]any{"version": 2}, aliceSession)
+	want(t, r, http.StatusCreated, "")
+	if got := decodeDeck(t, r); got.Version != 4 || got.Title != "Second talk" {
+		t.Errorf("rollback with the session = %s", r.body)
+	}
+	// A cookie rollback still needs the JSON body.
+	r = f.raw("POST", base+"/rollback", []byte(`{"version":1}`), map[string]string{"Origin": appURL, "Content-Type": "text/plain"}, aliceSession)
+	want(t, r, http.StatusForbidden, errBody("forbidden"))
+
+	// Refusals: a number the deck has no version of, and a body that is
+	// not an object with a number.
+	for _, in := range []any{
+		map[string]any{"version": 9}, map[string]any{"version": 0}, map[string]any{"version": -1},
+		map[string]any{"version": 1.5}, map[string]any{"version": 1e300}, map[string]any{"version": nil}, map[string]any{},
+	} {
+		want(t, f.bearer("POST", base+"/rollback", in, alice), http.StatusBadRequest, errBody("invalid_version"))
+	}
+	for _, body := range []string{"", "nope", "null", `{"version":"1"}`, `[1]`} {
+		r := f.raw("POST", base+"/rollback", []byte(body), map[string]string{"Authorization": "Bearer " + alice, "Content-Type": "application/json"}, "")
+		want(t, r, http.StatusBadRequest, errBody("invalid_request"))
+	}
+	// Nobody else rolls back: the 404 of a missing deck, whatever the number.
+	for _, p := range []string{base, "/api/decks/" + missingDeck} {
+		for _, n := range []int{1, 9, 0} {
+			want(t, f.bearer("POST", p+"/rollback", map[string]any{"version": n}, bob), http.StatusNotFound, errBody("not_found"))
+		}
+		want(t, f.bearer("POST", p+"/rollback", map[string]any{"version": 1}, alice+"x"), http.StatusUnauthorized, "")
+	}
+	want(t, f.bearer("POST", "/api/decks/"+missingDeck+"/rollback", map[string]any{"version": 1}, alice), http.StatusNotFound, errBody("not_found"))
+	if got := decodeDeck(t, f.bearer("GET", base, nil, alice)); got.Version != 4 {
+		t.Errorf("refused rollbacks changed the deck: %+v", got)
+	}
+	// Signed out, a rollback is the one 401.
+	want(t, f.send("POST", base+"/rollback", map[string]any{"version": 1}, ""), http.StatusUnauthorized, errBody("unauthenticated"))
 }

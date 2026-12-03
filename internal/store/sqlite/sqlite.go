@@ -213,6 +213,36 @@ var migrations = []string{
 	);
 	CREATE INDEX oauth_tokens_consent ON oauth_tokens (user_id, client_id);
 	CREATE INDEX oauth_tokens_expires_at ON oauth_tokens (expires_at);`,
+
+	// 9: deck versions. Every publish adds a row that never changes (but
+	// for the tags of a deck that predates them, which IndexDeck fills in
+	// once); its files stay under DATA_DIR/decks/<deck_id>/<content_id>. decks keeps
+	// the latest version's content, title and tags, and its number in
+	// version. restored_from is the number of the version a rollback
+	// brought back, NULL for an upload. Each deck stored before is its
+	// version 1, published by its owner when it was last updated.
+	`ALTER TABLE decks ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE deck_versions (
+		deck_id       TEXT NOT NULL REFERENCES decks (id) ON DELETE CASCADE,
+		version       INTEGER NOT NULL CHECK (version > 0),
+		content_id    TEXT NOT NULL,
+		title         TEXT NOT NULL,
+		tags          TEXT NOT NULL DEFAULT '[]',
+		published_by  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+		published_at  INTEGER NOT NULL,
+		restored_from INTEGER,
+		PRIMARY KEY (deck_id, version)
+	);
+	CREATE INDEX deck_versions_published_by ON deck_versions (published_by);
+	INSERT INTO deck_versions (deck_id, version, content_id, title, tags, published_by, published_at)
+		SELECT id, 1, content_id, title, tags, owner_id, updated_at FROM decks;`,
+
+	// 10: a share link shows one version, its number in version, or follows
+	// the deck's latest version when version is NULL. A link made before
+	// followed the latest; it is pinned to the version its deck has now,
+	// as a new link is by default, so it stops following later publishes.
+	`ALTER TABLE share_links ADD COLUMN version INTEGER CHECK (version > 0);
+	UPDATE share_links SET version = (SELECT version FROM decks WHERE decks.id = share_links.deck_id);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

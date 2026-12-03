@@ -266,6 +266,29 @@ describe('deck api', () => {
   })
 })
 
+describe('version api', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists versions, gets one, and rolls back, with the id escaped', async () => {
+    const version = { version: 2, title: 'Q4', publishedAt: '2026-11-30T09:12:00Z', url: '/decks/a%2Fb/versions/2', latest: true }
+    const deck = { id: 'a/b', name: 'q4', title: 'Q4', tags: [], url: '/decks/a%2Fb', updatedAt: '2026-11-30T09:12:00Z', version: 3 }
+    const calls = mockFetch({
+      'GET /api/decks/a%2Fb/versions': () => json(200, { versions: [version] }),
+      'GET /api/decks/a%2Fb/versions/2': () => json(200, { ...deck, version: 2, latestVersion: 3, frameUrl: 'f' }),
+      'POST /api/decks/a%2Fb/rollback': () => json(201, deck),
+      'POST /api/decks/x/rollback': () => apiError(400, 'invalid_version'),
+    })
+    expect(await api.listVersions('a/b')).toEqual([version])
+    expect(await api.getVersion('a/b', 2)).toMatchObject({ version: 2, latestVersion: 3 })
+    expect(await api.rollback('a/b', 2)).toEqual(deck)
+    expect(JSON.parse(calls[2]!.init.body as string)).toEqual({ version: 2 })
+    const err = await api.rollback('x', 9).catch((e: unknown) => e)
+    expect(shareErrorKey(err)).toBe('share.error.invalid_version')
+  })
+})
+
 describe('share api', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -287,7 +310,7 @@ describe('share api', () => {
   })
 
   it('lists, creates and revokes share links, and opens a shared deck', async () => {
-    const link = { id: 3, createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z' }
+    const link = { id: 3, version: 'latest', createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z' }
     const shared = { title: 'Q4', tags: [], updatedAt: '2026-11-30T09:12:00Z', expiresAt: link.expiresAt, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }
     const calls = mockFetch({
       'GET /api/decks/a1b2/links': () => json(200, { links: [link] }),
@@ -296,8 +319,8 @@ describe('share api', () => {
       'GET /api/shared/tok': () => json(200, shared),
     })
     expect(await api.listLinks('a1b2')).toEqual([link])
-    expect(await api.createLink('a1b2', 3600)).toEqual({ ...link, url: 'http://localhost:8080/s/tok' })
-    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ expiresIn: 3600 })
+    expect(await api.createLink('a1b2', 3600, 'latest')).toEqual({ ...link, url: 'http://localhost:8080/s/tok' })
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ expiresIn: 3600, version: 'latest' })
     expect(await api.revokeLink('a1b2', 3)).toBeUndefined()
     expect(await api.getShared('tok')).toEqual(shared)
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([

@@ -10,7 +10,9 @@ import AppButton from '../atoms/AppButton.vue'
 // Up/Down turn the slides straight away. The heading slot (the deck's
 // title) shares the row above the stage with the actions slot (Share, for
 // the deck's owner) and the Full screen button, so the stage gets the rest
-// of the screen's height.
+// of the screen's height. The notice slot (above the title row) and the
+// below slot (under the key hint) are as wide as the stage, so a page's
+// notice and lists line up with the deck.
 defineProps<{ src: string; title: string }>()
 const { t } = useI18n()
 
@@ -34,6 +36,7 @@ async function fullScreen() {
 
 <template>
   <div class="deck-frame">
+    <div v-if="$slots.notice" class="notice"><slot name="notice" /></div>
     <div class="top">
       <div class="heading"><slot name="heading" /></div>
       <div class="actions">
@@ -58,6 +61,7 @@ async function fullScreen() {
       />
     </div>
     <p class="keys">{{ t('deck.keys') }}</p>
+    <div v-if="$slots.below" class="below"><slot name="below" /></div>
   </div>
 </template>
 
@@ -110,6 +114,15 @@ async function fullScreen() {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+.notice,
+.below {
+  width: var(--stage-width);
+}
+/* No gap above the below slot: its content sets its own space under the key
+   hint, as it would right after the frame, and an empty slot adds none. */
+.below {
+  margin-top: calc(-1 * var(--space-4));
 }
 .keys {
   width: var(--stage-width);

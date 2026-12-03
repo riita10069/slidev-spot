@@ -135,4 +135,13 @@ describe('ConfirmButton', () => {
     await w.get('button.ask').trigger('click')
     expect(w.get('button.confirm').text()).toBe('Revoke for good')
   })
+
+  it('confirms in red unless told otherwise', async () => {
+    const red = mountIt(ConfirmButton, { props: { label: 'Remove aiko' } })
+    await red.get('button.ask').trigger('click')
+    expect(red.get('button.confirm').classes()).toContain('variant-danger')
+    const plain = mountIt(ConfirmButton, { props: { label: 'Restore this version: version 2', confirmVariant: 'primary' } })
+    await plain.get('button.ask').trigger('click')
+    expect(plain.get('button.confirm').classes()).toContain('variant-primary')
+  })
 })

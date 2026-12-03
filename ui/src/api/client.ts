@@ -67,12 +67,30 @@ export interface Deck {
   tags: string[]
   url: string
   updatedAt: string
+  // version is the number of the version shown: the deck's latest, or on
+  // getVersion the one asked for, with latestVersion the deck's newest.
+  version: number
+  latestVersion?: number
   snippet?: string
   frameUrl?: string
   // owner says whether the caller owns the deck; visibility, only for the
   // owner, is who else may see it.
   owner?: boolean
   visibility?: Visibility
+}
+
+// One version of a deck in its history, newest first. publishedAt is RFC
+// 3339 in UTC; publishedBy, the publisher's username, is left out signed
+// out; restoredFrom, set for a rollback, is the version it brought back.
+// latest marks the deck's newest version.
+export interface DeckVersion {
+  version: number
+  title: string
+  publishedAt: string
+  publishedBy?: string
+  restoredFrom?: number
+  url: string
+  latest: boolean
 }
 
 // Who besides the owner may see a deck: only the owner (private), members
@@ -94,9 +112,12 @@ export interface Visibility {
 }
 
 // A share link as its owner lists it, newest first; times are RFC 3339 in
-// UTC. The link's URL is only in the answer that creates it.
+// UTC. version is the version the link shows: the one it is pinned to, or
+// 'latest' when it follows the deck's latest version. The link's URL is only
+// in the answer that creates it.
 export interface ShareLink {
   id: number
+  version: number | 'latest'
   createdAt: string
   expiresAt: string
 }
@@ -207,15 +228,27 @@ export const api = {
   listDecks: async () => (await request<{ decks: Deck[] }>('GET', '/api/decks')).decks,
   searchDecks: async (query: DeckQuery) => (await request<{ decks: Deck[] }>('GET', decksPath(query))).decks,
   getDeck: (id: string) => request<Deck & { frameUrl: string }>('GET', `/api/decks/${encodeURIComponent(id)}`),
+  listVersions: async (id: string) =>
+    (await request<{ versions: DeckVersion[] }>('GET', `/api/decks/${encodeURIComponent(id)}/versions`)).versions,
+  getVersion: (id: string, n: number | string) =>
+    request<Deck & { frameUrl: string; latestVersion: number }>(
+      'GET',
+      `/api/decks/${encodeURIComponent(id)}/versions/${encodeURIComponent(String(n))}`,
+    ),
+  // rollback adds a new latest version with version n's content and answers
+  // the deck at it.
+  rollback: (id: string, n: number) =>
+    request<Deck>('POST', `/api/decks/${encodeURIComponent(id)}/rollback`, { version: n }),
   getVisibility: (id: string) => request<Visibility>('GET', `/api/decks/${encodeURIComponent(id)}/visibility`),
   setVisibility: (id: string, level: VisibilityLevel, groups: number[] = []) =>
     request<Visibility>('PUT', `/api/decks/${encodeURIComponent(id)}/visibility`, { level, groups }),
   myGroups: async () => (await request<{ groups: DeckGroup[] }>('GET', '/api/me/groups')).groups,
   listLinks: async (id: string) =>
     (await request<{ links: ShareLink[] }>('GET', `/api/decks/${encodeURIComponent(id)}/links`)).links,
-  // expiresIn is in seconds, from an hour to 90 days.
-  createLink: (id: string, expiresIn: number) =>
-    request<CreatedShareLink>('POST', `/api/decks/${encodeURIComponent(id)}/links`, { expiresIn }),
+  // expiresIn is in seconds, from an hour to 90 days; version pins the link
+  // to that version, 'latest' makes it follow the deck's latest version.
+  createLink: (id: string, expiresIn: number, version: number | 'latest') =>
+    request<CreatedShareLink>('POST', `/api/decks/${encodeURIComponent(id)}/links`, { expiresIn, version }),
   revokeLink: (id: string, linkId: number) =>
     request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}/links/${linkId}`),
   getShared: (token: string) => request<SharedDeck>('GET', `/api/shared/${encodeURIComponent(token)}`),
@@ -265,9 +298,9 @@ export function mcpClientErrorKey(err: unknown): MessageKey {
   return 'error.generic'
 }
 
-const shareErrors = ['invalid_groups', 'invalid_expiry'] as const
+const shareErrors = ['invalid_groups', 'invalid_expiry', 'invalid_version'] as const
 
-// shareErrorKey maps a visibility or share-link API error to its message;
+// shareErrorKey maps a visibility, share-link or rollback API error to its message;
 // any other failure gets the generic one.
 export function shareErrorKey(err: unknown): MessageKey {
   if (err instanceof ApiError && (shareErrors as readonly string[]).includes(err.code)) {

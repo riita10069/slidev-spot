@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // stagingDir is where uploads are written before they become a deck's
@@ -56,7 +57,8 @@ func (s *Storage) install(stage, deckID, contentID string) error {
 }
 
 // removeContent removes one version of a deck's files, and the deck's
-// directory when nothing else is left in it.
+// directory when nothing else is left in it. Only a failed publish removes
+// its own new files this way; a stored version's files are never removed.
 func (s *Storage) removeContent(deckID, contentID string) error {
 	if err := os.RemoveAll(s.ContentDir(deckID, contentID)); err != nil {
 		return err
@@ -67,10 +69,10 @@ func (s *Storage) removeContent(deckID, contentID string) error {
 }
 
 // sweep removes every upload left in staging and every deck or content
-// directory that keep (deck ID -> content ID) does not name, and returns
-// how many directories it removed. It must not run while an upload is
-// being written.
-func (s *Storage) sweep(keep map[string]string) (int, error) {
+// directory that keep (deck ID -> the content IDs of its versions) does not
+// name, and returns how many directories it removed. It must not run while
+// an upload is being written.
+func (s *Storage) sweep(keep map[string][]string) (int, error) {
 	decks, err := os.ReadDir(s.root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
@@ -100,7 +102,7 @@ func (s *Storage) sweep(keep map[string]string) (int, error) {
 			}
 			continue
 		}
-		contentID, ok := keep[d.Name()]
+		contentIDs, ok := keep[d.Name()]
 		if !ok {
 			remove(dir)
 			continue
@@ -111,7 +113,7 @@ func (s *Storage) sweep(keep map[string]string) (int, error) {
 			continue
 		}
 		for _, c := range contents {
-			if c.Name() != contentID {
+			if !slices.Contains(contentIDs, c.Name()) {
 				remove(filepath.Join(dir, c.Name()))
 			}
 		}

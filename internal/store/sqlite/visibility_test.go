@@ -14,7 +14,7 @@ import (
 // putDeck stores a deck of the owner with the body "word" and the tag t.
 func putDeck(t *testing.T, s *Store, ctx context.Context, owner identity.User, id string, at time.Time) decks.Deck {
 	t.Helper()
-	d, _, err := s.UpsertDeck(ctx, decks.Deck{ID: id, OwnerID: owner.ID, Name: id, Title: "Title " + id,
+	d, err := s.UpsertDeck(ctx, decks.Deck{ID: id, OwnerID: owner.ID, Name: id, Title: "Title " + id,
 		Tags: []string{"t"}, ContentID: "c", CreatedAt: at, UpdatedAt: at}, "the word is here")
 	if err != nil {
 		t.Fatal(err)
@@ -196,14 +196,14 @@ func TestRepublishKeepsVisibility(t *testing.T) {
 		t.Fatalf("new deck = %s %v, want private", d.Visibility, d.GroupIDs)
 	}
 	// A deck given as public is stored private all the same.
-	pub, _, err := s.UpsertDeck(ctx, decks.Deck{ID: "fresh", OwnerID: owner.ID, Name: "fresh", Title: "x",
+	pub, err := s.UpsertDeck(ctx, decks.Deck{ID: "fresh", OwnerID: owner.ID, Name: "fresh", Title: "x",
 		ContentID: "c", Visibility: decks.VisibilityPublic, CreatedAt: t0, UpdatedAt: t0}, "")
 	if err != nil || pub.Visibility != decks.VisibilityPrivate {
 		t.Fatalf("new deck given public = %s, %v", pub.Visibility, err)
 	}
 
 	setVisibility(t, s, ctx, d.ID, decks.VisibilityGroups, team.ID)
-	again, _, err := s.UpsertDeck(ctx, decks.Deck{ID: "ignored", OwnerID: owner.ID, Name: "deck", Title: "v2",
+	again, err := s.UpsertDeck(ctx, decks.Deck{ID: "ignored", OwnerID: owner.ID, Name: "deck", Title: "v2",
 		ContentID: "c2", Visibility: decks.VisibilityPrivate, CreatedAt: t0, UpdatedAt: t0.Add(time.Hour)}, "")
 	if err != nil || again.Visibility != decks.VisibilityGroups {
 		t.Fatalf("republish = %s, %v", again.Visibility, err)

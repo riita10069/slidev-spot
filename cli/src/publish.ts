@@ -293,9 +293,18 @@ async function upload(req: PublishRequest, form: FormData, t: Translate): Promis
   const endpoint = new URL("api/decks", req.url + "/");
   const { status, body } = await call(req, endpoint, { method: "POST", body: form }, t);
   if (status === 200 || status === 201) {
-    if (isRecord(body) && ["id", "name", "title", "url"].every((k) => typeof body[k] === "string")) {
+    // The version is a whole number from 1; a server without versions is not
+    // the slidev-spot this CLI came from.
+    const version = isRecord(body) ? body.version : undefined;
+    if (
+      isRecord(body) &&
+      ["id", "name", "title", "url"].every((k) => typeof body[k] === "string") &&
+      typeof version === "number" &&
+      Number.isSafeInteger(version) &&
+      version > 0
+    ) {
       const deck = { id: body.id as string, name: body.name as string, title: body.title as string, url: body.url as string };
-      return { ...deck, created: status === 201 };
+      return { ...deck, created: status === 201, version };
     }
   } else {
     const code = errorCodeOf(body);

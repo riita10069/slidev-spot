@@ -1,12 +1,12 @@
 // Publishing: the CLI the product serves (npx <app>/cli/slidev-spot.tgz)
-// publishes a prebuilt Slidev deck and republishing replaces it; the API
+// publishes a prebuilt Slidev deck and republishing adds its next version; the API
 // answers 201 for a new deck and 200 for a replaced one.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { api, cli, fixture, newMember, publish, salesPitch, unique, type Deck } from '../harness/product.ts'
 
-test('the CLI publishes a prebuilt deck and republishing replaces it', async () => {
+test('the CLI publishes a prebuilt deck and republishing adds its next version', async () => {
   const member = await newMember('publisher')
   const deck = salesPitch()
   const name = unique('sales-pitch')
@@ -20,7 +20,7 @@ test('the CLI publishes a prebuilt deck and republishing replaces it', async () 
   const lines = first.stdout.split('\n')
   assert.equal(lines.length, 2, first.stdout) // one line, ending in \n
   assert.equal(lines[1], '')
-  assert.ok(first.stderr.split('\n').includes(`slidev-spot: published "${title}" as the new deck ${name}`), first.stderr)
+  assert.ok(first.stderr.split('\n').includes(`slidev-spot: published "${title}" as the new deck ${name} (version 1)`), first.stderr)
 
   const listed = await api<{ decks: Deck[] }>('/api/decks', { token: member.token })
   assert.equal(listed.status, 200)
@@ -33,7 +33,7 @@ test('the CLI publishes a prebuilt deck and republishing replaces it', async () 
   const again = cli(member.token, ['publish', deck.dir, '--prebuilt', deck.dist, '--name', name])
   assert.equal(again.status, 0, again.stderr)
   assert.equal(again.stdout, `${lines[0]}\n`)
-  assert.ok(again.stderr.split('\n').includes(`slidev-spot: published "${title}", replacing your deck ${name}`), again.stderr)
+  assert.ok(again.stderr.split('\n').includes(`slidev-spot: published "${title}" as version 2 of your deck ${name}`), again.stderr)
   const after = await api<{ decks: Deck[] }>('/api/decks', { token: member.token })
   assert.deepEqual(after.body.decks.filter((d) => d.name === name).map((d) => d.id), [found[0]?.id])
 })

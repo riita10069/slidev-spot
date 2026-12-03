@@ -14,6 +14,7 @@ import (
 
 type createdLink struct {
 	ID        int64  `json:"id"`
+	Version   any    `json:"version"`
 	CreatedAt string `json:"createdAt"`
 	ExpiresAt string `json:"expiresAt"`
 	URL       string `json:"url"`
@@ -92,8 +93,8 @@ func TestLinksAPI(t *testing.T) {
 		t.Fatalf("links = %s, want 5", list.body)
 	}
 	for _, l := range got.Links {
-		if len(l) != 3 || l["id"] == nil || l["createdAt"] == nil || l["expiresAt"] == nil {
-			t.Errorf("listed link = %v, want only id, createdAt and expiresAt", l)
+		if len(l) != 4 || l["id"] == nil || l["version"] != 1.0 || l["createdAt"] == nil || l["expiresAt"] == nil {
+			t.Errorf("listed link = %v, want only id, version 1, createdAt and expiresAt", l)
 		}
 	}
 	for _, l := range []createdLink{def, hour, viaSession} {
@@ -182,10 +183,10 @@ func TestSharedLinkLifecycle(t *testing.T) {
 	frame, _ := got["frameUrl"].(string)
 	key, ok := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
 	g, live := f.grants.Parse(key)
-	if !ok || !live || g.DeckID != d.ID || g.OwnerID != owner.ID || g.UserID != 0 || g.LinkID != l.ID {
+	if !ok || !live || g.DeckID != d.ID || g.Version != 1 || g.OwnerID != owner.ID || g.UserID != 0 || g.LinkID != l.ID {
 		t.Fatalf("frameUrl %q: grant %+v %v", frame, g, live)
 	}
-	if _, err := f.decks.ForGrant(t.Context(), g); err != nil {
+	if _, _, err := f.decks.ForGrant(t.Context(), g); err != nil {
 		t.Errorf("decks origin refuses the link's grant: %v", err)
 	}
 
@@ -213,7 +214,7 @@ func TestSharedLinkLifecycle(t *testing.T) {
 	gone := f.sendWith("GET", "/api/shared/"+token, nil, "", nil)
 	want(t, gone, http.StatusNotFound, errBody("not_found"))
 	want(t, f.bearer("GET", "/api/shared/"+token, nil, alice), http.StatusNotFound, errBody("not_found"))
-	if _, err := f.decks.ForGrant(t.Context(), g); !errors.Is(err, decks.ErrNotFound) {
+	if _, _, err := f.decks.ForGrant(t.Context(), g); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("decks origin after revoke: %v, want not found", err)
 	}
 }
@@ -242,7 +243,7 @@ func TestSharedFailuresLookAlike(t *testing.T) {
 
 	// A link made two hours ago for an hour has expired.
 	past := decks.New(f.store, decks.NewStorage(f.dir), func() time.Time { return time.Now().Add(-2 * time.Hour) }, slog.New(slog.DiscardHandler))
-	_, expired, err := past.CreateLink(t.Context(), owner, d.ID, time.Hour)
+	_, expired, err := past.CreateLink(t.Context(), owner, d.ID, time.Hour, decks.LinkPin{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ func TestSharedFailuresLookAlike(t *testing.T) {
 	live := linkToken(t, f.link(alice, d.ID, nil))
 	want(t, f.sendWith("GET", "/api/shared/"+live, nil, "", nil), http.StatusOK, "")
 	// An expired link not yet swept can still be revoked, once.
-	unswept, _, err := past.CreateLink(t.Context(), owner, d.ID, time.Hour)
+	unswept, _, err := past.CreateLink(t.Context(), owner, d.ID, time.Hour, decks.LinkPin{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,5 +359,98 @@ func TestLogHasNoLinkToken(t *testing.T) {
 	}
 	if strings.Contains(out, token) || strings.Contains(out, decks.HashLinkToken(token)) {
 		t.Errorf("log contains the link token:\n%s", out)
+	}
+}
+
+// A link pinned to a version keeps showing it after the deck is published
+// again, through the API and with the grant it gives; a link that follows
+// the latest shows the new version.
+func TestSharedLinkVersions(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, bob, _ := f.usersWithTokens()
+	v1 := decodeDeck(t, f.publish(alice, tagged(t, "plans", "# Plans one", "q3")...))
+	path := "/api/decks/" + v1.ID + "/links"
+
+	pinned := f.link(alice, v1.ID, nil)
+	byNumber := f.link(alice, v1.ID, map[string]any{"version": 1, "expiresIn": 3600})
+	latest := f.link(alice, v1.ID, map[string]any{"version": "latest"})
+	explicitNull := f.link(alice, v1.ID, map[string]any{"version": nil})
+	for name, got := range map[string]any{"default": pinned.Version, "1": byNumber.Version, "latest": latest.Version, "null": explicitNull.Version} {
+		w := any(1.0)
+		if name == "latest" {
+			w = "latest"
+		}
+		if got != w {
+			t.Errorf("created link (version %s) has version %v, want %v", name, got, w)
+		}
+	}
+	// A version the deck does not have, for the owner; any other value is
+	// a bad request for anyone; someone else gets the 404 of a missing deck.
+	for _, v := range []any{2, 0, -1, 1.5, 1e300} {
+		want(t, f.bearer("POST", path, map[string]any{"version": v}, alice), http.StatusBadRequest, errBody("invalid_version"))
+		want(t, f.bearer("POST", path, map[string]any{"version": v}, bob), http.StatusNotFound, errBody("not_found"))
+	}
+	for _, v := range []any{"1", "Latest", "", true, map[string]any{}, []any{1}} {
+		want(t, f.bearer("POST", path, map[string]any{"version": v}, alice), http.StatusBadRequest, errBody("invalid_request"))
+		want(t, f.bearer("POST", path, map[string]any{"version": v}, bob), http.StatusBadRequest, errBody("invalid_request"))
+	}
+
+	v2 := decodeDeck(t, f.publish(alice, tagged(t, "plans", "# Plans two", "q4")...))
+	if v2.ID != v1.ID || v2.Version != 2 {
+		t.Fatalf("republished = %+v", v2)
+	}
+	byTwo := f.link(alice, v1.ID, map[string]any{"version": 2})
+	if byTwo.Version != 2.0 {
+		t.Errorf("link to v2 has version %v", byTwo.Version)
+	}
+	owner := mustUser(t, f, "alice")
+	for _, tt := range []struct {
+		name    string
+		link    createdLink
+		version int64
+		title   string
+		tags    string
+		updated string
+	}{
+		{"pinned by default", pinned, 1, "Plans one", `["q3"]`, v1.UpdatedAt},
+		{"pinned to 1", byNumber, 1, "Plans one", `["q3"]`, v1.UpdatedAt},
+		{"latest", latest, 2, "Plans two", `["q4"]`, v2.UpdatedAt},
+		{"pinned to 2", byTwo, 2, "Plans two", `["q4"]`, v2.UpdatedAt},
+	} {
+		r := f.sendWith("GET", "/api/shared/"+linkToken(t, tt.link), nil, "", nil)
+		want(t, r, http.StatusOK, "")
+		var got map[string]any
+		if err := json.Unmarshal([]byte(r.body), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["title"] != tt.title || mustJSON(t, got["tags"]) != tt.tags || got["updatedAt"] != tt.updated {
+			t.Errorf("%s: shared = %s, want %q %s %s", tt.name, r.body, tt.title, tt.tags, tt.updated)
+		}
+		frame, _ := got["frameUrl"].(string)
+		key, _ := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
+		g, live := f.grants.Parse(key)
+		if !live || g.DeckID != v1.ID || g.Version != tt.version || g.OwnerID != owner.ID || g.LinkID != tt.link.ID || g.UserID != 0 {
+			t.Fatalf("%s: grant %+v %v, want version %d of link %d", tt.name, g, live, tt.version, tt.link.ID)
+		}
+		if _, v, err := f.decks.ForGrant(t.Context(), g); err != nil || int64(v.Number) != tt.version {
+			t.Errorf("%s: decks origin gives %+v, %v; want version %d", tt.name, v, err, tt.version)
+		}
+	}
+
+	// The owner's list says which version each link shows.
+	list := f.bearer("GET", path, nil, alice)
+	want(t, list, http.StatusOK, "")
+	var listed struct {
+		Links []createdLink `json:"links"`
+	}
+	if err := json.Unmarshal([]byte(list.body), &listed); err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]any{}
+	for _, l := range listed.Links {
+		got[l.ID] = l.Version
+	}
+	if got[pinned.ID] != 1.0 || got[latest.ID] != "latest" || got[byTwo.ID] != 2.0 || len(got) != 5 {
+		t.Errorf("listed versions = %v (%s)", got, list.body)
 	}
 }

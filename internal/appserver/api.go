@@ -34,13 +34,14 @@ const maxBody = 64 << 10
 // api serves /api/*. A request with an Authorization header is checked as a
 // personal API token (ssp_) or, any other token, as an OAuth access token
 // for PUBLIC_URL/api (see oauthUser), which reaches only the deck routes and
-// the caller's own profile (see oauthPath); any other request passes the write check and, except
-// for the sign-in, the session check before routing, so a signed-out client
-// gets the same 401 for every path and cannot learn which ones exist. The
-// one exception is GET /api/decks/{id} (see deckRead), which a signed-out
-// client may call to open a public deck; for any other deck, hidden or
-// missing, it answers that same 401. GET /api/shared/<token> is answered
-// before any of this (see openShared): the share link is its credential.
+// the caller's own profile (see oauthPath); any other request passes the
+// write check and, except for the sign-in, the session check before
+// routing, so a signed-out client gets the same 401 for every path and
+// cannot learn which ones exist. The exceptions are GET /api/decks/{id} and
+// its version reads (see deckRead), which a signed-out client may call to
+// open a public deck; for any other deck, hidden or missing, they answer
+// that same 401. GET /api/shared/<token> is answered before any of this
+// (see openShared): the share link is its credential.
 type api struct {
 	users     *auth.Service
 	decks     *decks.Service
@@ -85,6 +86,9 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("GET /api/decks", a.listDecks)
 	m.HandleFunc("POST /api/decks", a.publishDeck)
 	m.HandleFunc("GET /api/decks/{id}", a.getDeck)
+	m.HandleFunc("GET /api/decks/{id}/versions", a.listVersions)
+	m.HandleFunc("GET /api/decks/{id}/versions/{n}", a.getVersion)
+	m.HandleFunc("POST /api/decks/{id}/rollback", a.rollback)
 	m.HandleFunc("GET /api/decks/{id}/visibility", a.getVisibility)
 	m.HandleFunc("PUT /api/decks/{id}/visibility", a.putVisibility)
 	m.HandleFunc("GET /api/decks/{id}/links", a.listLinks)
@@ -145,8 +149,8 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		user, err = a.users.Authenticate(r.Context(), a.sessionToken(r))
 		if errors.Is(err, auth.ErrUnauthenticated) && deckRead(r) {
-			// Signed out: getDeck shows a public deck, and answers the
-			// same 401 as here for any other.
+			// Signed out: getDeck and the version reads show a public
+			// deck, and answer the same 401 as here for any other.
 			user, err = identity.User{}, nil
 		}
 	}
@@ -205,14 +209,32 @@ func oauthPath(r *http.Request) bool {
 	return false
 }
 
-// deckRead reports whether r is GET /api/decks/{id}, the one route a
-// signed-out client may call: one clean path element after /api/decks/.
+// deckRead reports whether r is one of the routes a signed-out client may
+// call: GET /api/decks/{id}, /api/decks/{id}/versions or
+// /api/decks/{id}/versions/{n}, each path element clean and not empty.
 // Anything else, a trailing slash or a dot segment included, stays behind
 // the session check.
 func deckRead(r *http.Request) bool {
-	id, ok := strings.CutPrefix(r.URL.Path, "/api/decks/")
-	return ok && r.Method == http.MethodGet && id != "" && id != "." && id != ".." &&
-		!strings.Contains(id, "/") && path.Clean(r.URL.Path) == r.URL.Path
+	rest, ok := strings.CutPrefix(r.URL.Path, "/api/decks/")
+	// The mux matches the escaped path, so an escaped slash (%2F) inside an
+	// element must not make the path look like a version read.
+	if !ok || r.Method != http.MethodGet || path.Clean(r.URL.Path) != r.URL.Path ||
+		strings.Count(r.URL.EscapedPath(), "/") != strings.Count(r.URL.Path, "/") {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return false
+		}
+	}
+	switch len(parts) {
+	case 1:
+		return true
+	case 2, 3:
+		return parts[1] == "versions"
+	}
+	return false
 }
 
 func safeMethod(m string) bool {
@@ -283,6 +305,17 @@ func (a *api) sessionToken(r *http.Request) string {
 	return cs[0].Value
 }
 
+// grantSession is the digest of the session cookie a signed-in caller's
+// request came with, for the grants it gets (decks.Grant.Session), so the
+// frames end when that session does; "" for a request with a token (the
+// cookie is ignored then) and for a signed-out one.
+func (a *api) grantSession(r *http.Request, caller identity.User) string {
+	if _, ok := r.Header["Authorization"]; ok || caller.ID <= 0 {
+		return ""
+	}
+	return identity.HashSessionToken(a.sessionToken(r))
+}
+
 func actor(r *http.Request) identity.User {
 	u, _ := r.Context().Value(userKey{}).(identity.User)
 	return u
@@ -300,6 +333,13 @@ func (a *api) signIn(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	// As single sign-on does, signing in again ends the browser's previous
+	// session, and with it the decks it opened (decks.Grant.Session).
+	if old := a.sessionToken(r); old != "" {
+		if err := a.users.SignOut(r.Context(), old); err != nil {
+			a.log.Error("end the previous session", "err", err)
+		}
 	}
 	a.setSession(w, s)
 	w.WriteHeader(http.StatusNoContent)
@@ -650,6 +690,7 @@ var errorMessages = map[string]string{
 	"invalid_visibility":  "The visibility must be private, groups, signed_in or public, with groups only for groups.",
 	"invalid_groups":      "Choose at least one group you are a member of.",
 	"invalid_expiry":      "A share link lasts from 1 hour to 90 days.",
+	"invalid_version":     "The deck has no version of that number.",
 }
 
 // genericErrorMessage is sent with a code that has no sentence of its own.

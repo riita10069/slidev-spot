@@ -75,6 +75,17 @@ export const SignedOutJapaneseDark: Story = {
 // Someone else's deck: no Share button.
 export const NotOwner: Story = { args: { id: sampleDecks[2]!.id } }
 
+// An older version of the viewer's own deck: the notice, a link to the
+// latest, and Restore this version (which the fake API carries out).
+export const OldVersion: Story = { args: { version: '2' } }
+
+export const OldVersionJapaneseDark: Story = { args: { version: '2' }, globals: { locale: 'ja', theme: 'dark' } }
+
+export const OldVersionJapaneseMobile: Story = { args: { version: '2' }, globals: { locale: 'ja', viewport: { value: 'mobile1' } } }
+
+// Someone else's older version: the notice and the link, no restore.
+export const OldVersionNotOwner: Story = { args: { id: sampleDecks[2]!.id, version: '1' } }
+
 export const NotFound: Story = { args: { id: 'missing' } }
 
 export const NotFoundJapanese: Story = { args: { id: 'missing' }, globals: { locale: 'ja' } }

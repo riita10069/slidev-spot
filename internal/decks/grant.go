@@ -34,27 +34,39 @@ const (
 	maxSigned = 4096
 )
 
-// The purposes keep a grant from being taken for a cookie and back.
+// The purposes keep a grant from being taken for a cookie and back. Their
+// "2" ended the grants and cookies made before grants named the session
+// (Grant.Session), which would otherwise outlive a sign-out.
 const (
-	purposeGrant  = "grant"
-	purposeCookie = "cookie"
+	purposeGrant  = "grant2"
+	purposeCookie = "cookie2"
 )
 
-// Grant lets one viewer open one deck on the decks origin. Issued, it is a
-// short-lived key in the frame's URL (GrantTTL); exchanged, the same nonce,
-// deck, owner and viewer become an entry of the decks cookie that lasts
-// EntryTTL. The viewer is a user (UserID), the holder of a share link
-// (LinkID, UserID 0), or no one, for a public deck seen signed out (both
-// 0). The grant only says who asked: every request checks again, with
-// Service.ForGrant, that this viewer may still see the deck.
+// Grant lets one viewer open one version of one deck on the decks origin.
+// Issued, it is a short-lived key in the frame's URL (GrantTTL); exchanged,
+// the same nonce, deck, version, owner and viewer become an entry of the
+// decks cookie that lasts EntryTTL. The viewer is a user (UserID), the
+// holder of a share link (LinkID, UserID 0), or no one, for a public deck
+// seen signed out (both 0). The grant only says who asked: every request
+// checks again, with Service.ForGrant, that this viewer may still see the
+// deck, and, for a user who asked from a browser session, that the session
+// is still live, so signing out ends the decks cookie's entries too.
 type Grant struct {
 	DeckID string `json:"d"`
+	// Version is the number of the deck's version to serve. Entries made
+	// before it existed have none and open nothing.
+	Version int64 `json:"v"`
 	// OwnerID is the deck's owner when the grant was issued; the deck must
 	// still have that owner. Entries made before it existed have none and
 	// open nothing.
 	OwnerID int64 `json:"o"`
 	UserID  int64 `json:"u"`
-	LinkID  int64 `json:"l,omitempty"`
+	// Session is the digest of the app session cookie (as the server
+	// stores it, identity.HashSessionToken; the cookie cannot be made from
+	// it) the user asked with; the grant opens only while that session is
+	// live. "" for a user who asked with a token, and for any other viewer.
+	Session string `json:"s,omitempty"`
+	LinkID  int64  `json:"l,omitempty"`
 	// Expires is in Unix milliseconds.
 	Expires int64  `json:"e"`
 	Nonce   []byte `json:"n"`
@@ -87,8 +99,8 @@ func NewGrants(key []byte, now func() time.Time) *Grants {
 	return &Grants{key: bytes.Clone(key), now: now}
 }
 
-// Issue returns a fresh grant of g's deck, owner and viewer, with a new
-// nonce and valid for GrantTTL.
+// Issue returns a fresh grant of g's deck, version, owner and viewer, with
+// a new nonce and valid for GrantTTL.
 func (s *Grants) Issue(g Grant) string {
 	g.Nonce = make([]byte, nonceSize)
 	rand.Read(g.Nonce)
@@ -145,15 +157,17 @@ func (s *Grants) ParseCookie(v string) []Grant {
 	return live
 }
 
-// AddEntry puts e first in entries and keeps at most MaxEntries decks. An
-// older entry of the same deck goes. When e's viewer (UserID and LinkID:
-// each link holder is a viewer of their own, as is the signed-out one) or
-// deck owner (OwnerID) differs from the others', they all go: the cookie
-// holds the decks of one viewer and one owner. All decks in it share the decks
-// origin, so a deck's script can fetch any file the cookie opens; keeping
-// one owner means it can only reach decks of the same person who wrote it,
-// never another owner's deck opened in the same browser, nor the decks of
-// the user who was there before (say, after opening someone else's link).
+// AddEntry puts e first in entries and keeps at most MaxEntries versions.
+// An older entry of the same deck and version goes; other versions of the
+// deck stay, so frames of two versions each keep their own files. When e's
+// viewer (UserID and LinkID: each link holder is a viewer of their own, as
+// is the signed-out one) or deck owner (OwnerID) differs from the others',
+// they all go: the cookie holds the decks of one viewer and one owner. All
+// decks in it share the decks origin, so a deck's script can fetch any file
+// the cookie opens; keeping one owner means it can only reach decks of the
+// same person who wrote it, never another owner's deck opened in the same
+// browser, nor the decks of the user who was there before (say, after
+// opening someone else's link).
 func AddEntry(entries []Grant, e Grant) []Grant {
 	out := []Grant{e}
 	for _, old := range entries {
@@ -163,69 +177,87 @@ func AddEntry(entries []Grant, e Grant) []Grant {
 		if !old.SameViewer(e) {
 			return []Grant{e}
 		}
-		if old.DeckID != e.DeckID {
+		if old.DeckID != e.DeckID || old.Version != e.Version {
 			out = append(out, old)
 		}
 	}
 	return out
 }
 
-// SameViewer reports whether g and o name the same viewer (UserID and
-// LinkID) and the same deck owner, and so may share the decks cookie.
+// SameViewer reports whether g and o name the same viewer (UserID, its
+// Session, and LinkID) and the same deck owner, and so may share the decks
+// cookie.
 func (g Grant) SameViewer(o Grant) bool {
-	return g.UserID == o.UserID && g.LinkID == o.LinkID && g.OwnerID == o.OwnerID
+	return g.UserID == o.UserID && g.Session == o.Session && g.LinkID == o.LinkID && g.OwnerID == o.OwnerID
 }
 
 func (g Grant) valid() bool {
 	return len(g.Nonce) == nonceSize && g.names()
 }
 
-// names reports whether g names a deck, its owner and at most one kind of
-// viewer.
+// names reports whether g names a deck, one of its versions, its owner and
+// at most one kind of viewer, a session only for a user.
 func (g Grant) names() bool {
-	return g.DeckID != "" && g.OwnerID > 0 && g.UserID >= 0 && g.LinkID >= 0 && (g.UserID == 0 || g.LinkID == 0)
+	return g.DeckID != "" && g.Version > 0 && g.OwnerID > 0 && g.UserID >= 0 && g.LinkID >= 0 && (g.UserID == 0 || g.LinkID == 0) &&
+		(g.Session == "" || g.UserID > 0)
 }
 
-// ForGrant returns g's deck while g's viewer may still see it by the one
-// rule (Deck.VisibleTo) and the deck still has g's owner. The viewer is the
-// link holder for LinkID (the link must be live and be of g's deck), the
-// user for UserID (who must still exist, with the groups they are in now),
-// and otherwise the signed-out viewer. It reads everything fresh, so the
-// decks origin, which runs it on every request, follows a change of
-// visibility, of groups or of owner, and a revoked or expired link, at
-// once. Every refusal is ErrNotFound.
-func (s *Service) ForGrant(ctx context.Context, g Grant) (Deck, error) {
+// ForGrant returns g's deck and its version g.Version while g's viewer may
+// still see the deck by the one rule (Deck.VisibleTo) and the deck still
+// has g's owner. The viewer is the link holder for LinkID (the link must be
+// live, be of g's deck and, when it is pinned, be pinned to g.Version), the
+// user for UserID (who must still exist, with the groups they are in now,
+// and, with a Session, still have that session live), and otherwise the
+// signed-out viewer. It reads everything fresh, so the decks origin, which
+// runs it on every request, follows a change of visibility, of groups or of
+// owner, a sign-out, and a revoked or expired link, at once. Every refusal,
+// a missing version too, is ErrNotFound.
+func (s *Service) ForGrant(ctx context.Context, g Grant) (Deck, Version, error) {
 	if !g.names() {
-		return Deck{}, ErrNotFound
+		return Deck{}, Version{}, ErrNotFound
 	}
 	var viewer Viewer
 	switch {
 	case g.LinkID > 0:
-		v, err := s.ViewerForLink(ctx, g.LinkID)
+		v, l, err := s.linkViewer(ctx, g.LinkID)
 		if err != nil {
-			return Deck{}, err
+			return Deck{}, Version{}, err
 		}
-		if v.LinkDeckID != g.DeckID {
-			return Deck{}, ErrNotFound
+		// A link pinned to a version never shows another one.
+		if v.LinkDeckID != g.DeckID || (l.Version > 0 && l.Version != g.Version) {
+			return Deck{}, Version{}, ErrNotFound
 		}
 		viewer = v
 	case g.UserID > 0:
+		if g.Session != "" {
+			sess, err := s.repo.GetSession(ctx, g.Session, s.now())
+			if err != nil {
+				return Deck{}, Version{}, err
+			}
+			if sess.UserID != g.UserID {
+				return Deck{}, Version{}, ErrNotFound
+			}
+		}
 		u, err := s.repo.GetUserByID(ctx, g.UserID)
 		if err != nil {
-			return Deck{}, err
+			return Deck{}, Version{}, err
 		}
 		if viewer, err = s.ViewerOf(ctx, u); err != nil {
-			return Deck{}, err
+			return Deck{}, Version{}, err
 		}
 	}
 	d, err := s.Get(ctx, viewer, g.DeckID)
 	if err != nil {
-		return Deck{}, err
+		return Deck{}, Version{}, err
 	}
 	if d.OwnerID != g.OwnerID {
-		return Deck{}, ErrNotFound
+		return Deck{}, Version{}, ErrNotFound
 	}
-	return d, nil
+	v, err := s.repo.GetVersion(ctx, d.ID, int(g.Version))
+	if err != nil {
+		return Deck{}, Version{}, err
+	}
+	return d, v, nil
 }
 
 var b64 = base64.RawURLEncoding

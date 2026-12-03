@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import {
   api,
   ApiError,
@@ -22,9 +22,11 @@ import VisibilityPicker from './VisibilityPicker.vue'
 // The owner's Share button and the dialog it opens: who may see the deck,
 // and its share links. Opening asks for the owner's groups and the live
 // links afresh. A new link's URL is shown once, in a read-only field with
-// Copy, until the dialog closes. From the deck page the path to a copied
-// link is Share, Create link, Copy.
-const props = defineProps<{ deckId: string; visibility?: Visibility }>()
+// Copy, until the dialog closes. A new link shows the version showing on
+// the page (version) or always the deck's latest one (latestVersion is the
+// newest number now); it starts on the version showing, so from the deck
+// page the path to a copied link is still Share, Create link, Copy.
+const props = defineProps<{ deckId: string; visibility?: Visibility; version: number; latestVersion?: number }>()
 const emit = defineEmits<{ 'update:visibility': [visibility: Visibility] }>()
 const { t } = useI18n()
 const id = useId()
@@ -56,6 +58,17 @@ const expiryOptions = [
   { value: '7776000', label: t('share.expiry.quarter') },
 ]
 const expiry = ref('604800')
+const pin = ref<'version' | 'latest'>('version')
+const pinOptions = computed(() => [
+  { value: 'version', label: t('share.links.pin.version', { n: props.version }) },
+  {
+    value: 'latest',
+    label:
+      props.latestVersion !== undefined && props.latestVersion !== props.version
+        ? t('share.links.pin.latestNow', { n: props.latestVersion })
+        : t('share.links.pin.latest'),
+  },
+])
 const links = ref<ShareLink[]>([])
 const linksState = ref<'loading' | 'ready' | 'failed'>('loading')
 const creating = ref(false)
@@ -176,16 +189,17 @@ async function save(level: VisibilityLevel, ids: number[]) {
 async function create() {
   if (creating.value) return
   const opening = loads
+  const version = pin.value === 'latest' ? 'latest' : props.version
   creating.value = true
   linkError.value = null
   revoked.value = false
   copyState.value = 'idle'
   try {
-    const link = await api.createLink(props.deckId, Number(expiry.value))
+    const link = await api.createLink(props.deckId, Number(expiry.value), version)
     // Closed (and maybe opened again) meanwhile: the URL is not shown, but
     // the list still gets the link.
     if (opening === loads && isOpen.value) created.value = link
-    const listed = { id: link.id, createdAt: link.createdAt, expiresAt: link.expiresAt }
+    const listed = { id: link.id, version: link.version, createdAt: link.createdAt, expiresAt: link.expiresAt }
     linkEdits.push({ add: listed })
     links.value = edited(links.value, [{ add: listed }])
     // A load in flight applies the new link when it comes; after a failed
@@ -296,7 +310,16 @@ async function revoke(link: ShareLink) {
           <h3 :id="`${id}-links`" class="section-title">{{ t('share.links.title') }}</h3>
           <p class="lead">{{ t('share.links.lead') }}</p>
           <form class="create" novalidate @submit.prevent="create">
-            <div class="expiry">
+            <div class="field pin">
+              <label :for="`${id}-pin`" class="label">{{ t('share.links.pin') }}</label>
+              <AppSelect
+                :id="`${id}-pin`"
+                :model-value="pin"
+                :options="pinOptions"
+                @update:model-value="pin = $event === 'latest' ? 'latest' : 'version'"
+              />
+            </div>
+            <div class="field expiry">
               <label :for="`${id}-expiry`" class="label">{{ t('share.links.expiry') }}</label>
               <AppSelect :id="`${id}-expiry`" v-model="expiry" :options="expiryOptions" />
             </div>
@@ -426,17 +449,22 @@ async function revoke(link: ShareLink) {
   align-items: flex-end;
   gap: var(--space-3);
 }
-.expiry {
+/* The version choice gets the wider half, so its longest option is not cut;
+   Create link takes a row of its own below the two choices. */
+.field {
   display: flex;
   flex: 1 1 12rem;
   flex-direction: column;
   gap: var(--space-2);
 }
+.pin {
+  flex-grow: 2;
+}
 .label {
   font-weight: var(--weight-medium);
 }
 .create-link {
-  flex: 1 1 auto;
+  flex: 1 1 100%;
 }
 /* The one thing to act on now: an accent edge and tint, not a second colour. */
 .callout {

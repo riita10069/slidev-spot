@@ -20,7 +20,7 @@ import (
 // agree.
 func (f *fixture) opens(t *testing.T, token string, l decks.ShareLink, deckID string) bool {
 	t.Helper()
-	d, got, err := f.svc.OpenShared(f.ctx, token)
+	d, _, got, err := f.svc.OpenShared(f.ctx, token)
 	open := err == nil
 	if open && (d.ID != deckID || got.ID != l.ID) {
 		t.Fatalf("OpenShared = deck %s link %d, want deck %s link %d", d.ID, got.ID, deckID, l.ID)
@@ -44,7 +44,7 @@ func (f *fixture) opens(t *testing.T, token string, l decks.ShareLink, deckID st
 
 func (f *fixture) link(t *testing.T, u identity.User, deckID string, ttl time.Duration) (decks.ShareLink, string) {
 	t.Helper()
-	l, token, err := f.svc.CreateLink(f.ctx, u, deckID, ttl)
+	l, token, err := f.svc.CreateLink(f.ctx, u, deckID, ttl, decks.LinkPin{})
 	if err != nil {
 		t.Fatalf("CreateLink(%s, %v) = %v", deckID, ttl, err)
 	}
@@ -70,12 +70,12 @@ func TestCreateLink(t *testing.T) {
 
 	// The bounds are inclusive; outside them is invalid_expiry.
 	for _, ttl := range []time.Duration{decks.MinLinkTTL, decks.MaxLinkTTL} {
-		if _, _, err := f.svc.CreateLink(f.ctx, alice, d.ID, ttl); err != nil {
+		if _, _, err := f.svc.CreateLink(f.ctx, alice, d.ID, ttl, decks.LinkPin{}); err != nil {
 			t.Errorf("CreateLink(ttl %v) = %v", ttl, err)
 		}
 	}
 	for _, ttl := range []time.Duration{0, -time.Hour, decks.MinLinkTTL - time.Millisecond, decks.MaxLinkTTL + time.Millisecond} {
-		if _, _, err := f.svc.CreateLink(f.ctx, alice, d.ID, ttl); !errors.Is(err, decks.ErrInvalidExpiry) {
+		if _, _, err := f.svc.CreateLink(f.ctx, alice, d.ID, ttl, decks.LinkPin{}); !errors.Is(err, decks.ErrInvalidExpiry) {
 			t.Errorf("CreateLink(ttl %v) = %v, want ErrInvalidExpiry", ttl, err)
 		}
 	}
@@ -91,7 +91,7 @@ func TestCreateLink(t *testing.T) {
 		id    string
 	}{{"other user", bob, d.ID}, {"signed out", identity.User{}, d.ID}, {"missing deck", alice, "nope"}} {
 		for _, ttl := range []time.Duration{decks.DefaultLinkTTL, 0} {
-			if _, _, err := f.svc.CreateLink(f.ctx, tt.actor, tt.id, ttl); !errors.Is(err, decks.ErrNotFound) {
+			if _, _, err := f.svc.CreateLink(f.ctx, tt.actor, tt.id, ttl, decks.LinkPin{}); !errors.Is(err, decks.ErrNotFound) {
 				t.Errorf("%s: CreateLink(ttl %v) = %v, want ErrNotFound", tt.name, ttl, err)
 			}
 		}
@@ -222,7 +222,7 @@ func TestOpenShared(t *testing.T) {
 	l, token := f.link(t, alice, d.ID, decks.DefaultLinkTTL)
 
 	// A private deck opens to the link holder, and only that deck.
-	got, gotLink, err := f.svc.OpenShared(f.ctx, token)
+	got, _, gotLink, err := f.svc.OpenShared(f.ctx, token)
 	if err != nil || got.ID != d.ID || got.Title != "Talk words" || gotLink != l {
 		t.Fatalf("OpenShared = %+v, %+v, %v", got, gotLink, err)
 	}
@@ -245,7 +245,7 @@ func TestOpenShared(t *testing.T) {
 	}
 
 	for _, bad := range []string{"", "nope", token[:42], token + "x", identity.HashSessionToken(token)} {
-		if _, _, err := f.svc.OpenShared(f.ctx, bad); !errors.Is(err, decks.ErrNotFound) {
+		if _, _, _, err := f.svc.OpenShared(f.ctx, bad); !errors.Is(err, decks.ErrNotFound) {
 			t.Errorf("OpenShared(%q) = %v", bad, err)
 		}
 	}
@@ -259,5 +259,93 @@ func TestOpenShared(t *testing.T) {
 	}
 	if f.opens(t, token, l, d.ID) {
 		t.Error("a link opens after its deck went")
+	}
+}
+
+// A link shows the version it is pinned to, by default the latest when it
+// was made, even after newer ones; a link made to follow the latest shows
+// the newest. The grant of a pinned link opens no other version.
+func TestLinkVersions(t *testing.T) {
+	f := setup(t)
+	alice, bob := f.user(t, "alice"), f.user(t, "bob")
+	d, _ := f.publish(t, alice, "talk", "---\ntags: [old]\n---\n# First")
+	create := func(pin decks.LinkPin) (decks.ShareLink, string) {
+		t.Helper()
+		l, token, err := f.svc.CreateLink(f.ctx, alice, d.ID, decks.DefaultLinkTTL, pin)
+		if err != nil {
+			t.Fatalf("CreateLink(%+v) = %v", pin, err)
+		}
+		return l, token
+	}
+	pinned, pinnedToken := create(decks.LinkPin{})
+	latest, latestToken := create(decks.LinkPin{Latest: true})
+	one, oneToken := create(decks.LinkPin{Version: 1})
+	if pinned.Version != 1 || latest.Version != 0 || one.Version != 1 {
+		t.Fatalf("versions: default %d, latest %d, v1 %d; want 1, 0, 1", pinned.Version, latest.Version, one.Version)
+	}
+	for _, n := range []int64{2, -1, 1 << 40} {
+		if _, _, err := f.svc.CreateLink(f.ctx, alice, d.ID, decks.DefaultLinkTTL, decks.LinkPin{Version: n}); !errors.Is(err, decks.ErrInvalidVersion) {
+			t.Errorf("CreateLink(v%d) = %v, want ErrInvalidVersion", n, err)
+		}
+	}
+	// Someone else learns nothing about the versions.
+	for _, n := range []int64{1, 2, -1} {
+		if _, _, err := f.svc.CreateLink(f.ctx, bob, d.ID, decks.DefaultLinkTTL, decks.LinkPin{Version: n}); !errors.Is(err, decks.ErrNotFound) {
+			t.Errorf("bob: CreateLink(v%d) = %v, want ErrNotFound", n, err)
+		}
+	}
+
+	v2, _ := f.publish(t, alice, "talk", "---\ntags: [new]\n---\n# Second")
+	if v2.Version != 2 {
+		t.Fatalf("republished = v%d", v2.Version)
+	}
+	two, twoToken := create(decks.LinkPin{Version: 2})
+	afterwards, afterwardsToken := create(decks.LinkPin{})
+	if two.Version != 2 || afterwards.Version != 2 {
+		t.Fatalf("versions: v2 %d, default after v2 %d", two.Version, afterwards.Version)
+	}
+	for _, tt := range []struct {
+		name    string
+		token   string
+		link    decks.ShareLink
+		version int
+		title   string
+		tag     string
+	}{
+		{"default before v2", pinnedToken, pinned, 1, "First", "old"},
+		{"v1", oneToken, one, 1, "First", "old"},
+		{"latest", latestToken, latest, 2, "Second", "new"},
+		{"v2", twoToken, two, 2, "Second", "new"},
+		{"default after v2", afterwardsToken, afterwards, 2, "Second", "new"},
+	} {
+		got, v, l, err := f.svc.OpenShared(f.ctx, tt.token)
+		if err != nil || got.ID != d.ID || l != tt.link || v.Number != tt.version || v.Title != tt.title || len(v.Tags) != 1 || v.Tags[0] != tt.tag {
+			t.Errorf("%s: OpenShared = %+v, %+v, %+v, %v; want version %d %q", tt.name, got, v, l, err, tt.version, tt.title)
+		}
+		for n := int64(1); n <= 3; n++ {
+			g := decks.Grant{DeckID: d.ID, Version: n, OwnerID: alice.ID, LinkID: tt.link.ID}
+			_, fv, err := f.svc.ForGrant(f.ctx, g)
+			// A pinned link opens only its version; a latest one any
+			// version the deck has (its holder was given the one that
+			// was the latest then).
+			open := n <= 2 && (tt.link.Version == 0 || tt.link.Version == n)
+			if open && (err != nil || int64(fv.Number) != n) {
+				t.Errorf("%s: ForGrant(v%d) = %+v, %v; want version %d", tt.name, n, fv, err, n)
+			}
+			if !open && !errors.Is(err, decks.ErrNotFound) {
+				t.Errorf("%s: ForGrant(v%d) = %+v, %v; want ErrNotFound", tt.name, n, fv, err)
+			}
+		}
+	}
+	list, err := f.svc.ListLinks(f.ctx, alice, d.ID)
+	if err != nil || len(list) != 5 {
+		t.Fatalf("ListLinks = %+v, %v", list, err)
+	}
+	versions := map[int64]int64{}
+	for _, l := range list {
+		versions[l.ID] = l.Version
+	}
+	if versions[pinned.ID] != 1 || versions[latest.ID] != 0 || versions[two.ID] != 2 {
+		t.Errorf("listed versions = %v", versions)
 	}
 }

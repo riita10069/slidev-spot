@@ -18,7 +18,7 @@ func TestGrantRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := g.Issue(decks.Grant{DeckID: "deck1", OwnerID: 7, UserID: 7})
+	v := g.Issue(decks.Grant{DeckID: "deck1", Version: 1, OwnerID: 7, UserID: 7})
 	if strings.Count(v, ".") != 1 {
 		t.Fatalf("grant %q is not payload.mac", v)
 	}
@@ -38,7 +38,7 @@ func TestGrantRoundTrip(t *testing.T) {
 	if _, ok := g.Parse(v); !ok {
 		t.Error("an expired grant no longer parses")
 	}
-	if other := g.Issue(decks.Grant{DeckID: "deck1", OwnerID: 7, UserID: 7}); other == v {
+	if other := g.Issue(decks.Grant{DeckID: "deck1", Version: 1, OwnerID: 7, UserID: 7}); other == v {
 		t.Error("two grants are the same")
 	}
 }
@@ -50,7 +50,7 @@ func TestGrantKeySurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := first.Issue(decks.Grant{DeckID: "deck1", OwnerID: 1, UserID: 1})
+	v := first.Issue(decks.Grant{DeckID: "deck1", Version: 1, OwnerID: 1, UserID: 1})
 	cookie := first.Cookie([]decks.Grant{first.Exchange(mustParse(t, first, v))})
 	second, err := decks.LoadGrants(f.ctx, f.store, now)
 	if err != nil {
@@ -83,7 +83,7 @@ func mustParse(t *testing.T, g *decks.Grants, v string) decks.Grant {
 func TestGrantRefusesTampering(t *testing.T) {
 	now := time.UnixMilli(1_780_000_000_000)
 	g := decks.NewGrants(bytes.Repeat([]byte{7}, 32), func() time.Time { return now })
-	v := g.Issue(decks.Grant{DeckID: "deck1", OwnerID: 7, UserID: 7})
+	v := g.Issue(decks.Grant{DeckID: "deck1", Version: 1, OwnerID: 7, UserID: 7})
 	payload, mac, _ := strings.Cut(v, ".")
 	body, _ := base64.RawURLEncoding.DecodeString(payload)
 	forged := base64.RawURLEncoding.EncodeToString(bytes.Replace(body, []byte(`"u":7`), []byte(`"u":8`), 1))
@@ -112,7 +112,7 @@ func TestCookieEntries(t *testing.T) {
 	g := decks.NewGrants(bytes.Repeat([]byte{7}, 32), func() time.Time { return now })
 	var entries []decks.Grant
 	for i := range decks.MaxEntries + 1 {
-		e := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deck" + string(rune('a'+i)), OwnerID: 1, UserID: 1})))
+		e := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deck" + string(rune('a'+i)), Version: 1, OwnerID: 1, UserID: 1})))
 		if e.Expires != now.Add(decks.EntryTTL).UnixMilli() {
 			t.Fatalf("entry expires %d, want an hour from now", e.Expires)
 		}
@@ -123,7 +123,7 @@ func TestCookieEntries(t *testing.T) {
 		t.Fatalf("entries = %+v, want the newest %d, newest first", entries, decks.MaxEntries)
 	}
 	// A new entry of a deck replaces its older one.
-	again := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: entries[3].DeckID, OwnerID: 1, UserID: 1})))
+	again := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: entries[3].DeckID, Version: 1, OwnerID: 1, UserID: 1})))
 	entries = decks.AddEntry(entries, again)
 	if len(entries) != decks.MaxEntries || entries[0].DeckID != again.DeckID || entries[4].DeckID == again.DeckID {
 		t.Fatalf("after re-adding: %+v", entries)
@@ -134,16 +134,16 @@ func TestCookieEntries(t *testing.T) {
 		}
 	}
 	// Another user's entry drops all of the first user's.
-	other := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "decka", OwnerID: 1, UserID: 2})))
+	other := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "decka", Version: 1, OwnerID: 1, UserID: 2})))
 	if got := decks.AddEntry(entries, other); len(got) != 1 || got[0].UserID != 2 {
 		t.Errorf("after another user's entry: %+v, want only it", got)
 	}
 	// So does the same user's entry of a deck of another owner, and a
 	// signed-out viewer's or a link holder's.
 	for _, e := range []decks.Grant{
-		{DeckID: "deckz", OwnerID: 2, UserID: 1},
-		{DeckID: "decka", OwnerID: 1},
-		{DeckID: "decka", OwnerID: 1, LinkID: 3},
+		{DeckID: "deckz", Version: 1, OwnerID: 2, UserID: 1},
+		{DeckID: "decka", Version: 1, OwnerID: 1},
+		{DeckID: "decka", Version: 1, OwnerID: 1, LinkID: 3},
 	} {
 		e := g.Exchange(mustParse(t, g, g.Issue(e)))
 		if got := decks.AddEntry(entries, e); len(got) != 1 || !bytes.Equal(got[0].Nonce, e.Nonce) {
@@ -153,11 +153,13 @@ func TestCookieEntries(t *testing.T) {
 	// Each link holder is a viewer of their own, and so is the signed-out
 	// one, even for decks of one owner; the same viewer's decks of one
 	// owner stay together.
-	pub := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckp", OwnerID: 1})))
-	pub2 := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckq", OwnerID: 1})))
-	link := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckl", OwnerID: 1, LinkID: 4})))
-	link2 := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckm", OwnerID: 1, LinkID: 5})))
-	sameLink := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckl", OwnerID: 1, LinkID: 4})))
+	pub := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckp", Version: 1, OwnerID: 1})))
+	pub2 := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckq", Version: 1, OwnerID: 1})))
+	link := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckl", Version: 1, OwnerID: 1, LinkID: 4})))
+	link2 := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckm", Version: 1, OwnerID: 1, LinkID: 5})))
+	sameLink := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckl", Version: 1, OwnerID: 1, LinkID: 4})))
+	pubV2 := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckp", Version: 2, OwnerID: 1})))
+	pubV2Again := g.Exchange(mustParse(t, g, g.Issue(decks.Grant{DeckID: "deckp", Version: 2, OwnerID: 1})))
 	for _, tt := range []struct {
 		name   string
 		before decks.Grant
@@ -169,6 +171,8 @@ func TestCookieEntries(t *testing.T) {
 		{"a link entry replaces another link's", link, link2, 1},
 		{"two public entries of one owner stay together", pub, pub2, 2},
 		{"the same link's entry of the same deck replaces it", link, sameLink, 1},
+		{"another version of the same deck stays", pub, pubV2, 2},
+		{"the same version of the same deck replaces it", pubV2, pubV2Again, 1},
 	} {
 		if got := decks.AddEntry([]decks.Grant{tt.before}, tt.e); len(got) != tt.want || !bytes.Equal(got[0].Nonce, tt.e.Nonce) {
 			t.Errorf("%s: %+v, want %d entries, the new one first", tt.name, got, tt.want)
@@ -176,7 +180,7 @@ func TestCookieEntries(t *testing.T) {
 	}
 	// A cookie that holds entries of several viewers or owners anyway
 	// gives only those of the newest one's.
-	mixed := g.Cookie([]decks.Grant{link, pub, link2, pub2, {DeckID: "decko", OwnerID: 2, LinkID: 4, Expires: link.Expires, Nonce: link.Nonce}})
+	mixed := g.Cookie([]decks.Grant{link, pub, link2, pub2, {DeckID: "decko", Version: 1, OwnerID: 2, LinkID: 4, Expires: link.Expires, Nonce: link.Nonce}})
 	if got := g.ParseCookie(mixed); len(got) != 1 || got[0].DeckID != "deckl" {
 		t.Errorf("ParseCookie of a mixed cookie = %+v, want only the newest viewer's", got)
 	}
@@ -206,16 +210,19 @@ func TestCookieEntries(t *testing.T) {
 	}
 }
 
-// A grant must name the deck's owner and at most one kind of viewer;
-// entries made before grants had an owner open nothing.
+// A grant must name the deck's version and owner and at most one kind of
+// viewer; entries made before grants had an owner or a version open
+// nothing.
 func TestGrantNeedsAnOwner(t *testing.T) {
 	now := time.UnixMilli(1_780_000_000_000)
 	g := decks.NewGrants(bytes.Repeat([]byte{7}, 32), func() time.Time { return now })
 	for name, bad := range map[string]decks.Grant{
-		"no owner":          {DeckID: "deck1", UserID: 7},
-		"no deck":           {OwnerID: 7, UserID: 7},
-		"a user and a link": {DeckID: "deck1", OwnerID: 7, UserID: 7, LinkID: 1},
-		"a negative user":   {DeckID: "deck1", OwnerID: 7, UserID: -1},
+		"no owner":           {DeckID: "deck1", Version: 1, UserID: 7},
+		"no deck":            {Version: 1, OwnerID: 7, UserID: 7},
+		"no version":         {DeckID: "deck1", OwnerID: 7, UserID: 7},
+		"a negative version": {DeckID: "deck1", Version: -1, OwnerID: 7, UserID: 7},
+		"a user and a link":  {DeckID: "deck1", Version: 1, OwnerID: 7, UserID: 7, LinkID: 1},
+		"a negative user":    {DeckID: "deck1", Version: 1, OwnerID: 7, UserID: -1},
 	} {
 		if got, ok := g.Parse(g.Issue(bad)); ok {
 			t.Errorf("%s: Parse = %+v, want refused", name, got)
@@ -227,12 +234,12 @@ func TestGrantNeedsAnOwner(t *testing.T) {
 		}
 	}
 	for _, ok := range []decks.Grant{
-		{DeckID: "deck1", OwnerID: 7, UserID: 8},
-		{DeckID: "deck1", OwnerID: 7},
-		{DeckID: "deck1", OwnerID: 7, LinkID: 2},
+		{DeckID: "deck1", Version: 1, OwnerID: 7, UserID: 8},
+		{DeckID: "deck1", Version: 1, OwnerID: 7},
+		{DeckID: "deck1", Version: 1, OwnerID: 7, LinkID: 2},
 	} {
 		if got, parsed := g.Parse(g.Issue(ok)); !parsed || got.DeckID != ok.DeckID || got.OwnerID != ok.OwnerID ||
-			got.UserID != ok.UserID || got.LinkID != ok.LinkID {
+			got.UserID != ok.UserID || got.LinkID != ok.LinkID || got.Version != ok.Version {
 			t.Errorf("Parse(Issue(%+v)) = %+v, %v", ok, got, parsed)
 		}
 	}
@@ -251,13 +258,23 @@ func TestForGrant(t *testing.T) {
 		}
 	}
 	l, _ := f.link(t, alice, d.ID, decks.MinLinkTTL)
-	of := func(u identity.User) decks.Grant { return decks.Grant{DeckID: d.ID, OwnerID: alice.ID, UserID: u.ID} }
-	signedOut := decks.Grant{DeckID: d.ID, OwnerID: alice.ID}
-	linked := decks.Grant{DeckID: d.ID, OwnerID: alice.ID, LinkID: l.ID}
+	of := func(u identity.User) decks.Grant {
+		return decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, UserID: u.ID}
+	}
+	signedOut := decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID}
+	linked := decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, LinkID: l.ID}
+	// Each version's grant gives that version, not the latest.
+	v2, _ := f.publish(t, alice, "plans", "# Plans again")
+	for n, contentID := range map[int64]string{1: d.ContentID, 2: v2.ContentID} {
+		g := decks.Grant{DeckID: d.ID, Version: n, OwnerID: alice.ID, UserID: alice.ID}
+		if got, v, err := f.svc.ForGrant(f.ctx, g); err != nil || got.Version != 2 || int64(v.Number) != n || v.ContentID != contentID {
+			t.Errorf("ForGrant(v%d) = deck v%d, version %+v, %v; want version %d of content %s", n, got.Version, v, err, n, contentID)
+		}
+	}
 	check := func(when string, g decks.Grant, want bool) {
 		t.Helper()
-		got, err := f.svc.ForGrant(f.ctx, g)
-		if want && (err != nil || got.ID != d.ID) {
+		got, v, err := f.svc.ForGrant(f.ctx, g)
+		if want && (err != nil || got.ID != d.ID || v.DeckID != d.ID || int64(v.Number) != g.Version) {
 			t.Errorf("%s: ForGrant(%+v) = %s, %v; want the deck", when, g, got.ID, err)
 		}
 		if !want && !errors.Is(err, decks.ErrNotFound) {
@@ -271,12 +288,15 @@ func TestForGrant(t *testing.T) {
 	check("groups: non-member", of(carol), false)
 	check("groups: signed out", signedOut, false)
 	check("groups: link holder", linked, true)
-	check("a link to another deck", decks.Grant{DeckID: other.ID, OwnerID: alice.ID, LinkID: l.ID}, false)
-	check("another owner", decks.Grant{DeckID: d.ID, OwnerID: bob.ID, UserID: bob.ID}, false)
-	check("no owner", decks.Grant{DeckID: d.ID, UserID: alice.ID}, false)
-	check("a user and a link", decks.Grant{DeckID: d.ID, OwnerID: alice.ID, UserID: bob.ID, LinkID: l.ID}, false)
-	check("a missing user", decks.Grant{DeckID: d.ID, OwnerID: alice.ID, UserID: 999}, false)
-	check("a missing deck", decks.Grant{DeckID: "missing", OwnerID: alice.ID, UserID: alice.ID}, false)
+	check("a link pinned to v1, for v2", decks.Grant{DeckID: d.ID, Version: 2, OwnerID: alice.ID, LinkID: l.ID}, false)
+	check("a link to another deck", decks.Grant{DeckID: other.ID, Version: 1, OwnerID: alice.ID, LinkID: l.ID}, false)
+	check("another owner", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: bob.ID, UserID: bob.ID}, false)
+	check("no owner", decks.Grant{DeckID: d.ID, Version: 1, UserID: alice.ID}, false)
+	check("no version", decks.Grant{DeckID: d.ID, OwnerID: alice.ID, UserID: alice.ID}, false)
+	check("a missing version", decks.Grant{DeckID: d.ID, Version: 3, OwnerID: alice.ID, UserID: alice.ID}, false)
+	check("a user and a link", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, UserID: bob.ID, LinkID: l.ID}, false)
+	check("a missing user", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, UserID: 999}, false)
+	check("a missing deck", decks.Grant{DeckID: "missing", Version: 1, OwnerID: alice.ID, UserID: alice.ID}, false)
 
 	set(decks.VisibilitySignedIn)
 	check("signed_in: non-member", of(carol), true)
@@ -295,9 +315,55 @@ func TestForGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a revoked link", linked, false)
+	// Made at version 2, the link is pinned to it.
 	l2, _ := f.link(t, alice, d.ID, decks.MinLinkTTL)
-	expiring := decks.Grant{DeckID: d.ID, OwnerID: alice.ID, LinkID: l2.ID}
+	expiring := decks.Grant{DeckID: d.ID, Version: 2, OwnerID: alice.ID, LinkID: l2.ID}
+	check("a link pinned to another version", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, LinkID: l2.ID}, false)
 	check("a live link", expiring, true)
 	f.now = f.now.Add(decks.MinLinkTTL)
 	check("an expired link", expiring, false)
+
+	// A grant asked for from a browser session opens only while that
+	// session is live, and only for the session's own user.
+	session := func(u identity.User, ttl time.Duration) string {
+		t.Helper()
+		_, digest := identity.NewSessionToken()
+		if err := f.store.CreateSession(f.ctx, identity.Session{TokenHash: digest, UserID: u.ID, CreatedAt: f.now, ExpiresAt: f.now.Add(ttl)}); err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	inSession := func(u identity.User, s string) decks.Grant {
+		g := of(u)
+		g.Session = s
+		return g
+	}
+	alices, bobs, short := session(alice, time.Hour), session(bob, time.Hour), session(alice, time.Minute)
+	check("alice's live session", inSession(alice, alices), true)
+	check("bob's session in alice's grant", inSession(alice, bobs), false)
+	check("a missing session", inSession(alice, strings.Repeat("0", 64)), false)
+	check("a session without a user", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, Session: alices}, false)
+	check("a session of a link holder", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, LinkID: l2.ID, Session: alices}, false)
+	check("a short session", inSession(alice, short), true)
+	f.now = f.now.Add(time.Minute)
+	check("an expired session", inSession(alice, short), false)
+	if err := f.store.DeleteSession(f.ctx, alices); err != nil {
+		t.Fatal(err)
+	}
+	check("a signed-out session", inSession(alice, alices), false)
+	check("the same user without a session", of(alice), true)
+}
+
+// Two sessions of one user are two viewers: an entry of the new one drops
+// the other's, so a browser signed in again keeps nothing of before.
+func TestAddEntryOtherSession(t *testing.T) {
+	old := decks.Grant{DeckID: "a", Version: 1, OwnerID: 1, UserID: 1, Session: "s1"}
+	e := decks.Grant{DeckID: "b", Version: 1, OwnerID: 1, UserID: 1, Session: "s2"}
+	if got := decks.AddEntry([]decks.Grant{old}, e); len(got) != 1 || got[0].DeckID != "b" {
+		t.Errorf("AddEntry(other session) = %+v, want only the new entry", got)
+	}
+	same := decks.Grant{DeckID: "b", Version: 1, OwnerID: 1, UserID: 1, Session: "s1"}
+	if got := decks.AddEntry([]decks.Grant{old}, same); len(got) != 2 {
+		t.Errorf("AddEntry(same session) = %+v, want both entries", got)
+	}
 }

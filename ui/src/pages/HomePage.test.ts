@@ -250,6 +250,7 @@ describe('HomePage', () => {
       'GET /api/me': () => json(200, aiko),
       'GET /api/decks?q=retail': () => json(200, { decks: [deck] }),
       [`GET /api/decks/${deck.id}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }),
+      [`GET /api/decks/${deck.id}/versions`]: () => json(200, { versions: [] }),
     })
     const { router, app } = await home('/?q=retail')
     expect((app.get('input[type="search"]').element as HTMLInputElement).value).toBe('retail')
@@ -261,7 +262,12 @@ describe('HomePage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/?q=retail')
     expect((app.get('input[type="search"]').element as HTMLInputElement).value).toBe('retail')
     expect(app.findAll('a.deck-link')).toHaveLength(1)
-    expect(deckCalls(calls)).toEqual(['/api/decks?q=retail', `/api/decks/${deck.id}`, '/api/decks?q=retail'])
+    expect(deckCalls(calls)).toEqual([
+      '/api/decks?q=retail',
+      `/api/decks/${deck.id}/versions`,
+      `/api/decks/${deck.id}`,
+      '/api/decks?q=retail',
+    ])
   })
 
   it('searches within a tag, and keeps the search when Show all drops the tag', async () => {

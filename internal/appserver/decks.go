@@ -33,18 +33,23 @@ const maxQueryBytes = 1024
 // fresh grant. Snippet, only on a list with q, is the slides.md text a
 // reader sees (the markup left out) around the first match. Owner says
 // whether the caller owns the deck; Visibility, only for the owner, is who
-// else may see it.
+// else may see it. Version is the number of the latest version, so a
+// publish answers the number of the version it added; on the view of one
+// version (GET /api/decks/{id}/versions/{n}) it is that version's number,
+// and LatestVersion, only there, the latest one's.
 type deckJSON struct {
-	ID         string          `json:"id"`
-	Name       string          `json:"name"`
-	Title      string          `json:"title"`
-	Tags       []string        `json:"tags"`
-	URL        string          `json:"url"`
-	FrameURL   string          `json:"frameUrl,omitempty"`
-	UpdatedAt  string          `json:"updatedAt"`
-	Snippet    string          `json:"snippet,omitempty"`
-	Owner      bool            `json:"owner"`
-	Visibility *visibilityJSON `json:"visibility,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Title         string          `json:"title"`
+	Tags          []string        `json:"tags"`
+	Version       int             `json:"version"`
+	LatestVersion int             `json:"latestVersion,omitempty"`
+	URL           string          `json:"url"`
+	FrameURL      string          `json:"frameUrl,omitempty"`
+	UpdatedAt     string          `json:"updatedAt"`
+	Snippet       string          `json:"snippet,omitempty"`
+	Owner         bool            `json:"owner"`
+	Visibility    *visibilityJSON `json:"visibility,omitempty"`
 }
 
 // toDeckJSON shows d to caller; the deck's groups are read only for the
@@ -59,6 +64,7 @@ func (a *api) toDeckJSON(ctx context.Context, caller identity.User, d decks.Deck
 		Name:      d.Name,
 		Title:     d.Title,
 		Tags:      tags,
+		Version:   d.Version,
 		URL:       a.publicURL + "/decks/" + d.ID,
 		UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339),
 		Owner:     caller.ID > 0 && caller.ID == d.OwnerID,
@@ -150,8 +156,9 @@ func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
 	}
 	// Whoever may see the deck gets a grant for the decks origin, which
 	// checks the same rule again on every request (decks.Service.ForGrant);
-	// each call issues a new one, valid for decks.GrantTTL.
-	g := decks.Grant{DeckID: d.ID, OwnerID: d.OwnerID, UserID: viewer.UserID}
+	// each call issues a new one, valid for decks.GrantTTL, of the latest
+	// version.
+	g := decks.Grant{DeckID: d.ID, Version: int64(d.Version), OwnerID: d.OwnerID, UserID: viewer.UserID, Session: a.grantSession(r, caller)}
 	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g)
 	writeJSON(w, http.StatusOK, out)
 }
@@ -161,8 +168,8 @@ func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
 // dist streams into the upload's staging directory under DATA_DIR, and
 // slides.md (at most 10 MiB) is read for its title and written there; the
 // body is never buffered as a whole nor written to /tmp. Other fields are
-// ignored. It answers 201 for a new deck and 200 when it replaced the
-// files of the actor's deck of that name.
+// ignored. It answers 201 for a new deck and 200 when it added a version
+// to the actor's deck of that name.
 func (a *api) publishDeck(w http.ResponseWriter, r *http.Request) {
 	body := &limitHit{r: http.MaxBytesReader(w, r.Body, maxPublishBytes)}
 	r.Body = body
