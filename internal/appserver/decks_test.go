@@ -245,13 +245,20 @@ func TestFrameURL(t *testing.T) {
 			t.Fatalf("frameUrl = %q, want %s/?%s=<grant>", frame, decksURL, decks.GrantParam)
 		}
 		g, ok := f.grants.Parse(key)
-		if !ok || g.DeckID != d.ID || g.OwnerID != owner.ID || g.UserID != owner.ID || g.LinkID != 0 || !f.grants.Live(g) {
-			t.Errorf("grant of %q = %+v, %v; want a live grant of the deck for alice", frame, g, ok)
+		if !ok || g.DeckID != d.ID || g.Version != 1 || g.OwnerID != owner.ID || g.UserID != owner.ID || g.LinkID != 0 || !f.grants.Live(g) {
+			t.Errorf("grant of %q = %+v, %v; want a live grant of the deck's version 1 for alice", frame, g, ok)
 		}
 		if seen[key] {
 			t.Errorf("the grant %q was issued twice", key)
 		}
 		seen[key] = true
+	}
+	// Published again, the deck's grant names its latest version.
+	want(t, f.publish(alice, deckForm(t, "talk", "# Talk again")...), http.StatusOK, "")
+	frame := decodeDeck(t, f.bearer("GET", "/api/decks/"+d.ID, nil, alice)).FrameURL
+	key, _ := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
+	if g, ok := f.grants.Parse(key); !ok || g.DeckID != d.ID || g.Version != 2 {
+		t.Errorf("grant after a second publish = %+v, %v; want version 2", g, ok)
 	}
 	// Another user gets no grant, only the 404.
 	want(t, f.bearer("GET", "/api/decks/"+d.ID, nil, bob), http.StatusNotFound, errBody("not_found"))

@@ -125,7 +125,8 @@ func (a *api) openShared(w http.ResponseWriter, r *http.Request) {
 	if tags == nil {
 		tags = []string{}
 	}
-	g := decks.Grant{DeckID: d.ID, OwnerID: d.OwnerID, LinkID: l.ID}
+	// The link shows the latest version for now.
+	g := decks.Grant{DeckID: d.ID, Version: int64(d.Version), OwnerID: d.OwnerID, LinkID: l.ID}
 	writeJSON(w, http.StatusOK, sharedJSON{
 		Title:     d.Title,
 		Tags:      tags,

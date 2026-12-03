@@ -182,10 +182,10 @@ func TestSharedLinkLifecycle(t *testing.T) {
 	frame, _ := got["frameUrl"].(string)
 	key, ok := strings.CutPrefix(frame, decksURL+"/?"+decks.GrantParam+"=")
 	g, live := f.grants.Parse(key)
-	if !ok || !live || g.DeckID != d.ID || g.OwnerID != owner.ID || g.UserID != 0 || g.LinkID != l.ID {
+	if !ok || !live || g.DeckID != d.ID || g.Version != 1 || g.OwnerID != owner.ID || g.UserID != 0 || g.LinkID != l.ID {
 		t.Fatalf("frameUrl %q: grant %+v %v", frame, g, live)
 	}
-	if _, err := f.decks.ForGrant(t.Context(), g); err != nil {
+	if _, _, err := f.decks.ForGrant(t.Context(), g); err != nil {
 		t.Errorf("decks origin refuses the link's grant: %v", err)
 	}
 
@@ -213,7 +213,7 @@ func TestSharedLinkLifecycle(t *testing.T) {
 	gone := f.sendWith("GET", "/api/shared/"+token, nil, "", nil)
 	want(t, gone, http.StatusNotFound, errBody("not_found"))
 	want(t, f.bearer("GET", "/api/shared/"+token, nil, alice), http.StatusNotFound, errBody("not_found"))
-	if _, err := f.decks.ForGrant(t.Context(), g); !errors.Is(err, decks.ErrNotFound) {
+	if _, _, err := f.decks.ForGrant(t.Context(), g); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("decks origin after revoke: %v, want not found", err)
 	}
 }

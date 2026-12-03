@@ -59,18 +59,23 @@ type handler struct {
 //   - A key whose signature holds picks the live cookie entry of its
 //     nonce. Otherwise a grant that has not expired is exchanged for a new
 //     entry, set in the cookie with the response (see decks.AddEntry), and
-//     an expired one picks the live entry of its deck and viewer, made by
-//     a newer grant of the deck.
-//   - Without a key, the newest live entry whose deck has the file serves
-//     it; a path without an extension is a page of the newest entry's deck.
+//     an expired one picks the live entry of its deck, version and viewer,
+//     made by a newer grant of that version.
+//   - Without a key, the newest live entry whose version has the file
+//     serves it; a path without an extension is a page of the newest
+//     entry's version.
+//
+// The files are those of the version the entry names, not the deck's
+// latest: a frame opened on one version keeps it after a newer publish.
 //
 // The entry's viewer must still be allowed to see the deck, which must
 // still have the entry's owner (decks.Service.ForGrant): a narrowed
 // visibility, a member removed from a group, a deleted user and a revoked
 // or expired share link all refuse the next request. A missing path
-// without an extension is the deck's index.html, for the SPA's history
-// routes. slides.md and slidev.md are never served. Every refusal is the
-// same 404 without a cookie, so nothing tells whether a deck exists; only a
+// without an extension is the index.html of the version the entry names,
+// for the SPA's history routes. slides.md and slidev.md are never served.
+// Every refusal is the same 404 without a cookie, so nothing tells whether
+// a deck exists; only a
 // live grant of another viewer or owner than the cookie's also ends the
 // cookie, whether its deck exists or not.
 func New(o Options) http.Handler {
@@ -121,10 +126,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.notFound(w)
 			return
 		}
-		// The cookie keeps one entry per deck (see decks.AddEntry).
+		// The cookie keeps one entry per deck version (see decks.AddEntry).
 		var entry *decks.Grant
 		for i, e := range entries {
-			if e.DeckID == g.DeckID && e.OwnerID == g.OwnerID && e.UserID == g.UserID && e.LinkID == g.LinkID {
+			if e.DeckID == g.DeckID && e.Version == g.Version && e.OwnerID == g.OwnerID && e.UserID == g.UserID && e.LinkID == g.LinkID {
 				entry = &entries[i]
 				break
 			}
@@ -149,18 +154,18 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, e := range candidates {
-		d, ok := h.deck(r, e)
+		d, v, ok := h.deck(r, e)
 		if !ok {
 			continue
 		}
-		f, name, ok := h.open(r, d, p)
+		f, name, ok := h.open(r, d.ID, v.ContentID, p)
 		if !ok {
 			continue
 		}
 		defer f.Close()
 		hd := w.Header()
 		h.common(hd)
-		hd.Set("ETag", etag(d.ContentID, name))
+		hd.Set("ETag", etag(v.ContentID, name))
 		if ct, ok := mimeTypes[strings.ToLower(path.Ext(name))]; ok {
 			hd.Set("Content-Type", ct)
 		}
@@ -196,22 +201,23 @@ func (h *handler) key(r *http.Request) string {
 	return u.Query().Get(decks.GrantParam)
 }
 
-// deck returns the entry's deck while the entry's viewer may still see it
-// and it still has the entry's owner.
-func (h *handler) deck(r *http.Request, e decks.Grant) (decks.Deck, bool) {
-	d, err := h.o.Decks.ForGrant(r.Context(), e)
+// deck returns the entry's deck and the version of it the entry names,
+// while the entry's viewer may still see the deck and it still has the
+// entry's owner.
+func (h *handler) deck(r *http.Request, e decks.Grant) (decks.Deck, decks.Version, bool) {
+	d, v, err := h.o.Decks.ForGrant(r.Context(), e)
 	if err != nil {
 		h.logError(r, "find deck", err)
-		return decks.Deck{}, false
+		return decks.Deck{}, decks.Version{}, false
 	}
-	return d, true
+	return d, v, true
 }
 
-// open opens the file of the clean path p in the deck's dist, or its
-// index.html when p has no extension and names no file, and returns the
-// name it opened.
-func (h *handler) open(r *http.Request, d decks.Deck, p string) (*os.File, string, bool) {
-	root, err := os.OpenRoot(filepath.Join(h.o.Files.ContentDir(d.ID, d.ContentID), "dist"))
+// open opens the file of the clean path p in the dist of the deck's
+// content (one version's files), or its index.html when p has no extension
+// and names no file, and returns the name it opened.
+func (h *handler) open(r *http.Request, deckID, contentID, p string) (*os.File, string, bool) {
+	root, err := os.OpenRoot(filepath.Join(h.o.Files.ContentDir(deckID, contentID), "dist"))
 	if err != nil {
 		h.logError(r, "open deck files", err)
 		return nil, "", false
@@ -305,7 +311,8 @@ func (h *handler) logError(r *http.Request, what string, err error) {
 }
 
 // etag names one file of one content: the same path in another deck or in
-// a republish has another content ID.
+// another version has another content ID (a rollback's version shares the
+// files, and so the ETags, of the version it brought back).
 func etag(contentID, name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return `"` + contentID + "-" + hex.EncodeToString(sum[:8]) + `"`
