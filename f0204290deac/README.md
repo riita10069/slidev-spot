@@ -1,0 +1,75 @@
+# Evidence for f0204290deac93aaab12007776e8f2df160631d7
+
+- [charter design-dark-ja 1](1-charter-design-dark-ja-1.png) (image)
+- [charter design-dark-ja 2](1-charter-design-dark-ja-2.png) (image)
+- [charter design-dark-ja 3](1-charter-design-dark-ja-3.png) (image)
+- [charter design-dark-ja 4](1-charter-design-dark-ja-4.png) (image)
+- [charter design-dark-ja 5](1-charter-design-dark-ja-5.png) (image)
+- [charter design-dark-ja 6](1-charter-design-dark-ja-6.png) (image)
+- [charter design-dark-ja 7](1-charter-design-dark-ja-7.png) (image)
+- [charter design-dark-ja 8](1-charter-design-dark-ja-8.png) (image)
+- [charter ai-agent 1](1-charter-ai-agent-1.png) (image)
+- [charter ai-agent 2](1-charter-ai-agent-2.png) (image)
+- [charter ai-agent 3](1-charter-ai-agent-3.png) (image)
+- [charter ai-agent 4](1-charter-ai-agent-4.png) (image)
+- [charter design-light-en 1](1-charter-design-light-en-1.png) (image)
+- [charter design-light-en 2](1-charter-design-light-en-2.png) (image)
+- [charter design-light-en 3](1-charter-design-light-en-3.png) (image)
+- [charter design-light-en 4](1-charter-design-light-en-4.png) (image)
+- [charter design-light-en 5](1-charter-design-light-en-5.png) (image)
+- [charter design-light-en 6](1-charter-design-light-en-6.png) (image)
+- [charter design-light-en 7](1-charter-design-light-en-7.png) (image)
+- [charter design-light-en 8](1-charter-design-light-en-8.png) (image)
+- [browser session 1](1-session-1.webm) (video)
+- [product log](product.log) (log)
+- [service-oidc log](service-oidc.log) (log)
+- [service-postgres log](service-postgres.log) (log)
+- [service-s3 log](service-s3.log) (log)
+- [check unit](check-unit.log) (log)
+- [check storybook](check-storybook.log) (log)
+- [check backends](check-backends.log) (log)
+
+Left out:
+- charter design-light-en 9: over the 20 screenshot limit
+- charter design-light-en 10: over the 20 screenshot limit
+- charter design-light-en 11: over the 20 screenshot limit
+- charter design-light-en 12: over the 20 screenshot limit
+- charter permissions 1: over the 20 screenshot limit
+- charter permissions 2: over the 20 screenshot limit
+- charter permissions 3: over the 20 screenshot limit
+- charter permissions 4: over the 20 screenshot limit
+- charter permissions 5: over the 20 screenshot limit
+- charter permissions 6: over the 20 screenshot limit
+- charter permissions 7: over the 20 screenshot limit
+- charter first-visit 1: over the 20 screenshot limit
+- charter first-visit 2: over the 20 screenshot limit
+- charter first-visit 3: over the 20 screenshot limit
+- charter first-visit 4: over the 20 screenshot limit
+- charter first-visit 5: over the 20 screenshot limit
+- charter first-visit 6: over the 20 screenshot limit
+- charter first-visit 7: over the 20 screenshot limit
+- charter first-visit 8: over the 20 screenshot limit
+- charter first-visit 9: over the 20 screenshot limit
+- charter first-visit 10: over the 20 screenshot limit
+- charter first-visit 11: over the 20 screenshot limit
+- charter first-visit 12: over the 20 screenshot limit
+- charter first-visit 13: over the 20 screenshot limit
+- charter first-visit 14: over the 20 screenshot limit
+- charter first-visit 15: over the 20 screenshot limit
+- charter first-visit 16: over the 20 screenshot limit
+- charter first-visit 17: over the 20 screenshot limit
+- charter first-visit 18: over the 20 screenshot limit
+- charter share-link 1: over the 20 screenshot limit
+- charter share-link 2: over the 20 screenshot limit
+- charter share-link 3: over the 20 screenshot limit
+- charter share-link 4: over the 20 screenshot limit
+- charter share-link 5: over the 20 screenshot limit
+- charter share-link 6: over the 20 screenshot limit
+- charter share-link 7: over the 20 screenshot limit
+- charter share-link 8: over the 20 screenshot limit
+- charter share-link 9: over the 20 screenshot limit
+- charter share-link 10: over the 20 screenshot limit
+- charter share-link 11: over the 20 screenshot limit
+- charter share-link 12: over the 20 screenshot limit
+- charter share-link 13: over the 20 screenshot limit
+- playbook home-loads: over the 20 screenshot limit

@@ -1,0 +1,8 @@
+2026-12-03 19:20:13.490 UTC [6720] LOG:  starting PostgreSQL 15.20 (Debian 15.20-0+deb12u1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+2026-12-03 19:20:13.490 UTC [6720] LOG:  listening on IPv4 address "127.0.0.1", port 5432
+2026-12-03 19:20:13.490 UTC [6720] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-03 19:20:13.491 UTC [6723] LOG:  database system was shut down at 2026-12-03 19:20:13 UTC
+2026-12-03 19:20:13.492 UTC [6720] LOG:  database system is ready to accept connections
+2026-12-03 19:20:13.701 UTC [6734] FATAL:  role "sandbox" does not exist
+2026-12-03 19:25:13.582 UTC [6721] LOG:  checkpoint starting: time
+2026-12-03 19:26:49.986 UTC [6721] LOG:  checkpoint complete: wrote 966 buffers (5.9%); 0 WAL file(s) added, 0 removed, 0 recycled; write=96.401 s, sync=0.002 s, total=96.404 s; sync files=310, longest=0.001 s, average=0.001 s; distance=4548 kB, estimate=4548 kB
