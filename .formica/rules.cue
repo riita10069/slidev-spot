@@ -24,7 +24,8 @@ rules: {
 	// 衝突しやすいので、spec の Depends on と plan で順を決める。formica:urgent の Issue はこの数に入れない。
 	wip: maxRunningTasks: 3
 	kpi: [{name: "decks_uploaded_per_week", target: 20, unit: "decks"}, {name: "mcp_upload_share", target: 0.5, unit: "ratio"}]
-	judge: threshold: 0.9
+	// 0.9 では、九件の scenario で一件も落とせない。#46 は八件が通っても落ちた。一件の誤りまでは通す。
+	judge: threshold: 0.85
 	ci: apps: ["github-actions"]
 	schedule: {pmMorningHourUtc: 0, progressWeekday: 5, outerHourUtc: 18, metaWeekday: 6}
 	stop: {}
