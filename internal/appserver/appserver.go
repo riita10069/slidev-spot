@@ -123,8 +123,8 @@ const signInPath = "/signin"
 // redirected to /signin, with next= that page's own path for app pages
 // other than home (never its query; files and dotfiles get a plain
 // /signin; see signInFor), so the answer tells nothing about which pages
-// exist; the one exception is the page of a public deck (see
-// publicDeckPage), served to them as to anyone, while a hidden or missing
+// exist; the one exception is the page of a public deck, or of the deck at
+// one of its pages (see publicDeckPage), served to them as to anyone, while a hidden or missing
 // deck's page gets the same redirect as any other; and /s/<token>, the page
 // of a share link, served to everyone without looking at the token (see
 // sharedPage);
@@ -222,14 +222,16 @@ func signInFor(name string) string {
 }
 
 // publicDeckPage reports whether the page name (cleaned, without the leading
-// slash) is decks/<id> (the prefix in any case, as the UI's router matches
-// it) of a deck the signed-out viewer may see: a public one.
+// slash) is decks/<id> or decks/<id>/<page>, the deck at one of its pages
+// (digits only; the prefix in any case, as the UI's router matches it), of
+// a deck the signed-out viewer may see: a public one.
 func (a *api) publicDeckPage(ctx context.Context, name string) (bool, error) {
-	if len(name) <= len("decks/") || !strings.EqualFold(name[:len("decks/")], "decks/") {
+	rest, ok := cutPrefixFold(name, "decks/")
+	if !ok {
 		return false, nil
 	}
-	id := name[len("decks/"):]
-	if strings.Contains(id, "/") {
+	id, page, atPage := strings.Cut(rest, "/")
+	if id == "" || (atPage && !digits(page)) {
 		return false, nil
 	}
 	_, err := a.decks.Get(ctx, decks.Viewer{}, id)
@@ -237,6 +239,19 @@ func (a *api) publicDeckPage(ctx context.Context, name string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// digits reports whether s is one or more ASCII digits.
+func digits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // sharedPage reports whether the page name (cleaned, without the leading

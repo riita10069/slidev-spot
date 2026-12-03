@@ -28,6 +28,8 @@ the page of a deck that is not public or does not exist) redirects to `/signin`,
 `GET /api/decks/{id}` of a public deck. For an app page other than home, the redirect keeps the page's path (`/signin?next=%2Fadmin`;
 the server's redirect drops the query, while a page the app was already showing keeps it), and signing in opens that page, so a link someone sent you still works after you sign in. A `next` that is not a path on the app opens the home page.
 
+A deck's page is `/decks/<id>`; `/decks/<id>/<n>` opens the same deck at slide `n` (from 1), under the same rule, and its sign-in redirect keeps the slide. The app frames the deck's SPA at `/<n>`, with `#/<n>` as well, so the slide opens whichever `routerMode` the deck was built with.
+
 - Sign in with a username and password. Usernames are case-insensitive (`Ben` signs in as `ben`).
   A wrong password and an unknown username get the same message, so the screen does not tell which usernames exist.
 - After 5 consecutive failed sign-ins for one username, its sign-in is refused for 30 seconds, and each further failure doubles that, up to 15 minutes.

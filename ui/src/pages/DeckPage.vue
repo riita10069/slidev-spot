@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api, ApiError, type Deck, type Visibility } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
@@ -18,7 +18,8 @@ import { currentUser, useSignOut } from '../session'
 // Share, next to Full screen (the server says owner false signed out).
 // Signed out (a public deck) the page shows only the deck: no user menu, way
 // back or tags to Home, which are all for the signed-in.
-const props = defineProps<{ id: string }>()
+// With a page (/decks/<id>/<n>), the frame opens the deck at that slide.
+const props = defineProps<{ id: string; page?: string }>()
 const { t } = useI18n()
 const { signingOut, signOutFailed, signOut } = useSignOut()
 
@@ -44,7 +45,22 @@ async function load() {
   }
 }
 
-watch(() => props.id, load, { immediate: true })
+// Another page of the deck is another visit too.
+watch([() => props.id, () => props.page], load, { immediate: true })
+
+// frameSrc is the frame URL at the page: Slidev's route to the slide, /<n>,
+// as the path (a deck built with the default routerMode, history) and as the
+// hash (routerMode hash, which reads only the hash); the query (the grant)
+// stays. A page below 1 or not a number is no page.
+const frameSrc = computed(() => {
+  if (!deck.value) return ''
+  const n = Number(props.page)
+  if (!props.page || !Number.isSafeInteger(n) || n < 1) return deck.value.frameUrl
+  const url = new URL(deck.value.frameUrl)
+  url.pathname = `/${n}`
+  url.hash = `/${n}`
+  return url.toString()
+})
 
 function visibilitySaved(v: Visibility) {
   if (deck.value) deck.value = { ...deck.value, visibility: v }
@@ -72,7 +88,7 @@ function visibilitySaved(v: Visibility) {
       {{ t('deck.back') }}
     </RouterLink>
     <template v-if="state === 'ready' && deck">
-      <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title">
+      <DeckFrame :key="frameSrc" :src="frameSrc" :title="deck.title">
         <template #heading>
           <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
         </template>
