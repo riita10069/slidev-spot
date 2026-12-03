@@ -50,7 +50,15 @@ async function signIn(username: string, password: string) {
   pending.value = false
   error.value = null
   // Back to the page that asked for the sign-in, or home.
-  await router.replace(afterSignIn(route.query.next))
+  const next = afterSignIn(route.query.next)
+  // An OAuth authorization (an MCP client asking to act for the user) is
+  // the server's own page, not one of the UI's routes, so the browser goes
+  // there for real.
+  if (next.startsWith('/oauth/')) {
+    window.location.assign(next)
+    return
+  }
+  await router.replace(next)
 }
 </script>
 

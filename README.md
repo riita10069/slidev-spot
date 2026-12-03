@@ -216,6 +216,20 @@ The page gate serves the app's `index.html` for `/s/<token>` to everyone, signed
 and nothing else (no user menu, way back, search, list or Share), for a signed-in user too, and asks for no session at all: the app makes no `/api/me` call there.
 An unknown, expired or revoked link shows the same "This link has expired, was revoked, or doesn’t exist".
 
+### OAuth for AI agents
+
+slidev-spot is its own OAuth 2.1 authorization server, so an MCP client or another agent can act for a user without a personal token.
+The metadata that points clients at it (`/.well-known/oauth-authorization-server`) is not published yet, and `/api` does not take its access tokens yet; the endpoints are:
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /oauth/register` | Dynamic client registration (RFC 7591), JSON up to 64 KiB, no sign-in. `201` with `client_id`, `client_name`, `redirect_uris`, `grant_types`, `response_types`, `token_endpoint_auth_method` (`none`, `client_secret_post` or the default `client_secret_basic`), and a `client_secret` (shown once, only its hash kept) for a confidential client. `400 invalid_redirect_uri` or `invalid_client_metadata`. A client no user approves is removed after a day. |
+| `GET /oauth/authorize` | `response_type=code`, `client_id`, a `redirect_uri` the client registered (compared exactly), `code_challenge` with `code_challenge_method=S256`, and optional `state`, `scope` (only `decks`) and `resource`. An unknown client or redirect URI gets an error page and is never redirected; other errors go back to the redirect URI with `error=` and `state`. Signed out, the browser goes to sign in (to the identity provider when SSO is on) and comes back. Signed in, a consent page in English or Japanese names the client, the user it will act as (with that user's access to decks, never admin rights) and where the browser goes back to. Allow or Deny posts to `/oauth/authorize/decision`, which goes on through `/oauth/authorize/continue` to the redirect URI with `code=` or `error=access_denied`. The request lasts 10 minutes and only the user it was shown to can answer it, once. |
+| `POST /oauth/token` | Form-encoded. `grant_type=authorization_code` with `code`, `redirect_uri`, `client_id`, `code_verifier` and optional `resource`, or `grant_type=refresh_token` with `refresh_token`. The client authenticates as it registered: `client_id` alone, or its secret in the form or a Basic header. `{"access_token","token_type":"Bearer","expires_in","refresh_token","scope"}` with `Cache-Control: no-store`; a code works once for 10 minutes, an access token for an hour, a refresh token for 30 days and is replaced at each use. Errors are RFC 6749's (`invalid_grant`, `401 invalid_client`, `unsupported_grant_type`, `invalid_target`, ...). |
+
+Codes, tokens, secrets, states and verifiers are never logged: a refused request logs `oauth request refused` with its `endpoint` and error `category` only.
+Expired codes and tokens are deleted within the hour.
+
 ### Tokens from the command line
 
 The binary also makes a personal API token without a browser, for a script or an AI agent. It writes to the database in `DATA_DIR`

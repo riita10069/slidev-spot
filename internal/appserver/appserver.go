@@ -20,6 +20,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 )
 
@@ -34,6 +35,7 @@ type Options struct {
 	DecksURL   string                      // the decks origin, where frame URLs point
 	Grants     *decks.Grants               // signs the grants in frame URLs
 	OIDC       *oidc.Provider              // single sign-on; nil when it is off
+	OAuth      *oauth.Service              // the OAuth endpoints under /oauth; nil leaves them out
 	CLITarball []byte                      // the packed CLI at /cli/slidev-spot.tgz; nil when not built in
 	Log        *slog.Logger                // nil discards
 }
@@ -42,7 +44,9 @@ type Options struct {
 // is set and ping succeeds. /api is the JSON API (see api.go). Other GET and
 // HEAD requests are served from ui behind the page gate (see pages). With
 // an OIDC provider, /auth/oidc/start and /auth/oidc/callback sign in
-// through it (see sso.go). /cli/slidev-spot.tgz is the packed CLI, public
+// through it (see sso.go). With an OAuth service, /oauth/register,
+// /oauth/authorize and /oauth/token are its endpoints (see oauth.go).
+// /cli/slidev-spot.tgz is the packed CLI, public
 // so npx can fetch it before anyone has a token (see cliTarball).
 // Requests that pages on other origins make are refused (see isolate).
 func New(o Options) http.Handler {
@@ -74,6 +78,9 @@ func New(o Options) http.Handler {
 		s := newSSO(o.OIDC, api, o.PublicURL, log)
 		mux.HandleFunc("GET "+ssoStartPath, s.start)
 		mux.HandleFunc("GET "+ssoCallbackPath, s.callback)
+	}
+	if o.OAuth != nil {
+		newOAuth(o.OAuth, api, o.OIDC != nil, log).routes(mux)
 	}
 	mux.Handle("GET "+cliTarballPath, cliTarball(o.CLITarball))
 	mux.Handle("GET /", pages(ui, api, o.OIDC != nil))

@@ -292,7 +292,7 @@ func (s *Service) IssueCode(ctx context.Context, r CodeRequest) (string, error) 
 	if !c.AllowsRedirect(r.RedirectURI) {
 		return "", ErrInvalidRedirectURI
 	}
-	if r.CodeChallengeMethod != "S256" || !validChallenge(r.CodeChallenge) {
+	if r.CodeChallengeMethod != "S256" || !ValidChallenge(r.CodeChallenge) {
 		return "", ErrInvalidRequest
 	}
 	scope, err := NormalizeScope(r.Scope)
@@ -322,9 +322,9 @@ func (s *Service) IssueCode(ctx context.Context, r CodeRequest) (string, error) 
 	return code, nil
 }
 
-// validChallenge accepts an S256 code challenge: the unpadded base64url
+// ValidChallenge accepts an S256 code challenge: the unpadded base64url
 // of a SHA-256 digest, 43 characters.
-func validChallenge(c string) bool {
+func ValidChallenge(c string) bool {
 	b, err := base64.RawURLEncoding.Strict().DecodeString(c)
 	return err == nil && len(b) == sha256.Size
 }
@@ -359,11 +359,21 @@ type Tokens struct {
 // authenticate (ErrInvalidClient). The code is used up by the attempt;
 // it must be the client's, unexpired, with the same redirect URI, and
 // verifier must hash to its S256 challenge, otherwise it is
-// ErrInvalidGrant.
-func (s *Service) ExchangeCode(ctx context.Context, a ClientAuth, code, redirectURI, verifier string) (Tokens, error) {
+// ErrInvalidGrant. resources are the token request's resource parameters
+// (RFC 8707): without any the tokens are for every resource the code is;
+// with some, each must be one of Resources (checked before the code is
+// used) and of the code's resources, or it is ErrInvalidTarget, and the
+// tokens are for those only.
+func (s *Service) ExchangeCode(ctx context.Context, a ClientAuth, code, redirectURI, verifier string, resources []string) (Tokens, error) {
 	c, err := s.authenticate(ctx, a)
 	if err != nil {
 		return Tokens{}, err
+	}
+	var narrowed []string
+	if len(resources) > 0 {
+		if narrowed, err = s.Audience(resources); err != nil {
+			return Tokens{}, err
+		}
 	}
 	if code == "" {
 		return Tokens{}, ErrInvalidGrant
@@ -382,7 +392,16 @@ func (s *Service) ExchangeCode(ctx context.Context, a ClientAuth, code, redirect
 		subtle.ConstantTimeCompare([]byte(challenge), []byte(stored.CodeChallenge)) != 1 {
 		return Tokens{}, ErrInvalidGrant
 	}
-	return s.issue(ctx, c, stored.UserID, stored.Scope, stored.Audience, s.now(),
+	aud := stored.Audience
+	if narrowed != nil {
+		for _, r := range narrowed {
+			if !slices.Contains(stored.Audience, r) {
+				return Tokens{}, ErrInvalidTarget
+			}
+		}
+		aud = narrowed
+	}
+	return s.issue(ctx, c, stored.UserID, stored.Scope, aud, s.now(),
 		func(tokens []Token, hashes []string) error { return s.repo.CreateTokens(ctx, tokens, hashes) })
 }
 

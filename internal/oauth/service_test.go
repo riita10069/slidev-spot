@@ -130,7 +130,7 @@ func (f *fixture) code(t *testing.T, c oauth.Client, resources ...string) string
 
 func (f *fixture) tokens(t *testing.T, c oauth.Client, resources ...string) oauth.Tokens {
 	t.Helper()
-	tok, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, f.code(t, c, resources...), redirect, verifier)
+	tok, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, f.code(t, c, resources...), redirect, verifier, nil)
 	if err != nil {
 		t.Fatalf("ExchangeCode = %v", err)
 	}
@@ -373,10 +373,10 @@ func TestExchangeCode(t *testing.T) {
 
 	// The code is single use, also after a successful exchange.
 	code := f.code(t, c)
-	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier); err != nil {
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier); !errors.Is(err, oauth.ErrInvalidGrant) {
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier, nil); !errors.Is(err, oauth.ErrInvalidGrant) {
 		t.Errorf("reused code: %v", err)
 	}
 
@@ -401,32 +401,52 @@ func TestExchangeCode(t *testing.T) {
 		{"public client with a secret", oauth.ClientAuth{ID: c.ID, Secret: "sss_x"}, redirect, verifier, oauth.ErrInvalidClient},
 	} {
 		code := f.code(t, c)
-		if _, err := f.svc.ExchangeCode(f.ctx, tc.auth, code, tc.redirect, tc.verifier); !errors.Is(err, tc.want) {
+		if _, err := f.svc.ExchangeCode(f.ctx, tc.auth, code, tc.redirect, tc.verifier, nil); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 		// A failed exchange uses the code up.
 		if errors.Is(tc.want, oauth.ErrInvalidGrant) {
-			if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier); !errors.Is(err, oauth.ErrInvalidGrant) {
+			if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier, nil); !errors.Is(err, oauth.ErrInvalidGrant) {
 				t.Errorf("%s: the code still works after the failure: %v", tc.name, err)
 			}
 		}
 	}
-	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, "", redirect, verifier); !errors.Is(err, oauth.ErrInvalidGrant) {
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, "", redirect, verifier, nil); !errors.Is(err, oauth.ErrInvalidGrant) {
 		t.Errorf("no code: %v", err)
 	}
-	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, "made-up", redirect, verifier); !errors.Is(err, oauth.ErrInvalidGrant) {
+
+	// The resource parameters of the token request narrow the audience to
+	// resources the code is for; another resource is invalid_target, and an
+	// unknown one does not use the code up.
+	narrowed, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, f.code(t, c), redirect, verifier, []string{mcp + "/"})
+	if err != nil || !slices.Equal(narrowed.Audience, []string{mcp}) {
+		t.Errorf("narrowed to the MCP server: %+v, %v", narrowed.Audience, err)
+	} else if f.lets(t, narrowed.AccessToken, api, c) || !f.lets(t, narrowed.AccessToken, mcp, c) {
+		t.Error("the narrowed token is not for the MCP server alone")
+	}
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, f.code(t, c, mcp), redirect, verifier, []string{api}); !errors.Is(err, oauth.ErrInvalidTarget) {
+		t.Errorf("a resource the code is not for: %v", err)
+	}
+	code = f.code(t, c)
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier, []string{"https://elsewhere.example/mcp"}); !errors.Is(err, oauth.ErrInvalidTarget) {
+		t.Errorf("an unknown resource: %v", err)
+	}
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier, nil); err != nil {
+		t.Errorf("the code after an unknown resource: %v", err)
+	}
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, "made-up", redirect, verifier, nil); !errors.Is(err, oauth.ErrInvalidGrant) {
 		t.Errorf("unknown code: %v", err)
 	}
 
 	// A code lives for 10 minutes, to the millisecond.
 	code = f.code(t, c)
 	f.clock.advance(10*time.Minute - time.Millisecond)
-	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier); err != nil {
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier, nil); err != nil {
 		t.Errorf("code just before expiry: %v", err)
 	}
 	code = f.code(t, c)
 	f.clock.advance(10 * time.Minute)
-	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier); !errors.Is(err, oauth.ErrInvalidGrant) {
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, code, redirect, verifier, nil); !errors.Is(err, oauth.ErrInvalidGrant) {
 		t.Errorf("expired code: %v", err)
 	}
 }
@@ -438,11 +458,11 @@ func TestConfidentialClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"", "sss_wrong", secret + "x", strings.ToUpper(secret)} {
-		if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID, Secret: s}, f.code(t, c), redirect, verifier); !errors.Is(err, oauth.ErrInvalidClient) {
+		if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID, Secret: s}, f.code(t, c), redirect, verifier, nil); !errors.Is(err, oauth.ErrInvalidClient) {
 			t.Errorf("secret %q: %v", s, err)
 		}
 	}
-	tok, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID, Secret: secret}, f.code(t, c), redirect, verifier)
+	tok, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID, Secret: secret}, f.code(t, c), redirect, verifier, nil)
 	if err != nil || tok.AccessToken == "" {
 		t.Fatalf("ExchangeCode with the secret = %+v, %v", tok, err)
 	}
@@ -571,7 +591,7 @@ func TestRevokeConsent(t *testing.T) {
 	if _, err := f.svc.Refresh(f.ctx, oauth.ClientAuth{ID: c.ID}, tok.RefreshToken); !errors.Is(err, oauth.ErrInvalidGrant) {
 		t.Errorf("refresh after the revoke: %v", err)
 	}
-	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, pending, redirect, verifier); !errors.Is(err, oauth.ErrInvalidGrant) {
+	if _, err := f.svc.ExchangeCode(f.ctx, oauth.ClientAuth{ID: c.ID}, pending, redirect, verifier, nil); !errors.Is(err, oauth.ErrInvalidGrant) {
 		t.Errorf("a code from before the revoke: %v", err)
 	}
 	if err := f.svc.RevokeConsent(f.ctx, f.user.ID, c.ID); !errors.Is(err, identity.ErrNotFound) {

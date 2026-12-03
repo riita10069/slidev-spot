@@ -17,6 +17,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 )
@@ -36,6 +37,7 @@ type apiFixture struct {
 	users  *auth.Service
 	decks  *decks.Service
 	grants *decks.Grants
+	oauth  *oauth.Service
 	base   string // PUBLIC_URL; requests go to it
 	cookie string // the session cookie's name
 }
@@ -95,13 +97,14 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oi
 	if err != nil {
 		t.Fatal(err)
 	}
+	oauthService := oauth.New(store, publicURL, time.Now)
 	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService,
-		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, OIDC: p, Log: log})
+		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, OIDC: p, OAuth: oauthService, Log: log})
 	cookie := SessionCookie
 	if strings.HasPrefix(publicURL, "https:") {
 		cookie = "__Host-" + SessionCookie
 	}
-	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, decks: deckService, grants: grants, base: publicURL, cookie: cookie}
+	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, decks: deckService, grants: grants, oauth: oauthService, base: publicURL, cookie: cookie}
 }
 
 type reply struct {
