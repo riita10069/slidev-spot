@@ -360,15 +360,11 @@ With the session cookie instead of a token, the request must carry an `Origin` (
 The decks you may see (your own, and those shared with you by their visibility) show on the home page as cards, the newest first; a card opens `/decks/<id>`, which frames the deck from the decks origin with a fresh
 `frameUrl` on every visit. Focus moves into the deck when it loads, so the arrow keys, Space and Page Up/Down turn its slides, and **Full screen**
 shows the frame alone. The frame is sandboxed to scripts on its own origin (no popups, forms or top navigation), and may use full screen and a screen wake lock (Slidev keeps the screen on while it presents).
-<<<<<<< HEAD
-With no decks yet, the home page shows the three lines that publish one with the CLI (see [Publishing with the CLI](#publishing-with-the-cli)), with links to Settings for a token and to that section; Settings shows the same lines under **Publish from your terminal**.
-=======
 On your own deck the page also has **Share**, which opens a dialog: who may see the deck (the four levels of
 `PUT /api/decks/{id}/visibility`, with a checkbox for each of your groups for `groups`, and for any group the deck is still shared with that you have since left, so it can be unticked), and its share links. **Create link** makes one that lasts
 1 hour, 1 day, 7 days (the default), 30 days or 90 days and shows its URL once, in a read-only field with **Copy**, until the dialog closes; the live
 links are listed with when each expires, and each can be revoked. From the home page a copied link is four actions away: the deck's card, Share, Create link, Copy.
-With no decks yet, the home page shows the two commands to publish one with the CLI from this server, with links to Settings for a token and to this section.
->>>>>>> origin/main
+With no decks yet, the home page shows the three lines that publish one with the CLI (see [Publishing with the CLI](#publishing-with-the-cli)), with links to Settings for a token and to that section; Settings shows the same lines under **Publish from your terminal**.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
@@ -392,18 +388,12 @@ The [CLI](#publishing-with-the-cli) searches the same way, with the same `SLIDEV
 npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
 ```
 
-<<<<<<< HEAD
 `search [<words>...] [--tag <tag>]` sends the words, joined by spaces, as `q` and the tag as `tag` to `GET /api/decks`. It prints, for each deck found, its title
 with its tags in brackets, then indented the address of its page and the snippet, with a blank line between decks; with no words and no tag it lists
-every deck you can see, the latest updated first. When nothing is found, standard output stays empty, standard error says `no decks match` (or `no decks yet`)
+all the decks you may see, the latest updated first. When nothing is found, standard output stays empty, standard error says `no decks match` (or `no decks yet`)
 and the exit code is still `0`. With `--json` it prints one object, `{"decks":[{"id","name","title","tags","url","snippet"}]}` (`snippet` only when the
 server gave one; `{"decks":[]}` when nothing is found). Failures are reported as for `publish`: exit `2` for the command line, `1` with one error line
 (or one `{"error":...}` object) otherwise, such as `invalid_token`, `invalid_request` (a search over 1024 bytes), `unreachable` or `unexpected_response`.
-=======
-`search [<words>...] [--tag <tag>]` prints, for each deck found, its title with its tags in brackets, then indented the address of its page and
-the snippet, with a blank line between decks; with no words and no tag it lists all the decks you may see, the latest updated first. When nothing matches,
-standard output stays empty, standard error says `no decks match` (or `no decks yet`) and the exit code is still `0`; a failure is `1`, as for `publish`.
->>>>>>> origin/main
 
 Tags come from the `tags:` list of the headmatter, written either way YAML allows:
 
