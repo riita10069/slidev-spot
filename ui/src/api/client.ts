@@ -45,6 +45,15 @@ export interface CreatedApiToken extends ApiToken {
   token: string
 }
 
+// An MCP client the signed-in user allowed to act as them, as the API lists
+// it, latest approved first. id is the OAuth client ID the client registered
+// with; approvedAt is an RFC 3339 time in UTC.
+export interface McpClient {
+  id: string
+  name: string
+  approvedAt: string
+}
+
 // A deck as the API shows it. updatedAt is an RFC 3339 time in UTC; the
 // list comes newest first, and search results in the server's order. tags
 // come from the slides' headmatter (never null). snippet, only in search
@@ -192,6 +201,9 @@ export const api = {
   listTokens: async () => (await request<{ tokens: ApiToken[] }>('GET', '/api/tokens')).tokens,
   createToken: (name: string) => request<CreatedApiToken>('POST', '/api/tokens', { name }),
   revokeToken: (id: number) => request<void>('DELETE', `/api/tokens/${id}`),
+  listMcpClients: async () => (await request<{ clients: McpClient[] }>('GET', '/api/oauth/clients')).clients,
+  // A client ID is chosen at registration, so it is escaped like a deck ID.
+  revokeMcpClient: (id: string) => request<void>('DELETE', `/api/oauth/clients/${encodeURIComponent(id)}`),
   listDecks: async () => (await request<{ decks: Deck[] }>('GET', '/api/decks')).decks,
   searchDecks: async (query: DeckQuery) => (await request<{ decks: Deck[] }>('GET', decksPath(query))).decks,
   getDeck: (id: string) => request<Deck & { frameUrl: string }>('GET', `/api/decks/${encodeURIComponent(id)}`),
@@ -238,6 +250,17 @@ const tokenErrors = ['invalid_token_name', 'not_found'] as const
 export function tokenErrorKey(err: unknown): MessageKey {
   if (err instanceof ApiError && (tokenErrors as readonly string[]).includes(err.code)) {
     return `settings.error.${err.code as (typeof tokenErrors)[number]}`
+  }
+  return 'error.generic'
+}
+
+const mcpClientErrors = ['not_found'] as const
+
+// mcpClientErrorKey maps an MCP client API error to its message; any other
+// failure gets the generic one.
+export function mcpClientErrorKey(err: unknown): MessageKey {
+  if (err instanceof ApiError && (mcpClientErrors as readonly string[]).includes(err.code)) {
+    return `settings.mcp.error.${err.code as (typeof mcpClientErrors)[number]}`
   }
   return 'error.generic'
 }

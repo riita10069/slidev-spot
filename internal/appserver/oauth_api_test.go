@@ -154,6 +154,8 @@ func TestOAuthTokenOnTheAPI(t *testing.T) {
 		{"POST", "/api/admin/users"},
 		{"DELETE", "/api/admin/users/1"},
 		{"GET", "/api/admin/groups"},
+		{"GET", "/api/oauth/clients"},
+		{"DELETE", "/api/oauth/clients/x"},
 		{"GET", "/api/mcp-clients"},
 		{"DELETE", "/api/mcp-clients/x"},
 		{"GET", "/api/no-such-route"},

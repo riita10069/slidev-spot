@@ -167,6 +167,8 @@ means that status with that `code`.
 | `GET /api/tokens` | Your API tokens, newest first: `{"tokens":[{"id","name","createdAt"}]}`, `createdAt` in RFC 3339. The tokens themselves are never listed. |
 | `POST /api/tokens` `{"name"}` | `201 {"id","name","createdAt","token"}`. This is the only time the raw `token` is shown. `400 invalid_token_name` unless the name is 1-64 characters. |
 | `DELETE /api/tokens/{id}` | `204`; the next request with the token gets `401 invalid_token`. Another user's token or a missing one is `404 not_found`. |
+| `GET /api/oauth/clients` | The OAuth (MCP) clients you allowed, latest first: `{"clients":[{"id","name","approvedAt"}]}`, `approvedAt` in RFC 3339. |
+| `DELETE /api/oauth/clients/{id}` | `204`: your approval is taken away with the client's codes and tokens, so its next request gets `401`. A client you did not allow, another user's included, is `404 not_found`. |
 | `POST /api/decks` (multipart) | Publishes a deck; see [Publishing decks](#publishing-decks). `201` for a new deck, `200` when it replaced your deck of that name, both `{"id","name","title","tags","url","updatedAt","owner","visibility"}`. |
 | `GET /api/decks` | The decks you may see (your own, and others' decks whose visibility lets you in: `signed_in`, `public`, or `groups` with a group you are a member of now), the latest updated first: `{"decks":[{"id","name","title","tags","url","updatedAt","owner"}]}`. `owner` is whether the deck is yours; only on your own decks is there also `visibility`, `{"level","groups":[{"id","name","source"}]}` as `GET /api/decks/{id}/visibility` answers it. `tags` is the `tags:` list of the slides.md headmatter (ASCII letters in lower case), always an array. `url` is the deck's page in the app (`/decks/<id>` on `PUBLIC_URL`), never an address on the decks origin, `updatedAt` RFC 3339. |
 | `GET /api/decks?q=<words>&tag=<tag>` | Only the decks that match; see [Finding decks](#finding-decks). With `q`, a deck whose slides.md text contains a word also has a `snippet`, the plain text around the first such match with the markup left out (a deck found only by its title, its tags or a word in the markup has none). Either parameter may be left out. `400 invalid_request` for a `q` over 1024 bytes or not valid UTF-8. |
@@ -231,7 +233,8 @@ A client finds it through the metadata, served signed in or not as JSON with `Ca
 An access token is also taken on `/api` as `Authorization: Bearer ...`, when it was issued without `resource` or for `PUBLIC_URL/api`
 (one for `PUBLIC_URL/mcp` alone gets `401 invalid_token`, as an expired or revoked one does). It acts as its user with the rights of a user,
 never an admin's, and reaches only `GET` and `POST /api/decks`, everything under `/api/decks/{id}`, `GET /api/me` and `GET /api/me/groups`;
-every other `/api` path (tokens, administration) answers `403 forbidden`. The endpoints are:
+every other `/api` path (tokens, OAuth clients, administration) answers `403 forbidden`. Settings lists the clients the user allowed,
+each with a Revoke button, under **MCP clients**, with the MCP server URL (`PUBLIC_URL/mcp`) to copy into a client such as Claude. The endpoints are:
 
 | Endpoint | What it does |
 | --- | --- |

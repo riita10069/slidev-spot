@@ -80,6 +80,8 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("GET /api/tokens", a.listTokens)
 	m.HandleFunc("POST /api/tokens", a.createToken)
 	m.HandleFunc("DELETE /api/tokens/{id}", a.revokeToken)
+	m.HandleFunc("GET /api/oauth/clients", a.listOAuthClients)
+	m.HandleFunc("DELETE /api/oauth/clients/{id}", a.revokeOAuthClient)
 	m.HandleFunc("GET /api/decks", a.listDecks)
 	m.HandleFunc("POST /api/decks", a.publishDeck)
 	m.HandleFunc("GET /api/decks/{id}", a.getDeck)
@@ -414,6 +416,43 @@ func (a *api) revokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.noContent(w, r, a.users.RevokeToken(r.Context(), actor(r), id))
+}
+
+// oauthClientJSON is an OAuth client (an MCP client such as Claude) that
+// the caller approved, as Settings lists it. ApprovedAt is RFC 3339 in UTC.
+type oauthClientJSON struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	ApprovedAt string `json:"approvedAt"`
+}
+
+// listOAuthClients lists the clients the caller approved, the latest first.
+// An OAuth access token never gets here (see oauthPath), so a client
+// cannot see or revoke the others.
+func (a *api) listOAuthClients(w http.ResponseWriter, r *http.Request) {
+	out := []oauthClientJSON{}
+	if a.oauth != nil {
+		consents, err := a.oauth.ListConsents(r.Context(), actor(r).ID)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		for _, c := range consents {
+			out = append(out, oauthClientJSON{ID: c.ClientID, Name: c.ClientName, ApprovedAt: c.ApprovedAt.UTC().Format(time.RFC3339)})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string][]oauthClientJSON{"clients": out})
+}
+
+// revokeOAuthClient takes the caller's consent of the client away, with its
+// codes and tokens, so the client's next request is refused. A client the
+// caller did not approve, another user's included, is 404 not_found.
+func (a *api) revokeOAuthClient(w http.ResponseWriter, r *http.Request) {
+	if a.oauth == nil {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	a.noContent(w, r, a.oauth.RevokeConsent(r.Context(), actor(r).ID, r.PathValue("id")))
 }
 
 func (a *api) listUsers(w http.ResponseWriter, r *http.Request) {

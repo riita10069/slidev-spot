@@ -97,7 +97,7 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oi
 	if err != nil {
 		t.Fatal(err)
 	}
-	oauthService := oauth.New(store, publicURL, time.Now)
+	oauthService := oauth.New(store, publicURL, laterEachCall())
 	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService,
 		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, OIDC: p, OAuth: oauthService, Log: log})
 	cookie := SessionCookie
