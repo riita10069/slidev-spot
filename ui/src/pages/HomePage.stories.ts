@@ -99,7 +99,14 @@ export const EmptyJapanese: Story = { decorators: [as(aiko)], globals: { locale:
 
 export const EmptyDark: Story = { decorators: [as(aiko)], globals: { theme: 'dark' } }
 
+export const EmptyJapaneseDark: Story = { decorators: [as(aiko)], globals: { locale: 'ja', theme: 'dark' } }
+
 export const EmptyMobile: Story = { decorators: [as(aiko)], globals: { viewport: { value: 'mobile1' } } }
+
+export const EmptyJapaneseMobile: Story = {
+  decorators: [as(aiko)],
+  globals: { locale: 'ja', viewport: { value: 'mobile1' } },
+}
 
 // Admins also get the link to the admin screen.
 export const Admin: Story = { decorators: [as(admin)] }

@@ -4,7 +4,7 @@ export const en = {
   'home.title': 'Decks',
   'home.empty.title': 'No decks yet',
   'home.empty.description':
-    'In your Slidev deck’s folder, let the command line build it and publish it with a personal API token. It shows up here, ready to open.',
+    "Create a personal API token in Settings, then run these lines in your Slidev deck's folder. The deck is built, published, and shows up here, ready to open.",
   'home.empty.token': 'Create a token in Settings',
   'home.empty.docs': 'How publishing works',
   'home.loading': 'Loading your decks…',
@@ -21,6 +21,9 @@ export const en = {
   'tags.showAll': 'Show all decks',
   'code.copy': 'Copy',
   'code.copied': 'Copied',
+  'publish.copyUrl': 'Copy the line that sets the server address',
+  'publish.copyToken': 'Copy the line that sets the token',
+  'publish.copyCommand': 'Copy the publish command',
   'signin.title': 'Sign in',
   'signin.lead': "Sign in to open your team's decks.",
   'signin.username': 'Username',
@@ -117,6 +120,9 @@ export const en = {
   'settings.tokens.confirm': 'Revoke for good',
   'settings.tokens.revoked': 'Revoked the token {name}.',
   'settings.error.invalid_token_name': 'Use 1 to 64 characters without control characters for the token name.',
+  'settings.publish.title': 'Publish from your terminal',
+  'settings.publish.lead':
+    "Run these lines in your Slidev deck's folder, with one of your tokens on the second line. The CLI builds the deck with the deck's own Slidev and publishes it as you.",
   'settings.error.not_found': 'That token is already gone. The list has been refreshed.',
   'deck.updated': 'Updated {date}',
   'deck.back': 'All decks',

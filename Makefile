@@ -2,26 +2,26 @@
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
-CLI_TGZ_DIR := internal/web/dist/cli
 UNIT_BUDGET_SECONDS ?= 120
 UNIT_REPORT_DIR := .cache/unit-report
 
 # npm stops when its cache is not writable (a root-owned ~/.npm, as in some
-# sandbox images); keep the cache inside the repo then.
-ifneq ($(shell test -w "$$(npm config get cache 2>/dev/null)" && echo ok),ok)
+# sandbox images); keep the cache inside the repo then. A cache that does not
+# exist yet is fine when npm can create it.
+ifneq ($(shell c="$$(npm config get cache 2>/dev/null)"; { test -w "$$c" || { ! test -e "$$c" && test -w "$$(dirname "$$c")"; }; } && echo ok),ok)
+npm_cache_unwritable := 1
 export npm_config_cache := $(CURDIR)/.cache/npm
 endif
 
-# npx runs the CLI from a server (see README) with npm's own cache, outside
-# this Makefile; when that cache exists but is not writable (the root-owned
-# ~/.npm above), point the user's npm config at ~/.cache/npm once, so npx
-# works in every shell. Nothing changes when the cache is fine or missing.
+# npx (the CLI from /cli/slidev-spot.tgz) runs outside make and meets the
+# same unwritable cache, so deps then points npm's user config (~/.npmrc) at
+# ~/.cache/npm. Only then: a working cache is never changed.
 deps:
-	@c=$$(env -u npm_config_cache npm config get cache 2>/dev/null); \
-	if [ -n "$$c" ] && [ -e "$$c" ] && [ ! -w "$$c" ]; then \
-		echo "deps: npm's cache $$c is not writable; setting cache=$$HOME/.cache/npm in ~/.npmrc" >&2; \
-		mkdir -p "$$HOME/.cache/npm" && env -u npm_config_cache npm config set cache "$$HOME/.cache/npm" --location=user; \
-	fi
+ifdef npm_cache_unwritable
+	mkdir -p "$$HOME/.cache/npm"
+	npm config set cache "$$HOME/.cache/npm" --location=user
+	@echo "deps: npm's cache was not writable; set cache=$$HOME/.cache/npm in $$(npm config get userconfig)" >&2
+endif
 	go mod download
 	npm ci --prefix ui
 	npm ci --prefix cli
@@ -100,16 +100,14 @@ storybook:
 
 # Built with the Dockerfile's flags, so the size of $(BIN) approximates what
 # the image adds to its distroless base (only the VCS stamp differs: the image
-# is built without .git in its context).
-# The CLI (TypeScript, compiled by tsc into cli/dist) is packed after the UI,
-# whose build empties internal/web/dist, and is served from there as
-# /cli/slidev-spot.tgz (see internal/appserver).
+# is built without .git in its context). The CLI is packed into
+# internal/web/cli (not dist, which vite empties) for the binary to serve
+# at /cli/slidev-spot.tgz.
 build:
 	npm --prefix ui run build
 	npm --prefix cli run build
-	mkdir -p $(CLI_TGZ_DIR)
-	npm pack ./cli --pack-destination $(CLI_TGZ_DIR) --silent >/dev/null
-	mv $(CLI_TGZ_DIR)/slidev-spot-*.tgz $(CLI_TGZ_DIR)/slidev-spot.tgz
+	cd cli && tgz=$$(npm pack --silent --pack-destination ../internal/web/cli) && \
+		mv "../internal/web/cli/$$tgz" ../internal/web/cli/slidev-spot.tgz
 	CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o $(BIN) ./cmd/slidev-spot
 
 # The environment (PORT, DECKS_PORT, DATA_DIR, PUBLIC_URL, DECKS_URL, ...) is

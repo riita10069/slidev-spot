@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { main } from './main.ts'
+import { run } from "./run.js";
 
-process.exitCode = await main(process.argv.slice(2), {
+process.exitCode = await run(process.argv.slice(2), {
   env: process.env,
   cwd: process.cwd(),
   stdout: process.stdout,
   stderr: process.stderr,
-})
+});

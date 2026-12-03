@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -743,19 +744,19 @@ func TestProduct(t *testing.T) {
 		}
 	})
 
-	// The CLI is the server's own npm package, which npx runs from
-	// /cli/slidev-spot.tgz; here node runs it unpacked, against the server.
-	t.Run("CLI from the server publishes a deck", func(t *testing.T) {
-		res, pkg := get(t, client, app+"/cli/slidev-spot.tgz", nil)
-		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/gzip" {
-			t.Fatalf("GET /cli/slidev-spot.tgz signed out = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	// SC-005: anyone can fetch the CLI, and the package holds only the CLI.
+	t.Run("CLI tarball", func(t *testing.T) {
+		res, body := get(t, client, app+"/cli/slidev-spot.tgz", nil)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("signed-out GET /cli/slidev-spot.tgz = %d %q, want 200", res.StatusCode, body)
 		}
-		cli := t.TempDir()
-		zr, err := gzip.NewReader(strings.NewReader(pkg))
+		noCookie(t, "GET /cli/slidev-spot.tgz", res)
+		zr, err := gzip.NewReader(strings.NewReader(body))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("the tarball is not gzip: %v", err)
 		}
 		tr := tar.NewReader(zr)
+		var names []string
 		var manifest []byte
 		for {
 			h, err := tr.Next()
@@ -763,87 +764,230 @@ func TestProduct(t *testing.T) {
 				break
 			}
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("reading the tarball after %q: %v", names, err)
 			}
-			rel, ok := strings.CutPrefix(h.Name, "package/")
-			if !ok || h.Typeflag != tar.TypeReg || !filepath.IsLocal(rel) {
-				t.Fatalf("unexpected entry %q in the CLI package", h.Name)
-			}
-			b, err := io.ReadAll(tr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if rel == "package.json" {
-				manifest = b
-			}
-			if err := os.MkdirAll(filepath.Join(cli, filepath.Dir(rel)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(cli, rel), b, 0o644); err != nil {
-				t.Fatal(err)
+			names = append(names, h.Name)
+			if h.Name == "package/package.json" {
+				if manifest, err = io.ReadAll(tr); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
-		var meta struct {
-			Name string            `json:"name"`
-			Bin  map[string]string `json:"bin"`
+		// npm always packs these top-level documents when they exist.
+		doc := regexp.MustCompile(`(?i)^package/(readme|license|licence)(\.[a-z]+)?$`)
+		testFile := regexp.MustCompile(`(?i)(^|/)(tests?|__tests__)/|\.(test|spec)\.`)
+		for _, n := range names {
+			allowed := n == "package/package.json" || strings.HasPrefix(n, "package/dist/") || doc.MatchString(n)
+			if !allowed || strings.Contains(n, "node_modules") || testFile.MatchString(n) {
+				t.Errorf("the tarball holds %q; want only package/package.json, package/dist/... and README/LICENSE", n)
+			}
 		}
-		if json.Unmarshal(manifest, &meta) != nil || meta.Name != "slidev-spot" || meta.Bin["slidev-spot"] == "" {
-			t.Fatalf("the package's package.json = %s", manifest)
+		var pkg struct {
+			Name                 string            `json:"name"`
+			Bin                  map[string]string `json:"bin"`
+			Dependencies         map[string]any    `json:"dependencies"`
+			OptionalDependencies map[string]any    `json:"optionalDependencies"`
+			PeerDependencies     map[string]any    `json:"peerDependencies"`
 		}
+		if manifest == nil || json.Unmarshal(manifest, &pkg) != nil {
+			t.Fatalf("no readable package/package.json in %q: %s", names, manifest)
+		}
+		if pkg.Name != "slidev-spot" {
+			t.Errorf("package.json name = %q, want slidev-spot", pkg.Name)
+		}
+		if bin := pkg.Bin["slidev-spot"]; bin == "" || !slices.Contains(names, path.Join("package", bin)) {
+			t.Errorf("package.json bin = %v, want slidev-spot pointing at a file in %q", pkg.Bin, names)
+		}
+		if len(pkg.Dependencies)+len(pkg.OptionalDependencies)+len(pkg.PeerDependencies) != 0 {
+			t.Errorf("package.json has dependencies: %s", manifest)
+		}
+	})
 
-		deck := filepath.Join(t.TempDir(), "cli-talk")
-		for path, body := range map[string]string{
-			"slides.md":        "---\ntitle: Made with the CLI\ntags: [cli-made]\n---\n\n# Hello\n\n振り返りの資料です。\n",
-			"dist/index.html":  "<p>cli",
-			"dist/assets/a.js": "console.log(1)",
-		} {
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(deck, path)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(deck, path), []byte(body), 0o644); err != nil {
-				t.Fatal(err)
-			}
+	// SC-004, SC-005: an agent publishes with the served CLI through npx, as
+	// the README tells it to, and a token the server refuses never shows.
+	t.Run("publish with npx", func(t *testing.T) {
+		npx, err := exec.LookPath("npx")
+		if err != nil {
+			t.Fatalf("npx is not on PATH (%v); this test needs Node.js 22 or later with npm", err)
 		}
-		tokenCmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "cli")
-		tokenCmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
-		tok, err := tokenCmd.Output()
+		if _, err := exec.LookPath("node"); err != nil {
+			t.Fatalf("node is not on PATH (%v); this test needs Node.js 22 or later", err)
+		}
+		cmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "npx")
+		cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("token create: %v", err)
 		}
-		token := strings.TrimSpace(string(tok))
-		run := func(envToken string, args ...string) string {
-			t.Helper()
-			cmd := exec.Command("node", append([]string{filepath.Join(cli, meta.Bin["slidev-spot"])}, args...)...)
-			cmd.Dir = t.TempDir()
-			cmd.Env = append(os.Environ(), "SLIDEV_SPOT_URL="+app, "SLIDEV_SPOT_TOKEN="+envToken)
-			var out, errOut bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &out, &errOut
-			if err := cmd.Run(); err != nil {
-				t.Fatalf("slidev-spot %v: %v\n%s", args, err, errOut.String())
-			}
-			return out.String()
-		}
-		publish := func() string {
-			t.Helper()
-			return run(token, "publish", "--prebuilt", filepath.Join(deck, "dist"))
-		}
-		out := publish()
-		m := regexp.MustCompile(`^Published "Made with the CLI" as cli-talk \[cli-made\]\n` + regexp.QuoteMeta(app) + `/decks/([^/\n]+)\n$`).FindStringSubmatch(out)
-		if m == nil {
-			t.Fatalf("slidev-spot publish printed %q", out)
-		}
-		if out := publish(); !strings.HasPrefix(out, `Replaced "Made with the CLI" as cli-talk`) || !strings.Contains(out, "/decks/"+m[1]+"\n") {
-			t.Errorf("publishing again printed %q, want the same deck replaced", out)
-		}
+		token := strings.TrimSpace(string(out))
 		bearer := map[string]string{"Authorization": "Bearer " + token}
-		res, body := get(t, client, app+"/api/decks?q="+url.QueryEscape("振り返り"), bearer)
-		if res.StatusCode != http.StatusOK || !strings.Contains(body, `"id":"`+m[1]+`"`) || !strings.Contains(body, "振り返りの資料です。") {
-			t.Errorf("searching for the CLI's deck = %d %s", res.StatusCode, body)
+
+		// A prebuilt deck outside the repository, named after its directory.
+		deck := filepath.Join(t.TempDir(), "npx-deck")
+		blob := make([]byte, 50_000)
+		rand.Read(blob)
+		slides := []byte("---\ntitle: npx で置いた資料\n---\n\n# One\n")
+		files := map[string][]byte{
+			"index.html":       []byte("<!doctype html><title>npx</title><script src=\"/assets/app.js\"></script>"),
+			"assets/app.js":    []byte("console.log('npx deck')"),
+			"assets/photo.bin": blob,
 		}
-		// The CLI finds it too, with --token winning over a wrong variable.
-		want := "Made with the CLI [cli-made]\n  " + app + "/decks/" + m[1] + "\n  Hello 振り返りの資料です。\n"
-		if out := run("ssp_wrong", "search", "振り返り", "--tag", "cli-made", "--token", token); out != want {
-			t.Errorf("slidev-spot search printed %q, want %q", out, want)
+		write := func(p string, b []byte) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(filepath.Join(deck, "slides.md"), slides)
+		for name, b := range files {
+			write(filepath.Join(deck, "dist", filepath.FromSlash(name)), b)
+		}
+
+		// A fresh npm cache: npx keeps a package fetched from a URL under
+		// <cache>/_npx and would run a stale CLI from an earlier build whose
+		// server had the same port. The CLI has no dependencies, so npm needs
+		// nothing but the tarball URL.
+		cache, cwd := t.TempDir(), t.TempDir()
+		npxRun := func(token string, args ...string) (code int, stdout, stderr string) {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, npx, append([]string{"-y", app + "/cli/slidev-spot.tgz"}, args...)...)
+			cmd.Dir = cwd
+			cmd.Env = append(os.Environ(),
+				"SLIDEV_SPOT_URL="+app,
+				"SLIDEV_SPOT_TOKEN="+token,
+				"npm_config_cache="+cache,
+				"npm_config_update_notifier=false",
+				// The CLI's messages in English, whatever the machine's locale.
+				"LC_ALL=C",
+			)
+			var o, e bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &o, &e
+			err := cmd.Run()
+			if ctx.Err() != nil {
+				t.Fatalf("npx did not finish within 2 minutes; stdout %q, stderr %q", o.String(), e.String())
+			}
+			var exit *exec.ExitError
+			if err != nil && !errors.As(err, &exit) {
+				t.Fatal(err)
+			}
+			return cmd.ProcessState.ExitCode(), o.String(), e.String()
+		}
+		npxPublish := func(token string, args ...string) (code int, stdout, stderr string) {
+			t.Helper()
+			return npxRun(token, append([]string{"publish", deck, "--prebuilt", filepath.Join(deck, "dist")}, args...)...)
+		}
+
+		code, stdout, stderr := npxPublish(token, "--json")
+		var d struct {
+			ID, Name, Title, URL string
+			Created              bool
+		}
+		line, ok := strings.CutSuffix(stdout, "\n")
+		if code != 0 || !ok || strings.Contains(line, "\n") || json.Unmarshal([]byte(line), &d) != nil || d.ID == "" || d.URL == "" {
+			t.Fatalf("npx publish --json = exit %d, stdout %q, stderr %q; want exit 0 and one JSON object with id and url", code, stdout, stderr)
+		}
+		if d.URL != app+"/decks/"+d.ID || d.Name != "npx-deck" || d.Title != "npx で置いた資料" || !d.Created {
+			t.Errorf("npx publish --json = %s, want url %s/decks/<id>, name npx-deck, the slides' title and created", line, app)
+		}
+		// Again in text mode: the same deck, replaced, and only its URL on stdout.
+		if code, stdout, stderr := npxPublish(token); code != 0 || stdout != d.URL+"\n" ||
+			stderr != "slidev-spot: published \"npx で置いた資料\", replacing your deck npx-deck\n" {
+			t.Errorf("npx publish again = exit %d, stdout %q, stderr %q; want %s and the note that it replaced npx-deck", code, stdout, stderr, d.URL)
+		}
+
+		res, body := get(t, client, app+"/api/decks/"+d.ID, bearer)
+		var got struct{ ID, Name, Title, FrameURL string }
+		if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil ||
+			got.ID != d.ID || got.Name != "npx-deck" || !strings.HasPrefix(got.FrameURL, decks+"/?spot_grant=") {
+			t.Fatalf("GET /api/decks/%s = %d %s, want the deck with a frameUrl on %s", d.ID, res.StatusCode, body, decks)
+		}
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		browser := &http.Client{Timeout: 5 * time.Second, Jar: jar}
+		if res, body := get(t, browser, got.FrameURL, nil); res.StatusCode != http.StatusOK || body != string(files["index.html"]) {
+			t.Fatalf("GET the frame URL = %d %q, want dist/index.html", res.StatusCode, body)
+		}
+		for name, want := range files {
+			res, body := get(t, browser, decks+"/"+name, map[string]string{"Referer": got.FrameURL})
+			if res.StatusCode != http.StatusOK || body != string(want) {
+				t.Errorf("decks GET /%s = %d, %d bytes; want 200 and dist/%s byte for byte (%d bytes)", name, res.StatusCode, len(body), name, len(want))
+			}
+		}
+
+		// The same CLI finds the deck by a word of its title, as the search box
+		// does.
+		if code, stdout, stderr := npxRun(token, "search", "置いた"); code != 0 || stdout != d.Title+"\n  "+d.URL+"\n" {
+			t.Errorf("npx search 置いた = exit %d, stdout %q, stderr %q; want the deck's title and address", code, stdout, stderr)
+		}
+
+		// Revoke the token with itself, then try it and a token the server
+		// never made.
+		res, body = get(t, client, app+"/api/tokens", bearer)
+		var list struct {
+			Tokens []struct {
+				ID   int64  `json:"id"`
+				Name string `json:"name"`
+			} `json:"tokens"`
+		}
+		if res.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
+			t.Fatalf("GET /api/tokens = %d %s", res.StatusCode, body)
+		}
+		var id int64
+		for _, tok := range list.Tokens {
+			if tok.Name == "npx" {
+				id = tok.ID
+			}
+		}
+		req, err := http.NewRequest("DELETE", app+"/api/tokens/"+strconv.FormatInt(id, 10), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", bearer["Authorization"])
+		res, err = client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if id == 0 || res.StatusCode != http.StatusNoContent {
+			t.Fatalf("revoking the npx token (id %d) = %d", id, res.StatusCode)
+		}
+		unknown := "ssp_" + strings.Repeat("x", 43)
+		for _, c := range []struct {
+			what, token string
+			json        bool
+		}{
+			{"the revoked token", token, false},
+			{"the revoked token", token, true},
+			{"an unknown token", unknown, false},
+		} {
+			var args []string
+			if c.json {
+				args = []string{"--json"}
+			}
+			code, stdout, stderr := npxPublish(c.token, args...)
+			all := stdout + stderr
+			if code == 0 || strings.Count(all, "\n") != 1 || !strings.HasSuffix(all, "\n") || strings.Contains(all, c.token) {
+				t.Errorf("npx publish %v with %s = exit %d, stdout %q, stderr %q; want a failure in one line without the token", args, c.what, code, stdout, stderr)
+			}
+			if c.json && (stderr != "" || !isAPIError(stdout, "invalid_token")) {
+				t.Errorf("npx publish --json with %s: stdout %q, stderr %q; want {\"error\":{\"code\":\"invalid_token\",...}} on stdout only", c.what, stdout, stderr)
+			}
+		}
+		if code, stdout, stderr := npxRun(token, "search", "--json"); code != 1 || stderr != "" || !isAPIError(stdout, "invalid_token") || strings.Contains(stdout, token) {
+			t.Errorf("npx search --json with the revoked token = exit %d, stdout %q, stderr %q; want {\"error\":{\"code\":\"invalid_token\",...}} without the token", code, stdout, stderr)
+		}
+		if res, body := get(t, client, app+"/api/decks", bearer); res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("GET /api/decks with the revoked token = %d %s, want 401", res.StatusCode, body)
+		}
+		if out := logs.String(); strings.Contains(out, token) {
+			t.Errorf("the server log shows the npx token:\n%s", out)
 		}
 	})
 

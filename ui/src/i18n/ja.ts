@@ -4,7 +4,7 @@ export const ja: Messages = {
   'home.title': '資料',
   'home.empty.title': 'まだ資料がありません',
   'home.empty.description':
-    'Slidev の資料のフォルダで、コマンドに build させて個人の API トークンで置くと、ここに並んですぐに開けます。',
+    '設定で個人の API トークンを作り、Slidev の資料のフォルダでこの 3 行を実行します。資料が build されて置かれ、ここに並んですぐに開けます。',
   'home.empty.token': '設定でトークンを作る',
   'home.empty.docs': '置き方の説明',
   'home.loading': '資料を読み込んでいます…',
@@ -20,6 +20,9 @@ export const ja: Messages = {
   'tags.heading': 'タグ「{tag}」の資料',
   'tags.showAll': 'すべての資料を表示',
   'code.copy': 'コピー',
+  'publish.copyUrl': 'サーバーの URL を設定する行をコピー',
+  'publish.copyToken': 'トークンを設定する行をコピー',
+  'publish.copyCommand': '置くコマンドをコピー',
   'code.copied': 'コピーしました',
   'signin.title': 'ログイン',
   'signin.lead': 'ログインすると、チームの資料を開けます。',
@@ -117,6 +120,9 @@ export const ja: Messages = {
   'settings.tokens.confirm': '完全に無効にする',
   'settings.tokens.revoked': 'トークン「{name}」を無効にしました。',
   'settings.error.invalid_token_name': 'トークンの名前は、制御文字を含まない 1〜64 文字にしてください。',
+  'settings.publish.title': 'ターミナルから置く',
+  'settings.publish.lead':
+    'Slidev の資料のフォルダで、2 行目にあなたのトークンを入れて実行します。CLI が資料に入っている Slidev で build し、あなたとして置きます。',
   'settings.error.not_found': 'そのトークンはもうありません。一覧を読み込み直しました。',
   'deck.updated': '{date} に更新',
   'deck.back': '資料の一覧',

@@ -2,11 +2,14 @@ package appserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -352,23 +355,6 @@ func TestAssetCaching(t *testing.T) {
 	}
 }
 
-// npx fetches the CLI's package without a session; it keeps its name across
-// versions, so it is revalidated on every fetch.
-func TestCLIPackage(t *testing.T) {
-	pkg := []byte("\x1f\x8b package")
-	f := newUIFixture(t, fstest.MapFS{
-		"index.html":          {Data: []byte(`<html lang="en"></html>`)},
-		"cli/slidev-spot.tgz": {Data: pkg},
-	})
-	r := f.sendWith(http.MethodGet, "/cli/slidev-spot.tgz", nil, "", nil)
-	if r.status != http.StatusOK || r.body != string(pkg) {
-		t.Fatalf("GET /cli/slidev-spot.tgz signed out = %d %q, want 200 and the package", r.status, r.body)
-	}
-	if ct, cc := r.header.Get("Content-Type"), r.header.Get("Cache-Control"); ct != "application/gzip" || cc != "no-cache" {
-		t.Errorf("Content-Type %q, Cache-Control %q; want application/gzip, no-cache", ct, cc)
-	}
-}
-
 // The language rewrite looks for the literal <html lang="en" that
 // ui/index.html ships; keep the two in step.
 func TestUIIndexShipsRewritableLang(t *testing.T) {
@@ -378,5 +364,109 @@ func TestUIIndexShipsRewritableLang(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `<html lang="en"`) {
 		t.Fatal(`ui/index.html has no <html lang="en"; the server cannot set the language`)
+	}
+}
+
+// cliFixture serves the app origin with tgz as the packed CLI, over the
+// store and services of a fresh newUIFixture.
+func cliFixture(t *testing.T, tgz []byte) *apiFixture {
+	t.Helper()
+	f := newUIFixture(t, ui)
+	f.h = New(Options{UI: ui, Ready: ready(true), Ping: f.store.Ping, Users: f.users, Decks: f.decks,
+		PublicURL: appURL, DecksURL: decksURL, Grants: f.grants, CLITarball: tgz})
+	return f
+}
+
+// The packed CLI is served to anyone, so npx can fetch it without a session.
+func TestCLITarball(t *testing.T) {
+	tgz := []byte("\x1f\x8b\x08\x00 not really a tarball")
+	sum := sha256.Sum256(tgz)
+	etag := `"` + hex.EncodeToString(sum[:]) + `"`
+	f := cliFixture(t, tgz)
+	token := f.signIn(adminName, adminPassword)
+	for _, tt := range []struct {
+		name, method, token, body string
+	}{
+		{"signed out", "GET", "", string(tgz)},
+		{"signed in", "GET", token, string(tgz)},
+		{"HEAD", "HEAD", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := f.sendWith(tt.method, "/cli/slidev-spot.tgz", nil, tt.token, nil)
+			if r.status != http.StatusOK {
+				t.Fatalf("status = %d, want 200", r.status)
+			}
+			for k, want := range map[string]string{
+				"Content-Type":           "application/gzip",
+				"X-Content-Type-Options": "nosniff",
+				"Cache-Control":          "no-cache",
+				"ETag":                   etag,
+				"Content-Length":         strconv.Itoa(len(tgz)),
+			} {
+				if got := r.header.Get(k); got != want {
+					t.Errorf("%s = %q, want %q", k, got, want)
+				}
+			}
+			if r.body != tt.body {
+				t.Errorf("body = %q, want %q", r.body, tt.body)
+			}
+			if c := r.header.Values("Set-Cookie"); len(c) != 0 {
+				t.Errorf("Set-Cookie = %v, want none", c)
+			}
+		})
+	}
+
+	t.Run("conditional GET", func(t *testing.T) {
+		r := f.sendWith("GET", "/cli/slidev-spot.tgz", nil, "", map[string]string{"If-None-Match": etag})
+		if r.status != http.StatusNotModified {
+			t.Fatalf("status = %d, want 304", r.status)
+		}
+		if r.body != "" {
+			t.Errorf("body = %q, want none", r.body)
+		}
+		r = f.sendWith("GET", "/cli/slidev-spot.tgz", nil, "", map[string]string{"If-None-Match": `"stale"`})
+		if r.status != http.StatusOK || r.body != string(tgz) {
+			t.Errorf("stale ETag: status = %d, body = %q, want 200 with the tarball", r.status, r.body)
+		}
+	})
+
+	t.Run("cross-origin fetch is refused", func(t *testing.T) {
+		r := f.sendWith("GET", "/cli/slidev-spot.tgz", nil, "", map[string]string{
+			"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty",
+		})
+		if r.status != http.StatusForbidden || r.body != refusal {
+			t.Errorf("status = %d, body = %q, want 403 refusal", r.status, r.body)
+		}
+	})
+
+	// Only the one path is public; its neighbours are pages behind the gate.
+	for _, p := range []string{"/cli", "/cli/", "/cli/other.tgz", "/cli/slidev-spot.tgz/x", "/CLI/slidev-spot.tgz"} {
+		t.Run("gated "+p, func(t *testing.T) {
+			r := f.sendWith("GET", p, nil, "", nil)
+			if r.status != http.StatusFound || !strings.HasPrefix(r.header.Get("Location"), signInPath) {
+				t.Errorf("status = %d, Location = %q, want 302 to %s", r.status, r.header.Get("Location"), signInPath)
+			}
+			if strings.Contains(r.body, string(tgz)) {
+				t.Errorf("body holds the tarball")
+			}
+		})
+	}
+
+	t.Run("not for other methods", func(t *testing.T) {
+		r := f.sendWith("POST", "/cli/slidev-spot.tgz", nil, "", nil)
+		if r.status != http.StatusMethodNotAllowed {
+			t.Errorf("status = %d, want 405", r.status)
+		}
+	})
+}
+
+// A binary built without the pack answers a plain 404 there, to anyone.
+func TestCLITarballMissing(t *testing.T) {
+	f := cliFixture(t, nil)
+	for _, method := range []string{"GET", "HEAD"} {
+		r := f.sendWith(method, "/cli/slidev-spot.tgz", nil, "", nil)
+		if r.status != http.StatusNotFound || r.header.Get("Location") != "" {
+			t.Errorf("%s: status = %d, Location = %q, want a plain 404", method, r.status, r.header.Get("Location"))
+		}
 	}
 }

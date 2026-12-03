@@ -1,25 +1,26 @@
 {
   "name": "slidev-spot",
-  "version": "0.1.0",
-  "description": "Publish Slidev decks (the built SPA and slides.md) to a slidev-spot server and search them.",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Publish Slidev decks to a slidev-spot server and search them from the command line",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "bin": {
-    "slidev-spot": "dist/bin.js"
+    "slidev-spot": "dist/cli.js"
   },
   "files": [
     "dist"
   ],
-  "engines": {
-    "node": ">=20"
-  },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node --test"
+    "test": "rm -rf .test-out && tsc && cd .test-out && node --test"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
+    "@types/node": "22.20.7",
     "typescript": "6.0.3"
   }
 }

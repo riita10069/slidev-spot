@@ -129,16 +129,17 @@ func run(start time.Time, log *slog.Logger) error {
 	var ready atomic.Bool
 	origins := []origin{
 		{appLn, newServer(appserver.New(appserver.Options{
-			UI:        web.Dist(),
-			Ready:     &ready,
-			Ping:      store.Ping,
-			Users:     users,
-			Decks:     deckService,
-			PublicURL: cfg.PublicURL,
-			DecksURL:  cfg.DecksURL,
-			Grants:    grants,
-			OIDC:      provider,
-			Log:       log,
+			UI:         web.Dist(),
+			Ready:      &ready,
+			Ping:       store.Ping,
+			Users:      users,
+			Decks:      deckService,
+			PublicURL:  cfg.PublicURL,
+			DecksURL:   cfg.DecksURL,
+			Grants:     grants,
+			OIDC:       provider,
+			CLITarball: web.CLITarball(),
+			Log:        log,
 		}))},
 		{decksLn, newServer(decksorigin.New(decksorigin.Options{
 			Decks:     deckService,

@@ -6,6 +6,8 @@ package appserver
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -23,23 +25,25 @@ import (
 
 // Options are what the app origin handler serves from.
 type Options struct {
-	UI        fs.FS                       // the built UI
-	Ready     *atomic.Bool                // /healthz answers 200 only while set
-	Ping      func(context.Context) error // and while this succeeds
-	Users     *auth.Service               // sign-in and administration for /api
-	Decks     *decks.Service              // publishing and finding decks for /api
-	PublicURL string                      // the app origin; writes to /api must come from it
-	DecksURL  string                      // the decks origin, where frame URLs point
-	Grants    *decks.Grants               // signs the grants in frame URLs
-	OIDC      *oidc.Provider              // single sign-on; nil when it is off
-	Log       *slog.Logger                // nil discards
+	UI         fs.FS                       // the built UI
+	Ready      *atomic.Bool                // /healthz answers 200 only while set
+	Ping       func(context.Context) error // and while this succeeds
+	Users      *auth.Service               // sign-in and administration for /api
+	Decks      *decks.Service              // publishing and finding decks for /api
+	PublicURL  string                      // the app origin; writes to /api must come from it
+	DecksURL   string                      // the decks origin, where frame URLs point
+	Grants     *decks.Grants               // signs the grants in frame URLs
+	OIDC       *oidc.Provider              // single sign-on; nil when it is off
+	CLITarball []byte                      // the packed CLI at /cli/slidev-spot.tgz; nil when not built in
+	Log        *slog.Logger                // nil discards
 }
 
 // New returns the app origin handler. /healthz answers 200 only while ready
 // is set and ping succeeds. /api is the JSON API (see api.go). Other GET and
 // HEAD requests are served from ui behind the page gate (see pages). With
 // an OIDC provider, /auth/oidc/start and /auth/oidc/callback sign in
-// through it (see sso.go).
+// through it (see sso.go). /cli/slidev-spot.tgz is the packed CLI, public
+// so npx can fetch it before anyone has a token (see cliTarball).
 // Requests that pages on other origins make are refused (see isolate).
 func New(o Options) http.Handler {
 	log := o.Log
@@ -71,6 +75,7 @@ func New(o Options) http.Handler {
 		mux.HandleFunc("GET "+ssoStartPath, s.start)
 		mux.HandleFunc("GET "+ssoCallbackPath, s.callback)
 	}
+	mux.Handle("GET "+cliTarballPath, cliTarball(o.CLITarball))
 	mux.Handle("GET /", pages(ui, api, o.OIDC != nil))
 	// /api goes to the API before any routing, whatever the method, so the
 	// API's session check answers every path under it the same way.
@@ -83,15 +88,36 @@ func New(o Options) http.Handler {
 	})))
 }
 
+// cliTarballPath is where `npx <origin>/cli/slidev-spot.tgz` fetches the CLI.
+const cliTarballPath = "/cli/slidev-spot.tgz"
+
+// cliTarball serves the npm tarball of the CLI to anyone, signed in or not:
+// it holds only the CLI's own code, and npx sends no cookie. It is the same
+// for every visitor, so it may be cached, but revalidated (no-cache) so a
+// new server's CLI is picked up; the ETag is the SHA-256 of its bytes and
+// http.ServeContent answers If-None-Match and HEAD. Without a tarball (a
+// binary built without `make build`'s pack) it is a plain 404.
+func cliTarball(tgz []byte) http.HandlerFunc {
+	if tgz == nil {
+		return http.NotFound
+	}
+	sum := sha256.Sum256(tgz)
+	etag := `"` + hex.EncodeToString(sum[:]) + `"`
+	return func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Type", "application/gzip")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-cache")
+		h.Set("ETag", etag)
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(tgz))
+	}
+}
+
 // signInPath is the one app page a signed-out visitor can open.
 const signInPath = "/signin"
 
-// cliPackage is the CLI's npm package in ui, which the build puts there.
-const cliPackage = "cli/slidev-spot.tgz"
-
-// pages serves ui. Its files (assets/, favicon.svg, the CLI's package) are
-// public: the sign-in page needs them, and npx fetches the CLI without a
-// session. Every other path is an app page, answered with index.html
+// pages serves ui. Its files (assets/, favicon.svg) are public: the sign-in
+// page needs them. Every other path is an app page, answered with index.html
 // so the SPA can route, with <html lang> set from Accept-Language ("en" or
 // "ja"). The gate: a signed-out visitor of any page, missing or not, is
 // redirected to /signin, with next= that page's own path for app pages
@@ -126,11 +152,6 @@ func pages(ui fs.FS, a *api, sso bool) http.HandlerFunc {
 				// Vite puts content hashes in the names under assets/.
 				if strings.HasPrefix(name, "assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-				}
-				// It keeps its name across versions, so npx must ask again.
-				if name == cliPackage {
-					w.Header().Set("Content-Type", "application/gzip")
-					w.Header().Set("Cache-Control", "no-cache")
 				}
 				http.ServeFileFS(w, r, ui, name)
 				return

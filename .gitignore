@@ -4,8 +4,11 @@
 /data/
 internal/web/dist/*
 !internal/web/dist/.gitkeep
+internal/web/cli/*
+!internal/web/cli/.gitkeep
 /.cache/
 node_modules/
-/cli/dist/
 /test/e2e/out/
 /ui/storybook-static/
+/cli/dist/
+/cli/.test-out/

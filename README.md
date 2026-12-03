@@ -266,32 +266,86 @@ except that the `404` for a live grant of another viewer or owner than the cooki
 so a missing deck and a hidden one still get the same bytes. Responses carry
 `Content-Security-Policy: frame-ancestors` with `PUBLIC_URL`, so only the app can frame a deck, and `Cache-Control: private, no-cache` with an `ETag`.
 
-### Publishing decks
+### Publishing with the CLI
 
-The command line publishes a deck in one step. The server serves it as an npm package at `/cli/slidev-spot.tgz`, so `npx` runs it
-without installing anything (Node.js 20 or later). It is not on the npm registry yet: run it from your server's address, never as a bare `npx slidev-spot`,
-which would fetch whatever else has that name. In the folder of your `slides.md`:
+The server hands out its own CLI at `/cli/slidev-spot.tgz`, without sign-in, so `npx` runs the CLI this server serves straight from there
+(npx may reuse an older copy until its cache is cleared, see below). In your deck's folder, with a token from Settings (or from [`token create`](#tokens-from-the-command-line)):
 
 ```sh
-export SLIDEV_SPOT_URL=http://localhost:3000 SLIDEV_SPOT_TOKEN=ssp_...   # a token from Settings or `token create`
+export SLIDEV_SPOT_URL=http://localhost:3000
+export SLIDEV_SPOT_TOKEN=<token>
 npx http://localhost:3000/cli/slidev-spot.tgz publish .
 ```
 
-`publish [<dir>]` runs `slidev build` in `<dir>` (default: the current folder) into `<dir>/dist`, with the deck's own Slidev from
-`node_modules/.bin`, else a `slidev` on `PATH`, else `npx @slidev/cli`, and then uploads that build together with `<dir>/slides.md`.
-The build runs without `SLIDEV_SPOT_TOKEN` in its environment, so a deck's or theme's code never sees the token.
-`--prebuilt <dist>` uploads a build you already have instead (`<dir>` then defaults to the folder that holds `<dist>`), and `--name <name>` sets
-the deck's name, by default the name of `<dir>`. Publishing a name again replaces that deck. Standard output is two lines,
-`Published "<title>" as <name>` (or `Replaced ...`), with the deck's tags in brackets when it has any, and the address of the deck's page; the build's output and every error go to standard error.
-The exit code is `0` when the deck is published, `1` when the build, the upload or the server fails (with the server's error `code`), and `2` for a wrong
-command line or a missing `SLIDEV_SPOT_URL` or `SLIDEV_SPOT_TOKEN`.
-`--token <token>` uses that token instead of `SLIDEV_SPOT_TOKEN`, for every command: an agent whose environment already holds one account's token
-can act as another account (say, publish as the person who signed in on the web and created a token in Settings). The environment variable is
-the safer place, since an option shows in the process list and the shell history.
+It prints the deck's page in the app (`http://localhost:3000/decks/<id>`), after a line on standard error that names the deck and says whether it was new or replaced your deck of that name. The CLI itself needs only Node.js 22 or later: it has no
+runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs Slidev, see below). Do not run plain `npx slidev-spot`: the CLI is not on npm yet (#11), and `npx` would
+fetch and run whatever package has that name on the npm registry. `npx` caches the tarball by its URL; after upgrading the server,
+run `npm cache npx rm` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
 
-The CLI sends the same request you can send yourself. A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
+The same CLI also searches your decks, `search [<words>...] [--tag <tag>]` (see [Finding decks](#finding-decks)).
+
+`publish <dir>` runs `slidev build` in `<dir>` and uploads `<dir>/dist` with `<dir>/slides.md` (see [Publishing decks](#publishing-decks)).
+Which `slidev` builds it:
+
+- The deck's own, `<dir>/node_modules/.bin/slidev`, when there is one.
+- Otherwise, when `<dir>` has no `package.json` (a bare `slides.md`, which Slidev builds with its global install), the latest `@slidev/cli` and the
+  packages of the theme and addons the headmatter names (`theme:`, default `default`; `addons:`), fetched from the npm registry with
+  `npx --yes --package @slidev/cli --package <theme> ... -- slidev --version` and then built with the same command ending in `slidev build`. The names map to packages as Slidev maps them (`seriph` is
+  `@slidev/theme-seriph`, `penguin` is `slidev-theme-penguin`); a local theme such as `./theme` needs none. The first build fetches them (a minute
+  or two); npx caches them after that. Without `--json` the CLI says so on standard error first. npx runs twice so that the npm that installs
+  has exited before the build starts from npx's cache: together they would need more memory than a 2 GB machine has free.
+- A `<dir>` with a `package.json` but no `node_modules/.bin/slidev` pins its own packages, so it is not built with others: run `npm install` there
+  first (`slidev_not_installed`).
+
+The build's output, both of its streams, goes to standard error, and it does not get `SLIDEV_SPOT_TOKEN` in its environment. Options:
+
+| Option | Meaning |
+|---|---|
+| `--url <url>` | The server (`http://` or `https://`), instead of `SLIDEV_SPOT_URL`. Trailing slashes are dropped. |
+| `--token <token>` | The API token, instead of `SLIDEV_SPOT_TOKEN`. It is sent only as `Authorization: Bearer` and never printed. |
+| `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again replaces that deck. |
+| `--prebuilt <dist>` | Upload this already built SPA instead of running `slidev build`. It must have `index.html` at its root. |
+| `--tag <tag>` | `search` only: the decks with this tag. `--name` and `--prebuilt` are for `publish` only; the other command refuses them (`usage`). |
+| `--json` | Print exactly one JSON object on standard output, whatever happens, and nothing of the CLI's own on standard error. |
+| `-h`, `--help` | Show the help (with `--json`: `{"help": "..."}`); so does the command `help`. |
+
+A flag beats its variable, and an empty value counts as not given. Without `--json`, success prints the deck's URL on standard output
+(alone, so `URL=$(...)` captures it) and one line on standard error, `slidev-spot: published "<title>" as the new deck <name>` or
+`slidev-spot: published "<title>", replacing your deck <name>`; a failure prints one line, `slidev-spot: <message>`, on standard error.
+With `--json` (`created` is `false` when the publish replaced your deck of that name):
+
+```json
+{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true}
+{"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have been revoked: ..."}}
+```
+
+The exit code is `0` on success, `2` for a command line it cannot run, and `1` for every other failure. The `code` is one of:
+
+| Exit | Code | When |
+|---|---|---|
+| 2 | `usage` | No command, an unknown command or option, a missing value, a value for `--json` or `--help`, an option of the other command, no `<dir>`, too many arguments, or a `<dir>` with no name (pass `--name`). |
+| 2 | `missing_url`, `invalid_url` | No server URL, or one that is not `http://` or `https://`. |
+| 2 | `missing_token` | No token. |
+| 1 | `missing_slides` | `<dir>` has no `slides.md`. |
+| 1 | `slidev_not_installed` | `<dir>` has a `package.json` but no `node_modules/.bin/slidev` (and no `--prebuilt`). |
+| 1 | `build_failed` | `slidev build` (or `npx` for a bare `slides.md`) could not start or exited with an error; its output is above. |
+| 1 | `missing_index` | The dist has no `index.html` at its root (also the server's code for that). |
+| 1 | `invalid_archive` | The dist holds a symbolic link or a special file (also the server's code for an archive it refuses). |
+| 1 | `dist_changed` | A file in the dist changed while it was being packed. |
+| 1 | `unreadable`, `unwritable` | A file of the deck cannot be read, or the archive cannot be written to the temporary directory (`TMPDIR`). |
+| 1 | `unreachable` | No answer from the server. |
+| 1 | `unexpected_response` | An answer that is not a slidev-spot server's, a redirect included (it is not followed). |
+| 1 | the server's code | The server refused the upload: `invalid_token`, `unauthenticated`, `invalid_name`, `forbidden`, `missing_slides`, `too_large`, `invalid_request`, `internal` and any other code of the [API](#api), passed on as it is. |
+| 1 | `internal` | Anything else that went wrong in the CLI; its message is the JavaScript error as it is, in English. |
+
+The messages are in Japanese when the first non-empty of `LC_ALL`, `LC_MESSAGES` and `LANG` starts with `ja` (such as `ja_JP.UTF-8`), and in
+English otherwise; with none of them set, the locale Node.js reports decides. The codes and the JSON keys do not change with the language.
+
+### Publishing decks
+
+A deck is the SPA you built with `slidev build` and its `slides.md`. Send them as `multipart/form-data` to `POST /api/decks` with three fields,
 in any order: `name` (1-64 characters, no control characters; one deck per name for each user), `slides` (the `slides.md` file, up to 10 MiB)
-and `dist` (a gzip-compressed tar of the build output with `index.html` at its root; plain files and directories only). With a token:
+and `dist` (a gzip-compressed tar of the build output with `index.html` at its root; plain files and directories only). The [CLI](#publishing-with-the-cli) does this for you; by hand, with a token:
 
 ```sh
 tar -czf dist.tgz -C dist .
@@ -310,7 +364,7 @@ On your own deck the page also has **Share**, which opens a dialog: who may see 
 `PUT /api/decks/{id}/visibility`, with a checkbox for each of your groups for `groups`, and for any group the deck is still shared with that you have since left, so it can be unticked), and its share links. **Create link** makes one that lasts
 1 hour, 1 day, 7 days (the default), 30 days or 90 days and shows its URL once, in a read-only field with **Copy**, until the dialog closes; the live
 links are listed with when each expires, and each can be revoked. From the home page a copied link is four actions away: the deck's card, Share, Create link, Copy.
-With no decks yet, the home page shows the two commands to publish one with the CLI from this server, with links to Settings for a token and to this section.
+With no decks yet, the home page shows the three lines that publish one with the CLI (see [Publishing with the CLI](#publishing-with-the-cli)), with links to Settings for a token and to that section; Settings shows the same lines under **Publish from your terminal**.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
 `400 missing_index` (no `dist`, or no `index.html` in it), `400 invalid_archive` (not a gzip tar, or an unsafe path, link or special file),
@@ -328,15 +382,18 @@ as a reader sees it: slide separators, code fences, Slidev slot lines, HTML and 
 A deck found only by its title, its tags or a word in that markup (a class name, say) shows none.
 The words are kept in the address (`/?q=...`), so a search can be bookmarked or sent to a colleague, who sees only the decks visible to them.
 
-The CLI searches the same way, with the same `SLIDEV_SPOT_URL` and token as `publish`:
+The [CLI](#publishing-with-the-cli) searches the same way, with the same `SLIDEV_SPOT_URL` and token (or `--url` and `--token`) as `publish`:
 
 ```sh
 npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
 ```
 
-`search [<words>...] [--tag <tag>]` prints, for each deck found, its title with its tags in brackets, then indented the address of its page and
-the snippet, with a blank line between decks; with no words and no tag it lists all the decks you may see, the latest updated first. When nothing matches,
-standard output stays empty, standard error says `no decks match` (or `no decks yet`) and the exit code is still `0`; a failure is `1`, as for `publish`.
+`search [<words>...] [--tag <tag>]` sends the words, joined by spaces, as `q` and the tag as `tag` to `GET /api/decks`. It prints, for each deck found, its title
+with its tags in brackets, then indented the address of its page and the snippet, with a blank line between decks; with no words and no tag it lists
+all the decks you may see, the latest updated first. When nothing is found, standard output stays empty, standard error says `no decks match` (or `no decks yet`)
+and the exit code is still `0`. With `--json` it prints one object, `{"decks":[{"id","name","title","tags","url","snippet"}]}` (`snippet` only when the
+server gave one; `{"decks":[]}` when nothing is found). Failures are reported as for `publish`: exit `2` for the command line, `1` with one error line
+(or one `{"error":...}` object) otherwise, such as `invalid_token`, `invalid_request` (a search over 1024 bytes), `unreachable` or `unexpected_response`.
 
 Tags come from the `tags:` list of the headmatter, written either way YAML allows:
 
@@ -382,10 +439,10 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
 
 | Target | What it does |
 |---|---|
-| `make deps` | Downloads the Go modules and installs the UI, CLI and test tool (`test/e2e`) packages (`npm ci`). |
+| `make deps` | Downloads the Go modules and installs the UI, CLI and test tool (`test/e2e`) packages (`npm ci` in `ui`, `cli` and `test/e2e`). When npm's cache is not writable (a root-owned `~/.npm`), the Makefile keeps its own cache in `.cache/npm`, and `make deps` also sets `cache=~/.cache/npm` in npm's user config (`~/.npmrc` unless `NPM_CONFIG_USERCONFIG` names another file) so that `npx` works outside make. |
 | `make test` | `go vet` (also with `-tags integration`), Go unit tests, the UI, CLI and `test/e2e` type checks and their unit tests. With `TEST_REPORT_DIR=<dir>`, the runners also write `go.jsonl`, `ui.json` and `cli.xml` reports there. |
 | `make test-timed` | Runs `make test` with reports in `.cache/unit-report`, prints its 10 slowest tests (fewer when fewer ran) and `make test took Ns (budget Bs)` (both also appended to `$GITHUB_STEP_SUMMARY` when set), and fails when a test failed, the report could not be made, or `make test` took longer than `UNIT_BUDGET_SECONDS` (default 120). |
-| `make build` | Builds the UI into `internal/web/dist`, compiles the CLI (`cli/`, TypeScript) with `tsc` into `cli/dist` and packs it into `internal/web/dist/cli/slidev-spot.tgz`, and builds the binary `bin/slidev-spot` with the UI embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
+| `make build` | Builds the UI into `internal/web/dist`, the CLI into `cli/dist` and packs it with `npm pack` into `internal/web/cli/slidev-spot.tgz`, then the binary `bin/slidev-spot` with both embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP. |
 | `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. `E2E_SKIP_BUILD=1` uses the image or binary already built instead of building it. |
@@ -421,7 +478,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
    | `smoke.test.ts` | `/healthz`, the admin signing in on the sign-in screen and with `POST /api/session`, a wrong password |
    | `auth.test.ts` | Sign-out ending the session, `/signin?next=` and back, SSO through the test IdP (`/api/me` has `source` `sso`, the IdP's groups show for the admin) |
    | `tokens.test.ts` | A token made on `/settings` (shown once, works as Bearer), with `POST /api/tokens` (revoked: `401 invalid_token`), with the binary's `token create` |
-   | `publish.test.ts` | The CLI's `publish --prebuilt` (two lines on stdout, the deck in `GET /api/decks`, `Replaced` the second time), `POST /api/decks` 201 and 200 |
+   | `publish.test.ts` | The CLI's `publish <dir> --prebuilt <dist>` (the deck's URL alone on stdout, `published ... as the new deck` on stderr, the deck in `GET /api/decks`, `replacing your deck` the second time), `POST /api/decks` 201 and 200 |
    | `view.test.ts` | `/decks/<id>` framing the decks origin with the deck's content visible inside the frame, timed as `deck_open_seconds` |
    | `search.test.ts` | Japanese substrings and English parts of words, and tags, on the home page (`/?q=`, `/?tag=`), in `GET /api/decks` with snippets and with the CLI's `search` |
    | `permissions.test.ts` | The permission matrix: user B's deck with a unique title, word, tag and file, tried every way in by user A with a cookie or a token, signed out and with a revoked token: the home page, `/?q=`, `/?tag=`, `/decks/<id>`; `GET /api/decks`, `?q=`, `?tag=`, `/api/decks/<id>`; the CLI's `search` (the callers without a cookie); the decks origin with the caller's credentials alone (nothing, the app's session cookie or a Bearer token), with A's decks cookie and with a forged or expired `spot_grant`. Nothing shows the deck's title, word, tag, name or id (except what the caller sent); a request naming the deck (its word, tag or id) answers as the same request about a value no deck has, and the decks origin answers every one with the `404` of a missing deck and no `Set-Cookie`. The rows are data (way in, caller, check), so a new way in is a new row; a failure names both |
@@ -505,11 +562,11 @@ They are not shipped: no part of them is in the binary or the image, and MPL-2.0
 The direct build and test packages are vite, @vitejs/plugin-vue, vitest, @vue/test-utils, jsdom, storybook, @storybook/vue3-vite, vue-tsc (all MIT)
 and typescript (Apache-2.0).
 
-### npm packages of the CLI
+### npm packages of the CLI (not shipped)
 
-The CLI's package (`/cli/slidev-spot.tgz`) has no dependencies: it is the JavaScript that `tsc` compiles from `cli/src`, using only Node.js's own modules.
-`cli/package-lock.json` has 3 packages, all dev-only, for the compile and the type check: typescript (Apache-2.0), @types/node and its undici-types (MIT).
-The tests run the TypeScript sources directly with `node --test` (Node.js strips the types).
+The CLI has no runtime dependencies: `cli/package.json` lists none, and the tarball the server hands out holds only its `package.json`
+and the compiled `dist/*.js`. `cli/package-lock.json` has 3 packages, all dev-only, used to type-check, test and compile it:
+typescript 6.0.3 (Apache-2.0), @types/node 22.20.7 (MIT) and undici-types 6.21.0 (MIT, a dependency of @types/node).
 
 ### npm packages of the end-to-end tests
 
