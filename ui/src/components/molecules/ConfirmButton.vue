@@ -9,7 +9,9 @@ import AppButton from '../atoms/AppButton.vue'
 // confirmText replace the words on the two buttons ("Remove", "Remove for
 // good"), for a removal with another name, such as revoking a token. Esc
 // while asking cancels the confirm step only: its default is prevented, so
-// a dialog around the button stays open.
+// a dialog around the button stays open. confirmVariant is the second
+// button's look: red for a removal (the default), primary for a step that
+// removes nothing, such as restoring a version.
 const props = withDefaults(
   defineProps<{
     label: string
@@ -18,8 +20,16 @@ const props = withDefaults(
     describedby?: string
     action?: string
     confirmText?: string
+    confirmVariant?: 'danger' | 'primary'
   }>(),
-  { disabled: false, pending: false, describedby: undefined, action: undefined, confirmText: undefined },
+  {
+    disabled: false,
+    pending: false,
+    describedby: undefined,
+    action: undefined,
+    confirmText: undefined,
+    confirmVariant: 'danger',
+  },
 )
 const emit = defineEmits<{ confirm: [] }>()
 const { t } = useI18n()
@@ -77,7 +87,7 @@ watch(
     <Transition name="swap" mode="out-in" @after-enter="entered">
       <span v-if="asking" key="asking" class="steps" role="group" :aria-label="label">
         <AppButton variant="secondary" class="cancel" @click="cancel">{{ t('admin.cancel') }}</AppButton>
-        <AppButton variant="danger" class="confirm" :disabled="disabled || pending" @click="confirm">
+        <AppButton :variant="confirmVariant" class="confirm" :disabled="disabled || pending" @click="confirm">
           {{ confirmText ?? t('admin.confirm') }}
         </AppButton>
       </span>

@@ -1,9 +1,10 @@
-import type { CreatedShareLink, Deck, DeckGroup, Me, ShareLink, Visibility } from '../api/client'
+import type { CreatedShareLink, Deck, DeckGroup, DeckVersion, Me, ShareLink, Visibility } from '../api/client'
 
 // Decks for the stories, newest first as the API lists them. One title is
 // long and one is Japanese, to see that cards wrap instead of overflowing;
 // two share the tag sales. The viewer owns the first two (one private, one
-// shared with a group) and not the third.
+// shared with a group) and not the third. The first is at version 3, a
+// rollback to version 1 (see sampleVersions).
 export const sampleDecks: Deck[] = [
   {
     id: '3f9c2a1b7d4e5a60',
@@ -12,6 +13,7 @@ export const sampleDecks: Deck[] = [
     tags: ['sales', 'q4'],
     url: '/decks/3f9c2a1b7d4e5a60',
     updatedAt: '2026-11-30T12:00:00Z',
+    version: 3,
     owner: true,
     visibility: { level: 'private', groups: [] },
   },
@@ -22,6 +24,7 @@ export const sampleDecks: Deck[] = [
     tags: ['導入', 'onboarding'],
     url: '/decks/8a7b6c5d4e3f2a10',
     updatedAt: '2026-11-18T12:00:00Z',
+    version: 1,
     owner: true,
     visibility: { level: 'groups', groups: [{ id: 2, name: '開発チーム', source: 'local' }] },
   },
@@ -32,6 +35,7 @@ export const sampleDecks: Deck[] = [
     tags: ['design', 'sales'],
     url: '/decks/0123456789abcdef',
     updatedAt: '2026-10-02T12:00:00Z',
+    version: 2,
     owner: false,
   },
 ]
@@ -43,6 +47,54 @@ export const sampleGroups: DeckGroup[] = [
   { id: 2, name: '開発チーム', source: 'local' },
   { id: 3, name: 'Everyone in the product organisation, from design to support', source: 'idp' },
 ]
+
+// The first sample deck's versions, newest first as the API lists them:
+// version 3 brought version 1 back, after version 2 changed the title.
+export const sampleVersions: DeckVersion[] = [
+  {
+    version: 3,
+    title: 'Q4 proposal for the retail team',
+    publishedAt: '2026-11-30T12:00:00Z',
+    publishedBy: 'aiko',
+    restoredFrom: 1,
+    url: '/decks/3f9c2a1b7d4e5a60/versions/3',
+    latest: true,
+  },
+  {
+    version: 2,
+    title: 'Q4 proposal, with the numbers from the first draft of the plan',
+    publishedAt: '2026-11-24T09:30:00Z',
+    publishedBy: 'aiko',
+    url: '/decks/3f9c2a1b7d4e5a60/versions/2',
+    latest: false,
+  },
+  {
+    version: 1,
+    title: 'Q4 proposal for the retail team',
+    publishedAt: '2026-11-20T15:00:00Z',
+    publishedBy: 'aiko',
+    url: '/decks/3f9c2a1b7d4e5a60/versions/1',
+    latest: false,
+  },
+]
+
+// versionsOf makes up the history of a deck at version n: one upload a
+// week, the newest when the deck was updated, by the viewer for a deck
+// they own and by ben for anyone else's.
+function versionsOf(me: Me, d: Deck): DeckVersion[] {
+  const at = new Date(d.updatedAt).getTime()
+  return Array.from({ length: d.version }, (_, i) => {
+    const n = d.version - i
+    return {
+      version: n,
+      title: d.title,
+      publishedAt: new Date(at - i * 7 * 24 * 3600 * 1000).toISOString().replace(/\.\d+Z$/, 'Z'),
+      publishedBy: d.owner ? me.username : 'ben',
+      url: `/decks/${d.id}/versions/${n}`,
+      latest: i === 0,
+    }
+  })
+}
 
 // Live share links of a deck, newest first, for the stories.
 export const sampleLinks: ShareLink[] = [
@@ -106,12 +158,24 @@ const maxLinkTTL = 90 * 24 * 3600
 // and answers a link's token on /api/shared/ (seeded links have the token
 // fake-share-token-<id>). Anyone else's deck is a 404 there, as on the
 // server. share sets the viewer's groups and seeds links by deck id.
+// Every deck has versions (share.versions by deck id, or the made-up ones
+// of versionsOf, sampleVersions for the first sample deck): their list, each
+// one as a deck, and for the viewer's own decks a rollback, which adds a
+// new latest version with the chosen one's title.
 export function fakeDeckFetch(
   me: Me,
-  decks: Deck[],
+  given: Deck[],
   frameUrl = demoDeckURL,
-  share: { groups?: DeckGroup[]; links?: Record<string, ShareLink[]> } = {},
+  share: { groups?: DeckGroup[]; links?: Record<string, ShareLink[]>; versions?: Record<string, DeckVersion[]> } = {},
 ): typeof fetch {
+  // Copies, so that a rollback changes this fake's decks only.
+  const decks = given.map((d) => ({ ...d }))
+  const history = new Map<string, DeckVersion[]>(
+    decks.map((d) => [
+      d.id,
+      (share.versions?.[d.id] ?? (d.id === sampleDecks[0]!.id ? sampleVersions : versionsOf(me, d))).map((v) => ({ ...v })),
+    ]),
+  )
   const groups = share.groups ?? sampleGroups
   const visibility = new Map<string, Visibility>(
     decks.filter((d) => d.owner).map((d) => [d.id, d.visibility ?? { level: 'private', groups: [] }]),
@@ -146,6 +210,48 @@ export function fakeDeckFetch(
       if (!deck) return fail(404, 'not_found')
       const v = visibility.get(deck.id)
       return reply(200, { ...deck, ...(v ? { visibility: v } : {}), frameUrl })
+    }
+    if ((m = path.match(/^\/api\/decks\/([^/]+)\/(versions|rollback)(?:\/([^/]+))?$/))) {
+      const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))
+      const vs = deck ? history.get(deck.id)! : []
+      if (!deck) return fail(404, 'not_found')
+      if (m[2] === 'versions' && !m[3] && method === 'GET') return reply(200, { versions: vs })
+      if (m[2] === 'versions' && m[3] && method === 'GET') {
+        const v = vs.find((v) => String(v.version) === m![3])
+        if (!v) return fail(404, 'not_found')
+        const vis = visibility.get(deck.id)
+        return reply(200, {
+          ...deck,
+          ...(vis ? { visibility: vis } : {}),
+          title: v.title,
+          version: v.version,
+          latestVersion: deck.version,
+          url: v.url,
+          updatedAt: v.publishedAt,
+          frameUrl,
+        })
+      }
+      if (m[2] === 'rollback' && !m[3] && method === 'POST') {
+        if (!deck.owner) return fail(404, 'not_found')
+        const body = JSON.parse(String(init.body ?? 'null')) as { version?: unknown } | null
+        const chosen = vs.find((v) => v.version === body?.version)
+        if (!chosen) return fail(400, 'invalid_version')
+        const n = deck.version + 1
+        const at = iso(Date.now())
+        for (const v of vs) v.latest = false
+        vs.unshift({
+          version: n,
+          title: chosen.title,
+          publishedAt: at,
+          publishedBy: me.username,
+          restoredFrom: chosen.version,
+          url: `/decks/${deck.id}/versions/${n}`,
+          latest: true,
+        })
+        Object.assign(deck, { version: n, title: chosen.title, updatedAt: at })
+        return reply(201, { ...deck, visibility: visibility.get(deck.id) })
+      }
+      return fail(405, 'method_not_allowed')
     }
     if (method === 'GET' && path === '/api/me/groups') return reply(200, { groups })
     if ((m = path.match(/^\/api\/shared\/([^/]+)$/)) && method === 'GET') {

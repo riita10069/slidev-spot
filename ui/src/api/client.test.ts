@@ -217,6 +217,29 @@ describe('deck api', () => {
   })
 })
 
+describe('version api', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists versions, gets one, and rolls back, with the id escaped', async () => {
+    const version = { version: 2, title: 'Q4', publishedAt: '2026-11-30T09:12:00Z', url: '/decks/a%2Fb/versions/2', latest: true }
+    const deck = { id: 'a/b', name: 'q4', title: 'Q4', tags: [], url: '/decks/a%2Fb', updatedAt: '2026-11-30T09:12:00Z', version: 3 }
+    const calls = mockFetch({
+      'GET /api/decks/a%2Fb/versions': () => json(200, { versions: [version] }),
+      'GET /api/decks/a%2Fb/versions/2': () => json(200, { ...deck, version: 2, latestVersion: 3, frameUrl: 'f' }),
+      'POST /api/decks/a%2Fb/rollback': () => json(201, deck),
+      'POST /api/decks/x/rollback': () => apiError(400, 'invalid_version'),
+    })
+    expect(await api.listVersions('a/b')).toEqual([version])
+    expect(await api.getVersion('a/b', 2)).toMatchObject({ version: 2, latestVersion: 3 })
+    expect(await api.rollback('a/b', 2)).toEqual(deck)
+    expect(JSON.parse(calls[2]!.init.body as string)).toEqual({ version: 2 })
+    const err = await api.rollback('x', 9).catch((e: unknown) => e)
+    expect(shareErrorKey(err)).toBe('share.error.invalid_version')
+  })
+})
+
 describe('share api', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

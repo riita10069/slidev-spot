@@ -4,12 +4,36 @@ import { createMemoryHistory } from 'vue-router'
 import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
-import { sampleDecks } from '../test/fake-deck-api'
+import { sampleDecks, sampleVersions } from '../test/fake-deck-api'
 import { apiError, json, mockFetch } from '../test/fetch'
 
 const aiko = { id: 2, username: 'aiko', role: 'user' }
 const deck = sampleDecks[0]!
 const path = `/api/decks/${deck.id}`
+const frame = (grant: string) => `http://127.0.0.1:3001/?spot_grant=${grant}`
+
+// Every sample deck's history; the first one's is sampleVersions.
+const versionRoutes = Object.fromEntries(
+  sampleDecks.map((d, i) => [
+    `GET /api/decks/${d.id}/versions`,
+    () => json(200, { versions: i === 0 ? sampleVersions : [{ ...sampleVersions[2]!, latest: true }] }),
+  ]),
+)
+
+function mock(routes: Parameters<typeof mockFetch>[0]) {
+  return mockFetch({ ...versionRoutes, ...routes })
+}
+
+// Version 2 of the first deck, as GET /api/decks/{id}/versions/2 answers.
+const version2 = {
+  ...deck,
+  title: sampleVersions[1]!.title,
+  version: 2,
+  latestVersion: 3,
+  url: `/decks/${deck.id}/versions/2`,
+  updatedAt: sampleVersions[1]!.publishedAt,
+  frameUrl: frame('v2'),
+}
 
 async function open(to: string) {
   const router = createAppRouter(createMemoryHistory())
@@ -31,7 +55,7 @@ describe('DeckPage', () => {
   })
 
   it('links each of the deck\'s tags to Home with that tag', async () => {
-    mockFetch({
+    mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
       'GET /api/decks?tag=q4': () => json(200, { decks: [deck] }),
@@ -50,7 +74,7 @@ describe('DeckPage', () => {
   })
 
   it('frames the deck with its title and a link home', async () => {
-    mockFetch({
+    mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
     })
@@ -71,7 +95,7 @@ describe('DeckPage', () => {
 
   it('asks for a fresh frame URL on every visit', async () => {
     let n = 0
-    const calls = mockFetch({
+    const calls = mock({
       'GET /api/me': () => json(200, aiko),
       'GET /api/decks': () => json(200, { decks: sampleDecks }),
       [`GET ${path}`]: () => json(200, { ...deck, frameUrl: `http://127.0.0.1:3001/?spot_grant=${++n}` }),
@@ -87,7 +111,7 @@ describe('DeckPage', () => {
   })
 
   it('shows only the deck of a public deck signed out: no user menu, way back, Share or tags to Home', async () => {
-    const calls = mockFetch({
+    const calls = mock({
       'GET /api/me': () => apiError(401, 'unauthenticated'),
       // Signed out, the server says owner false.
       [`GET ${path}`]: () => json(200, { ...deck, owner: false, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
@@ -102,11 +126,11 @@ describe('DeckPage', () => {
     expect(app.find('.user-menu').exists()).toBe(false)
     expect(app.find('a.back').exists()).toBe(false)
     expect(app.find('button.share-open').exists()).toBe(false)
-    expect(calls.map((c) => c.path)).toEqual(['/api/me', path])
+    expect(calls.map((c) => c.path).sort()).toEqual(['/api/me', path, `${path}/versions`].sort())
   })
 
   it('says so when the deck is not found', async () => {
-    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
+    mock({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
     const { app } = await open('/decks/nope')
     expect(app.get('h1').text()).toBe('Deck not found')
     expect(app.find('iframe').exists()).toBe(false)
@@ -116,7 +140,7 @@ describe('DeckPage', () => {
 
   it('offers a retry when opening fails', async () => {
     let fail = true
-    mockFetch({
+    mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () =>
         fail ? apiError(500, 'internal') : json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }),
@@ -134,7 +158,7 @@ describe('DeckPage', () => {
   it('shows only the newest deck when the id changes during a load', async () => {
     const other = sampleDecks[1]!
     let answerFirst: (r: Response) => void = () => {}
-    mockFetch({
+    mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () => new Promise<Response>((resolve) => (answerFirst = resolve)),
       [`GET /api/decks/${other.id}`]: () => json(200, { ...other, frameUrl: 'http://127.0.0.1:3001/?spot_grant=b' }),
@@ -151,7 +175,7 @@ describe('DeckPage', () => {
 
   it('shows Share to the deck\'s owner only', async () => {
     const others = sampleDecks[2]!
-    mockFetch({
+    mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=a' }),
       [`GET /api/decks/${others.id}`]: () => json(200, { ...others, frameUrl: 'http://127.0.0.1:3001/?spot_grant=b' }),
@@ -169,7 +193,7 @@ describe('DeckPage', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const url = 'http://localhost:8080/s/tok-1'
-    const calls = mockFetch({
+    const calls = mock({
       'GET /api/me': () => json(200, aiko),
       [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=a' }),
       'GET /api/me/groups': () => json(200, { groups: [] }),
@@ -206,9 +230,224 @@ describe('DeckPage', () => {
     })
   })
 
+  it('lists the deck\'s versions below it, the latest showing', async () => {
+    mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+    })
+    const { app } = await open(`/decks/${deck.id}`)
+    const rows = app.findAll('.version-history a.row')
+    expect(rows.map((r) => r.get('.number').text())).toEqual(['Version 3', 'Version 2', 'Version 1'])
+    expect(rows.map((r) => r.attributes('aria-current'))).toEqual(['page', undefined, undefined])
+    expect(app.find('.old-version').exists()).toBe(false)
+  })
+
+  it('opens an older version from the history, says it is not the latest, and links back', async () => {
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+      [`GET ${path}/versions/2`]: () => json(200, version2),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    await app.findAll('.version-history a.row')[1]!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}/versions/2`)
+    expect(app.get('h1').text()).toBe(version2.title)
+    expect(app.get('iframe').attributes('src')).toBe(frame('v2'))
+    expect(app.get('.old-text').text()).toBe('You are looking at version 2. It is not the latest.')
+    expect(app.findAll('.version-history a.row').map((r) => r.attributes('aria-current'))).toEqual([
+      undefined,
+      'page',
+      undefined,
+    ])
+    expect(calls.filter((c) => c.path === `${path}/versions`)).toHaveLength(2)
+    const latest = app.get('a.latest-link')
+    expect(latest.text()).toBe('Open the latest version')
+    expect(latest.attributes('href')).toBe(`/decks/${deck.id}`)
+    await latest.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
+    expect(app.get('iframe').attributes('src')).toBe(frame('a'))
+    expect(app.find('.old-version').exists()).toBe(false)
+  })
+
+  it('shows no notice on the latest version\'s own page', async () => {
+    mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}/versions/3`]: () => json(200, { ...deck, latestVersion: 3, frameUrl: frame('v3') }),
+    })
+    const { app } = await open(`/decks/${deck.id}/versions/3`)
+    expect(app.get('iframe').attributes('src')).toBe(frame('v3'))
+    expect(app.find('.old-version').exists()).toBe(false)
+    expect(app.get('.version-history a[aria-current="page"] .number').text()).toBe('Version 3')
+  })
+
+  it('restores an older version for its owner, after asking, and opens the deck', async () => {
+    let restored = false
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}/versions/2`]: () => json(200, version2),
+      [`POST ${path}/rollback`]: () => {
+        restored = true
+        return json(201, { ...deck, title: version2.title, version: 4 })
+      },
+      [`GET ${path}`]: () => json(200, { ...deck, title: version2.title, version: 4, frameUrl: frame('v4') }),
+      [`GET ${path}/versions`]: () =>
+        json(200, {
+          versions: [
+            { ...sampleVersions[1]!, version: 4, restoredFrom: 2, latest: true, url: `/decks/${deck.id}/versions/4` },
+            ...sampleVersions.map((v) => ({ ...v, latest: false })),
+          ],
+        }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}/versions/2`)
+    await app.get('.old-version button.ask').trigger('click')
+    await flushPromises()
+    expect(restored).toBe(false)
+    // Restoring removes nothing, so its second step is not the red one.
+    expect(app.get('.old-version button.confirm').classes()).toContain('variant-primary')
+    expect(app.get('.old-version [role="group"]').attributes('aria-label')).toBe('Restore this version: version 2')
+    await app.get('.old-version button.confirm').trigger('click')
+    await flushPromises()
+    expect(JSON.parse(calls.find((c) => c.method === 'POST')!.init.body as string)).toEqual({ version: 2 })
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
+    expect(app.get('iframe').attributes('src')).toBe(frame('v4'))
+    expect(app.find('.old-version').exists()).toBe(false)
+    const first = app.get('.version-history a.row')
+    expect(first.get('.number').text()).toBe('Version 4')
+    expect(first.get('.restored').text()).toBe('Restored from version 2')
+    expect(first.attributes('aria-current')).toBe('page')
+  })
+
+  it('shows a restore in flight only on the version it restores', async () => {
+    let answer: (r: Response) => void = () => {}
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}/versions/2`]: () => json(200, version2),
+      [`GET ${path}/versions/1`]: () =>
+        json(200, { ...version2, title: sampleVersions[2]!.title, version: 1, frameUrl: frame('v1') }),
+      [`POST ${path}/rollback`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    const { router, app } = await open(`/decks/${deck.id}/versions/2`)
+    await app.get('.old-version button.ask').trigger('click')
+    await flushPromises()
+    await app.get('.old-version button.confirm').trigger('click')
+    await flushPromises()
+    expect(app.get('.old-version .restoring').text()).toBe('Restoring version 2…')
+    expect(app.get('.old-version button.ask').attributes('disabled')).toBeDefined()
+    await router.push(`/decks/${deck.id}/versions/1`)
+    await flushPromises()
+    expect(app.get('.old-text').text()).toBe('You are looking at version 1. It is not the latest.')
+    expect(app.find('.old-version .restoring').exists()).toBe(false)
+    expect(app.get('.old-version button.ask').attributes('disabled')).toBeUndefined()
+    const before = calls.filter((c) => c.path === `${path}/versions`).length
+    answer(json(201, { ...deck, version: 4 }))
+    await flushPromises()
+    // The viewer stays where they went, and the history is asked for again.
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}/versions/1`)
+    expect(calls.filter((c) => c.path === `${path}/versions`)).toHaveLength(before + 1)
+  })
+
+  it('keeps a version\'s restore pending while another version\'s starts and ends', async () => {
+    const answers: ((r: Response) => void)[] = []
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}/versions/2`]: () => json(200, version2),
+      [`GET ${path}/versions/1`]: () => json(200, { ...version2, version: 1, frameUrl: frame('v1') }),
+      [`POST ${path}/rollback`]: () => new Promise<Response>((resolve) => answers.push(resolve)),
+    })
+    const restoreHere = async () => {
+      await app.get('.old-version button.ask').trigger('click')
+      await flushPromises()
+      await app.get('.old-version button.confirm').trigger('click')
+      await flushPromises()
+    }
+    const { router, app } = await open(`/decks/${deck.id}/versions/2`)
+    await restoreHere()
+    await router.push(`/decks/${deck.id}/versions/1`)
+    await flushPromises()
+    await restoreHere()
+    await router.push(`/decks/${deck.id}/versions/2`)
+    await flushPromises()
+    expect(app.get('.old-version button.ask').attributes('disabled')).toBeDefined()
+    answers[1]!(json(201, { ...deck, version: 4 }))
+    await flushPromises()
+    expect(app.get('.old-version .restoring').text()).toBe('Restoring version 2…')
+    expect(app.get('.old-version button.ask').attributes('disabled')).toBeDefined()
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2)
+  })
+
+  it('stays on the version and says why when a restore fails', async () => {
+    mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}/versions/2`]: () => json(200, version2),
+      [`POST ${path}/rollback`]: () => apiError(400, 'invalid_version'),
+    })
+    const { router, app } = await open(`/decks/${deck.id}/versions/2`)
+    await app.get('.old-version button.ask').trigger('click')
+    await flushPromises()
+    await app.get('.old-version button.confirm').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}/versions/2`)
+    expect(app.get('.old-version [role="alert"]').text()).toBe(
+      'The deck has no version of that number. The list has been refreshed.',
+    )
+    expect(app.get('.old-version button.ask').attributes('disabled')).toBeUndefined()
+  })
+
+  it('offers no restore of someone else\'s deck, nor signed out', async () => {
+    const others = sampleDecks[2]!
+    mock({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      [`GET /api/decks/${others.id}/versions/1`]: () =>
+        json(200, { ...others, owner: false, version: 1, latestVersion: 2, frameUrl: frame('o1') }),
+      [`GET /api/decks/${others.id}/versions`]: () =>
+        // Signed out, the API names no publisher.
+        json(200, { versions: sampleVersions.slice(1).map(({ publishedBy: _, ...v }) => ({ ...v, latest: v.version === 2 })) }),
+    })
+    const { router, app } = await open(`/decks/${others.id}/versions/1`)
+    expect(router.currentRoute.value.path).toBe(`/decks/${others.id}/versions/1`)
+    expect(app.get('.old-text').text()).toBe('You are looking at version 1. It is not the latest.')
+    expect(app.find('a.latest-link').exists()).toBe(true)
+    expect(app.find('.old-version button').exists()).toBe(false)
+    expect(app.find('.version-history .by').exists()).toBe(false)
+  })
+
+  it('says so when a version is not found', async () => {
+    mock({ 'GET /api/me': () => json(200, aiko), [`GET ${path}/versions/9`]: () => apiError(404, 'not_found') })
+    const { app } = await open(`/decks/${deck.id}/versions/9`)
+    expect(app.get('h1').text()).toBe('Deck not found')
+    expect(app.find('iframe').exists()).toBe(false)
+  })
+
+  it('offers a retry when the versions do not load', async () => {
+    let fail = true
+    mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+      [`GET ${path}/versions`]: () => (fail ? apiError(500, 'internal') : json(200, { versions: sampleVersions })),
+    })
+    const { app } = await open(`/decks/${deck.id}`)
+    expect(app.get('iframe').attributes('src')).toBe(frame('a'))
+    expect(app.get('.versions-failed [role="alert"]').text()).toBe('Could not load the versions.')
+    fail = false
+    await app.get('button.retry-versions').trigger('click')
+    await flushPromises()
+    expect(app.findAll('.version-history a.row')).toHaveLength(3)
+  })
+
+  it('speaks Japanese on an older version', async () => {
+    document.documentElement.lang = 'ja'
+    mock({ 'GET /api/me': () => json(200, aiko), [`GET ${path}/versions/2`]: () => json(200, version2) })
+    const { app } = await open(`/decks/${deck.id}/versions/2`)
+    expect(app.get('.old-text').text()).toBe('いま見ているのは版 2 で、最新の版ではありません。')
+    expect(app.get('a.latest-link').text()).toBe('最新の版を開く')
+    expect(app.get('.old-version button.ask').text()).toBe('この版に戻す')
+  })
+
   it('speaks Japanese', async () => {
     document.documentElement.lang = 'ja'
-    mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
+    mock({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
     const { app } = await open('/decks/nope')
     expect(app.get('h1').text()).toBe('資料が見つかりません')
     expect(app.get('a.back').text()).toBe('資料の一覧')

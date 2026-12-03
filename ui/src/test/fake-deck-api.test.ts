@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CreatedShareLink, Deck, Me, ShareLink, Visibility } from '../api/client'
-import { fakeDeckFetch, sampleDecks, sampleLinks } from './fake-deck-api'
+import type { CreatedShareLink, Deck, DeckVersion, Me, ShareLink, Visibility } from '../api/client'
+import { fakeDeckFetch, sampleDecks, sampleLinks, sampleVersions } from './fake-deck-api'
 
 const aiko: Me = { id: 2, username: 'aiko', role: 'user', source: 'local' }
 
@@ -61,5 +61,40 @@ describe('fakeDeckFetch', () => {
     expect((await f('/api/shared/fake-share-token-2')).status).toBe(200)
     expect((await listed()).map((l) => l.id)).toEqual([2, 1])
     expect((await f(`/api/decks/${sampleDecks[2]!.id}/links`)).status).toBe(404)
+  })
+
+  it('lists versions, opens one, and rolls the viewer\'s own deck back', async () => {
+    const own = sampleDecks[0]!
+    const f = fakeDeckFetch(aiko, sampleDecks)
+    const versions = async (id: string) =>
+      ((await (await f(`/api/decks/${id}/versions`)).json()) as { versions: DeckVersion[] }).versions
+    expect(await versions(own.id)).toEqual(sampleVersions)
+    const made = await versions(sampleDecks[2]!.id)
+    expect(made.map((v) => [v.version, v.latest, v.publishedBy])).toEqual([
+      [2, true, 'ben'],
+      [1, false, 'ben'],
+    ])
+    const v2 = (await (await f(`/api/decks/${own.id}/versions/2`)).json()) as Deck
+    expect(v2).toMatchObject({ title: sampleVersions[1]!.title, version: 2, latestVersion: 3 })
+    expect((await f(`/api/decks/${own.id}/versions/7`)).status).toBe(404)
+    const rollback = (id: string, version: unknown) =>
+      f(`/api/decks/${id}/rollback`, { method: 'POST', body: JSON.stringify({ version }) })
+    expect((await rollback(own.id, 9)).status).toBe(400)
+    expect((await rollback(sampleDecks[2]!.id, 1)).status).toBe(404)
+    const res = await rollback(own.id, 2)
+    expect(res.status).toBe(201)
+    expect(await res.json()).toMatchObject({ version: 4, title: sampleVersions[1]!.title })
+    const after = await versions(own.id)
+    expect(after.map((v) => [v.version, v.latest, v.restoredFrom])).toEqual([
+      [4, true, 2],
+      [3, false, 1],
+      [2, false, undefined],
+      [1, false, undefined],
+    ])
+    expect(((await (await f(`/api/decks/${own.id}`)).json()) as Deck).version).toBe(4)
+    // The samples stay as they were, so another fake starts again from them.
+    expect(sampleDecks[0]!.version).toBe(3)
+    const again = await fakeDeckFetch(aiko, sampleDecks)(`/api/decks/${own.id}/versions`)
+    expect(await again.json()).toEqual({ versions: sampleVersions })
   })
 })

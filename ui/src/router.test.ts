@@ -112,6 +112,50 @@ describe('router guard', () => {
     expect(app.text()).toContain('Public talk')
   })
 
+  it('opens a version of a deck on the deck page, signed out too', async () => {
+    const calls = mockFetch({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'GET /api/decks/abc/versions': () =>
+        json(200, {
+          versions: [
+            { version: 2, title: 'Public talk', publishedAt: '2026-01-02T00:00:00Z', url: 'http://app.test/decks/abc/versions/2', latest: true },
+            { version: 1, title: 'Old talk', publishedAt: '2026-01-01T00:00:00Z', url: 'http://app.test/decks/abc/versions/1', latest: false },
+          ],
+        }),
+      'GET /api/decks/abc/versions/1': () =>
+        json(200, {
+          id: 'abc',
+          name: 'talk',
+          title: 'Old talk',
+          tags: [],
+          version: 1,
+          latestVersion: 2,
+          url: 'http://app.test/decks/abc/versions/1',
+          frameUrl: 'http://decks.test/?grant=v1',
+          updatedAt: '2026-01-01T00:00:00Z',
+          owner: false,
+        }),
+    })
+    const { router, app } = await start('/decks/abc/versions/1')
+    expect(router.currentRoute.value.path).toBe('/decks/abc/versions/1')
+    expect(currentUser.value).toBeNull()
+    expect(app.get('h1').text()).toBe('Old talk')
+    expect(app.find('.old-version').exists()).toBe(true)
+    expect(calls.map((c) => c.path).sort()).toEqual(['/api/decks/abc/versions', '/api/decks/abc/versions/1', '/api/me'])
+  })
+
+  it('sends a signed-out visitor of a version they may not see to sign in', async () => {
+    mockFetch({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      'GET /api/decks/abc/versions': () => apiError(401, 'unauthenticated'),
+      'GET /api/decks/abc/versions/1': () => apiError(401, 'unauthenticated'),
+    })
+    const { router } = await start('/decks/abc/versions/1')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/signin')
+    expect(router.currentRoute.value.query).toEqual({ next: '/decks/abc/versions/1' })
+  })
+
   it('opens a share link\'s deck for anyone, without asking for a user', async () => {
     const calls = mockFetch({
       'GET /api/shared/tok-1': () =>

@@ -124,8 +124,7 @@ const signInPath = "/signin"
 // other than home (never its query; files and dotfiles get a plain
 // /signin; see signInFor), so the answer tells nothing about which pages
 // exist; the one exception is the page of a public deck and the page of
-// each of its versions (see publicDeckPage; the UI's version page is still to
-// come), served to them as to anyone, while a hidden or missing deck's pages
+// each of its versions (see publicDeckPage), served to them as to anyone, while a hidden or missing deck's pages
 // get the same redirect as any other; and /s/<token>, the page
 // of a share link, served to everyone without looking at the token (see
 // sharedPage);
