@@ -689,7 +689,7 @@ describe("publish failures", () => {
       assert.equal(text.status, 1);
       assert.equal(text.stdout, "");
       assert.deepEqual(lines(text.stderr), [
-        `slidev-spot: ${server.url} refused the token; it may have been revoked: create one at ${server.url}/settings and set SLIDEV_SPOT_TOKEN`,
+        `slidev-spot: ${server.url} refused the token; it may have expired or been revoked: create one at ${server.url}/settings, or get an OAuth access token without resource or for ${server.url}/api, and set SLIDEV_SPOT_TOKEN`,
       ]);
       noToken(text);
 
@@ -701,7 +701,7 @@ describe("publish failures", () => {
       const ja = await cli(["publish", deck.dir, "--prebuilt", deck.dist], { ...env, LANG: "ja_JP.UTF-8" });
       assert.equal(ja.status, 1);
       assert.equal(lines(ja.stderr).length, 1);
-      assert.match(ja.stderr, /がトークンを受け付けませんでした。取り消されたのかもしれません。.*\/settings で作り直し/);
+      assert.match(ja.stderr, /がトークンを受け付けませんでした。期限が切れたか、取り消されたのかもしれません。.*\/settings で作り直すか、resource を付けずに \(または .*\/api に\) OAuth の access token を取り直して/);
       noToken(ja);
     } finally {
       await server.close();

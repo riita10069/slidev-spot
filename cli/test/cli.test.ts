@@ -49,6 +49,8 @@ describe("command line", () => {
       assert.match(r.stdout, /^Usage: slidev-spot publish <dir>/);
       assert.match(r.stdout, /--prebuilt <dist>/);
       assert.match(r.stdout, /slidev-spot search \[<words>\.\.\.\] \[--tag <tag>\]/);
+      // An agent learns from the help alone that its OAuth token works.
+      assert.match(r.stdout, /--token <token> +an API token from the Settings screen, or an OAuth access token of the server\n +issued without resource or for <url>\/api/);
       assert.equal(r.stderr, "");
     }
     assert.match(cliRun(["publish", "--help"]).stdout, /^Usage:/);
@@ -123,6 +125,7 @@ describe("command line", () => {
     assert.equal(r.stdout, "");
     assert.equal(lines(r.stderr).length, 1);
     assert.match(r.stderr, /no token: pass --token or set SLIDEV_SPOT_TOKEN/);
+    assert.match(r.stderr, /or an OAuth access token issued without resource or for https:\/\/spot\.example\.com\/api\)$/m);
     const j = cliRun(["publish", ".", "--json", "--url", "https://spot.example.com"]);
     assert.equal(j.status, 2);
     assert.equal(jsonOf(j).error?.code, "missing_token");
@@ -194,7 +197,9 @@ describe("language", () => {
   }
 
   it("prints the help in Japanese", () => {
-    assert.match(cliRun(["--help"], { LANG: "ja_JP.UTF-8" }).stdout, /^使い方: slidev-spot publish <dir>/);
+    const help = cliRun(["--help"], { LANG: "ja_JP.UTF-8" }).stdout;
+    assert.match(help, /^使い方: slidev-spot publish <dir>/);
+    assert.match(help, /OAuth の access token/);
   });
 
   it("keeps the JSON codes in Japanese", () => {

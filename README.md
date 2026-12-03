@@ -247,6 +247,13 @@ Expired codes and tokens are deleted within the hour.
 
 ### MCP server
 
+To let an AI agent find and read your decks, add the server URL `PUBLIC_URL/mcp` (for example `http://localhost:3000/mcp`) to an MCP client
+such as Claude, as a remote (Streamable HTTP) server. Nothing else is configured: the client learns from the first `401` where to sign in
+(the OAuth metadata above), registers itself, and opens your browser on slidev-spot's sign-in and consent page; once you allow it,
+it acts as you, seeing only the decks you may see, with three tools: `search_decks` (`query`, `tag`), `read_deck` (`deck_id`, `from_page`, `to_page`)
+and `set_visibility` (`deck_id`, `level`, `groups`). **Settings → MCP clients** lists every client you allowed; Revoke ends its tokens at once.
+The CLI's `--token` takes an access token issued without `resource` or for `PUBLIC_URL/api`, not one for `PUBLIC_URL/mcp` alone (see [Publishing with the CLI](#publishing-with-the-cli)).
+
 `POST /mcp` is an MCP server (Streamable HTTP, protocol 2025-11-25, 2025-06-18 or 2025-03-26) for the OAuth access tokens above,
 issued without `resource` or for `PUBLIC_URL/mcp`. Every request needs `Authorization: Bearer <access token>`; no token, a session cookie,
 a personal `ssp_` token, a token for `PUBLIC_URL/api` alone, and an expired or revoked one get `401` with
@@ -351,7 +358,7 @@ The build's output, both of its streams, goes to standard error, and it does not
 | Option | Meaning |
 |---|---|
 | `--url <url>` | The server (`http://` or `https://`), instead of `SLIDEV_SPOT_URL`. Trailing slashes are dropped. |
-| `--token <token>` | The API token, instead of `SLIDEV_SPOT_TOKEN`. It is sent only as `Authorization: Bearer` and never printed. |
+| `--token <token>` | The token, instead of `SLIDEV_SPOT_TOKEN`: a personal API token from Settings, or an OAuth access token issued without `resource` or for `PUBLIC_URL/api` (see [OAuth for AI agents](#oauth-for-ai-agents)); one for `PUBLIC_URL/mcp` alone gets `invalid_token`. It is sent only as `Authorization: Bearer` and never printed. |
 | `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again replaces that deck. |
 | `--prebuilt <dist>` | Upload this already built SPA instead of running `slidev build`. It must have `index.html` at its root. |
 | `--tag <tag>` | `search` only: the decks with this tag. `--name` and `--prebuilt` are for `publish` only; the other command refuses them (`usage`). |
@@ -365,7 +372,7 @@ With `--json` (`created` is `false` when the publish replaced your deck of that 
 
 ```json
 {"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true}
-{"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have been revoked: ..."}}
+{"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have expired or been revoked: ..."}}
 ```
 
 The exit code is `0` on success, `2` for a command line it cannot run, and `1` for every other failure. The `code` is one of:
