@@ -1,0 +1,94 @@
+# Evidence for e41564924f85f44ad48e9f7769cc0b690a59c597
+
+- [charter permissions 1](9-charter-permissions-1.png) (image)
+- [charter permissions 2](9-charter-permissions-2.png) (image)
+- [charter permissions 3](9-charter-permissions-3.png) (image)
+- [charter permissions 4](9-charter-permissions-4.png) (image)
+- [charter permissions 5](9-charter-permissions-5.png) (image)
+- [charter permissions 6](9-charter-permissions-6.png) (image)
+- [playbook home-loads](9-playbook-home-loads.png) (image)
+- [browser session 1](9-session-1.webm) (video)
+- [product log](product.log) (log)
+- [service-oidc log](service-oidc.log) (log)
+- [service-postgres log](service-postgres.log) (log)
+- [service-s3 log](service-s3.log) (log)
+- [check unit](check-unit.log) (log)
+- [check storybook](check-storybook.log) (log)
+- [check backends](check-backends.log) (log)
+- [playbook home-loads](8-playbook-home-loads.png) (image)
+- [browser session 1](8-session-1.webm) (video)
+- [playbook home-loads](7-playbook-home-loads.png) (image)
+- [playbook home-loads](5-playbook-home-loads.png) (image)
+- [playbook home-loads](4-playbook-home-loads.png) (image)
+- [playbook home-loads](3-playbook-home-loads.png) (image)
+- [playbook home-loads](2-playbook-home-loads.png) (image)
+- [playbook home-loads](1-playbook-home-loads.png) (image)
+
+Left out:
+- charter share-link 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-created-pinned.png
+- charter share-link 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-copied.png
+- charter share-link 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-third-created.png
+- charter share-link 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-revoke-click.png
+- charter share-link 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-signed-out-pinned-v1.png
+- charter share-link 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-expired-message.png
+- charter share-link 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-revoked-message.png
+- charter share-link 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-pinned-v1-after-v2.png
+- charter share-link 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c5474/shots/share-link-latest-v2.png
+- charter first-visit 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-signin.png
+- charter first-visit 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-list.png
+- charter first-visit 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-tag-sales.png
+- charter first-visit 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-search-only.png
+- charter first-visit 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-deck-slide1.png
+- charter first-visit 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-deck-slide2b.png
+- charter first-visit 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-deck-slide3b.png
+- charter first-visit 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-en-deck-slide4b.png
+- charter first-visit 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ref-slidev-slide2.png
+- charter first-visit 10: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ref-slidev-slide3b.png
+- charter first-visit 11: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ja-signin.png
+- charter first-visit 12: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ja-list.png
+- charter first-visit 13: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ja-search.png
+- charter first-visit 14: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ja-tag-sales2.png
+- charter first-visit 15: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ja-deck-slide1.png
+- charter first-visit 16: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ja-deck-slide2.png
+- charter first-visit 17: could not read /tmp/formica-browser/c52ddf65534b7b46-c5482/shots/fv-ja-deck-last.png
+- charter design-light-en 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-signin.png
+- charter design-light-en 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-signin-error.png
+- charter design-light-en 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-home.png
+- charter design-light-en 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-search.png
+- charter design-light-en 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-tag.png
+- charter design-light-en 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-deck.png
+- charter design-light-en 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-old-version.png
+- charter design-light-en 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-restore-confirm.png
+- charter design-light-en 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-share-dialog.png
+- charter design-light-en 10: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-share-link-created.png
+- charter design-light-en 11: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-share-copied.png
+- charter design-light-en 12: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-admin-users.png
+- charter design-light-en 13: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-admin-groups.png
+- charter design-light-en 14: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-settings.png
+- charter design-light-en 15: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-share-signed-out.png
+- charter design-light-en 16: could not read /tmp/formica-browser/c52ddf65534b7b46-c4950/shots/light-home-empty-sso.png
+- charter design-dark-ja 1: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-signin.png
+- charter design-dark-ja 2: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-signin-error.png
+- charter design-dark-ja 3: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-home.png
+- charter design-dark-ja 4: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-search.png
+- charter design-dark-ja 5: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-tag.png
+- charter design-dark-ja 6: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-deck.png
+- charter design-dark-ja 7: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-old-version.png
+- charter design-dark-ja 8: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-restore-confirm.png
+- charter design-dark-ja 9: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-share.png
+- charter design-dark-ja 10: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-share-link-created.png
+- charter design-dark-ja 11: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-share-copied.png
+- charter design-dark-ja 12: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-share-active-links.png
+- charter design-dark-ja 13: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-admin.png
+- charter design-dark-ja 14: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-admin-groups.png
+- charter design-dark-ja 15: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-settings.png
+- charter design-dark-ja 16: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-settings-token.png
+- charter design-dark-ja 17: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-token-revoke-confirm.png
+- charter design-dark-ja 18: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-shared-signed-out.png
+- charter design-dark-ja 19: could not read /tmp/formica-browser/c52ddf65534b7b46-c4958/shots/dark-ja-shared-invalid2.png
+- browser session 1: over the video limit
+- browser session 1: over the video limit
+- browser session 1: over the video limit
+- browser session 1: over the video limit
+- browser session 1: over the video limit
+- browser session 1: over the video limit
