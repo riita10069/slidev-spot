@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,7 @@ type Config struct {
 	DecksURL  string // external URL of the decks origin (DECKS_URL)
 	OIDC      OIDC   // single sign-on through an OpenID Connect provider
 	S3        S3     // deck files in an S3-compatible bucket instead of DATA_DIR
+	Database  DB     // PostgreSQL instead of the SQLite file in DATA_DIR
 }
 
 // S3 names the S3-compatible bucket that keeps the deck files. Endpoint,
@@ -44,6 +46,75 @@ type OIDC struct {
 
 // Enabled reports whether SSO is configured.
 func (o OIDC) Enabled() bool { return o.Issuer != "" }
+
+// DB names the database: PostgreSQL at URL, or SQLite in DATA_DIR when
+// URL is empty.
+type DB struct {
+	URL string // DATABASE_URL: postgres:// or postgresql://
+}
+
+// Postgres reports whether the data is kept in PostgreSQL.
+func (d DB) Postgres() bool { return d.URL != "" }
+
+// Redacted returns the URL for logs: scheme, user, host, port and
+// database, with the password hidden and without the query, which may
+// hold a password too. It is empty for SQLite.
+func (d DB) Redacted() string {
+	u, err := url.Parse(d.URL)
+	if err != nil || d.URL == "" {
+		return "" // Database refused it
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	return u.Redacted()
+}
+
+// Secrets returns the password of the URL as it is written and decoded,
+// in the user part and in a password query parameter, so error text can
+// be scrubbed of them.
+func (d DB) Secrets() []string {
+	u, err := url.Parse(d.URL)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	add := func(s string) {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	if pw, ok := u.User.Password(); ok {
+		add(pw)
+		// As written: the user part is what comes before the last @ of
+		// the authority, and the password follows its first colon.
+		_, authority, _ := strings.Cut(d.URL, "//")
+		if end := strings.IndexAny(authority, "/?#"); end >= 0 {
+			authority = authority[:end]
+		}
+		if at := strings.LastIndex(authority, "@"); at >= 0 {
+			if _, raw, ok := strings.Cut(authority[:at], ":"); ok {
+				add(raw)
+			}
+		}
+	}
+	for _, pw := range u.Query()["password"] {
+		add(pw)
+	}
+	return out
+}
+
+// Database reads DATABASE_URL and nothing else, so the token command works
+// whatever the other variables hold. Its errors never contain the value.
+func Database(getenv func(string) string) (DB, error) {
+	v := getenv("DATABASE_URL")
+	if v == "" {
+		return DB{}, nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || !strings.Contains(v, "://") {
+		return DB{}, errors.New("DATABASE_URL must be a postgres:// or postgresql:// URL")
+	}
+	return DB{URL: v}, nil
+}
 
 // Load builds a Config from getenv, applying defaults for empty values.
 func Load(getenv func(string) string) (Config, error) {
@@ -87,6 +158,9 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.S3, err = loadS3(getenv); err != nil {
+		return Config{}, err
+	}
+	if cfg.Database, err = Database(getenv); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

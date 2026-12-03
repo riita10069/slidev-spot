@@ -26,9 +26,10 @@ const (
 )
 
 // runToken runs `slidev-spot token <args>` against the store in DATA_DIR,
-// which a running server may be using at the same time. On success stdout
-// gets the token and a newline and nothing else is written; every failure
-// writes exactly one line to stderr. It returns the exit code.
+// or in PostgreSQL when DATABASE_URL is set, which a running server may be
+// using at the same time. On success stdout gets the token and a newline
+// and nothing else is written; every failure writes exactly one line to
+// stderr. It returns the exit code.
 func runToken(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	fail := func(prefix string, code int, msg string) int {
 		// One line, whatever the message holds.
@@ -75,15 +76,24 @@ func runToken(ctx context.Context, args []string, getenv func(string) string, st
 		source = auth.SourceSSO
 	}
 
-	dataDir := config.DataDir(getenv)
-	// Opening a missing database would create an empty one, so a mistyped
-	// DATA_DIR would only say "no account" and leave a stray file behind.
-	db := filepath.Join(dataDir, sqlite.FileName)
-	if _, err := os.Stat(db); err != nil {
-		return fail(prefix, exitFailed, fmt.Sprintf("no database at %s: set DATA_DIR to the server's data directory, or start the server once first", db))
-	}
-	store, err := sqlite.Open(ctx, dataDir)
+	db, err := config.Database(getenv)
 	if err != nil {
+		return fail(prefix, exitFailed, err.Error())
+	}
+	dataDir := config.DataDir(getenv)
+	if !db.Postgres() {
+		// Opening a missing database would create an empty one, so a mistyped
+		// DATA_DIR would only say "no account" and leave a stray file behind.
+		file := filepath.Join(dataDir, sqlite.FileName)
+		if _, err := os.Stat(file); err != nil {
+			return fail(prefix, exitFailed, fmt.Sprintf("no database at %s: set DATA_DIR to the server's data directory, or start the server once first", file))
+		}
+	}
+	store, err := openStore(ctx, db, dataDir)
+	switch {
+	case err != nil && db.Postgres():
+		return fail(prefix, exitFailed, err.Error()) // names the database already
+	case err != nil:
 		return fail(prefix, exitFailed, fmt.Sprintf("open the data in %s: %v", dataDir, err))
 	}
 	defer store.Close()

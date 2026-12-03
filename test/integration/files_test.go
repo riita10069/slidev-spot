@@ -131,13 +131,14 @@ func newDeckFiles(t *testing.T, dataDir string) (*deckFiles, []string) {
 	return f, env
 }
 
-// productEnv is this process's environment without OIDC_*, S3_* and
-// DATA_DIR, so the product starts with SSO off and its deck files in
-// DATA_DIR, plus DATA_DIR=dataDir.
+// productEnv is this process's environment without OIDC_*, S3_*,
+// DATABASE_URL and DATA_DIR, so the product starts with SSO off and its
+// data and deck files in DATA_DIR, plus DATA_DIR=dataDir.
 func productEnv(dataDir string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "OIDC_") && !strings.HasPrefix(kv, "S3_") && !strings.HasPrefix(kv, "DATA_DIR=") {
+		if !strings.HasPrefix(kv, "OIDC_") && !strings.HasPrefix(kv, "S3_") &&
+			!strings.HasPrefix(kv, "DATABASE_URL=") && !strings.HasPrefix(kv, "DATA_DIR=") {
 			env = append(env, kv)
 		}
 	}

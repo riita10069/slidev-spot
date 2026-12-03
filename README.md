@@ -77,6 +77,7 @@ Everything is set with environment variables.
 | `PORT` | `3000` | Port of the app origin: the UI and the API. |
 | `DECKS_PORT` | `3001` | Port of the decks origin, which serves the deck SPAs. Must differ from `PORT`. |
 | `DATA_DIR` | `/data` in the image, `./data` for the bare binary | Directory for the SQLite database and the deck files. |
+| `DATABASE_URL` | none (SQLite in `DATA_DIR`) | A `postgres://` or `postgresql://` URL of a PostgreSQL database to keep the data in instead of the SQLite file in `DATA_DIR`, which then holds only the deck files. slidev-spot applies its migrations at start, and exits with one line when the database cannot be reached. Logged with the password hidden and without the query. |
 | `PUBLIC_URL` | `http://localhost:$PORT` | URL of the app origin as browsers reach it (an absolute `http` or `https` URL). |
 | `DECKS_URL` | `http://localhost:$DECKS_PORT` | URL of the decks origin as browsers reach it. Must be a different origin from `PUBLIC_URL`. |
 | `ADMIN_USERNAME` | none; required on the first start | Username of the first admin: 1 to 64 of `a-z`, `0-9`, `.`, `_`, `-` (uppercase letters are lowercased). Used only while there is no admin. |
@@ -284,7 +285,7 @@ per call with the tool and the user ID only, never the arguments or the token.
 ### Tokens from the command line
 
 The binary also makes a personal API token without a browser, for a script or an AI agent. It writes to the database in `DATA_DIR`
-(default `./data`) directly, while the server keeps running, and reads no other variable. In the container:
+(default `./data`), or in PostgreSQL when `DATABASE_URL` is set, directly, while the server keeps running, and reads no other variable. In the container:
 
 ```sh
 docker exec <container> /slidev-spot token create --user admin --name my-agent
@@ -296,7 +297,7 @@ Standard output is the token and a newline, nothing else, so `T=$(...)` captures
 and, as with the Settings screen, only its hash is stored. The token acts as that user.
 `--name` labels it in `GET /api/tokens` and on the Settings screen, where the user can revoke it. A local account and an SSO account can have the same name: then add
 `--local` or `--sso`. An SSO account exists only after its first sign-in. Every failure is one line on standard error, with exit code `2` for
-a wrong command line and `1` otherwise (no such account, an invalid `--name`, no database in `DATA_DIR`).
+a wrong command line and `1` otherwise (no such account, an invalid `--name`, no database in `DATA_DIR`, a `DATABASE_URL` that cannot be used or reached).
 
 ### How the decks origin serves a deck
 

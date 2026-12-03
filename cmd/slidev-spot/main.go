@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -26,6 +27,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
+	"github.com/riita10069/slidev-spot/internal/store/postgres"
 	"github.com/riita10069/slidev-spot/internal/store/s3"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
 	"github.com/riita10069/slidev-spot/internal/web"
@@ -57,14 +59,9 @@ func run(start time.Time, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Before the store, so a bucket that cannot be reached stops the
-	// start in one line, before the first admin is created.
-	deckFiles, err := openFiles(ctx, cfg)
-	if err != nil {
-		return err
-	}
-
-	store, err := sqlite.Open(ctx, cfg.DataDir)
+	// Before anything else, so a database that cannot be reached stops the
+	// start in one line. Opening also migrates.
+	store, err := openStore(ctx, cfg.Database, cfg.DataDir)
 	if err != nil {
 		return err
 	}
@@ -73,6 +70,13 @@ func run(start time.Time, log *slog.Logger) error {
 			log.Error("close store", "err", err)
 		}
 	}()
+
+	// Before the first admin is created, so a bucket that cannot be
+	// reached stops the start in one line.
+	deckFiles, err := openFiles(ctx, cfg)
+	if err != nil {
+		return err
+	}
 
 	users, err := auth.New(store, identity.DefaultCost, time.Now)
 	if err != nil {
@@ -173,6 +177,11 @@ func run(start time.Time, log *slog.Logger) error {
 		"decks_url", cfg.DecksURL,
 		"data_dir", cfg.DataDir,
 	}
+	if cfg.Database.Postgres() {
+		attrs = append(attrs, "database", "postgres", "database_url", cfg.Database.Redacted())
+	} else {
+		attrs = append(attrs, "database", "sqlite")
+	}
 	if cfg.S3.Enabled() {
 		// Never the access key or the secret.
 		attrs = append(attrs, "files", "s3", "s3_endpoint", cfg.S3.Endpoint, "s3_bucket", cfg.S3.Bucket)
@@ -187,6 +196,40 @@ func run(start time.Time, log *slog.Logger) error {
 	}
 	log.Info("ready", append(attrs, "startup_ms", time.Since(start).Milliseconds())...)
 	return serve(ctx, log, &ready, origins)
+}
+
+// repository is what the server needs of the store: *sqlite.Store or
+// *postgres.Store.
+type repository interface {
+	auth.Repository
+	decks.Repository
+	oauth.Repository
+	Ping(ctx context.Context) error
+	Close() error
+}
+
+// openStore opens and migrates PostgreSQL when db names it, and otherwise
+// the SQLite file in dataDir. An error opening PostgreSQL is one line that
+// names the database without its password.
+func openStore(ctx context.Context, db config.DB, dataDir string) (repository, error) {
+	if !db.Postgres() {
+		s, err := sqlite.Open(ctx, dataDir)
+		if err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	s, err := postgres.Open(ctx, db.URL)
+	if err != nil {
+		// postgres.Open already leaves its password out; this also
+		// catches it as written in the URL, should a driver repeat that.
+		msg := err.Error()
+		for _, secret := range db.Secrets() {
+			msg = strings.ReplaceAll(msg, secret, "xxxxx")
+		}
+		return nil, fmt.Errorf("cannot reach PostgreSQL at %s: %s", db.Redacted(), strings.Join(strings.Fields(msg), " "))
+	}
+	return s, nil
 }
 
 // s3CheckTimeout bounds the startup check of the bucket.

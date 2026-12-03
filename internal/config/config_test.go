@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -274,5 +275,79 @@ func TestLoadS3(t *testing.T) {
 				t.Fatalf("Load().S3 = %+v (enabled %v), want %+v", got.S3, got.S3.Enabled(), tt.want)
 			}
 		})
+	}
+}
+
+func TestDatabase(t *testing.T) {
+	const pw = "db-Secret-pw"
+	for _, tt := range []struct {
+		name, url, wantErr string
+	}{
+		{name: "unset keeps SQLite"},
+		{name: "postgres", url: "postgres://spot:" + pw + "@127.0.0.1:5432/spot?sslmode=disable"},
+		{name: "postgresql", url: "postgresql://spot@db.example.com/spot"},
+		{name: "socket in the query", url: "postgres:///spot?host=/run/postgresql"},
+		{name: "another scheme", url: "mysql://spot:" + pw + "@127.0.0.1/spot", wantErr: "DATABASE_URL must be"},
+		{name: "key=value pairs", url: "host=127.0.0.1 password=" + pw, wantErr: "DATABASE_URL must be"},
+		{name: "no slashes", url: "postgres:" + pw, wantErr: "DATABASE_URL must be"},
+		{name: "unparsable", url: "postgres://spot:" + pw + "@127.0.0.1:x/spot", wantErr: "DATABASE_URL must be"},
+		{name: "bad escape", url: "postgres://spot:" + pw + "%zz@127.0.0.1/spot", wantErr: "DATABASE_URL must be"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			vars := map[string]string{"DATABASE_URL": tt.url}
+			got, err := Database(env(vars))
+			_, loadErr := Load(env(vars))
+			for _, e := range []error{err, loadErr} {
+				if e != nil && strings.Contains(e.Error(), pw) {
+					t.Fatalf("error %q contains the password", e)
+				}
+			}
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || loadErr == nil || loadErr.Error() != err.Error() {
+					t.Fatalf("Database() = %v, Load() = %v; want %q from both", err, loadErr, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || loadErr != nil {
+				t.Fatalf("Database() = %v, Load() = %v", err, loadErr)
+			}
+			if got.URL != tt.url || got.Postgres() != (tt.url != "") {
+				t.Fatalf("Database() = %+v (postgres %v)", got, got.Postgres())
+			}
+		})
+	}
+	// Like DataDir, it reads nothing else.
+	broken := map[string]string{"PORT": "nope", "DATABASE_URL": "postgres://h/db"}
+	if got, err := Database(env(broken)); err != nil || got.URL != "postgres://h/db" {
+		t.Errorf("Database() = %+v, %v beside a bad PORT", got, err)
+	}
+}
+
+func TestDBRedactedAndSecrets(t *testing.T) {
+	for _, tt := range []struct {
+		url, redacted string
+		secrets       []string
+	}{
+		{"", "", nil},
+		{"postgres://127.0.0.1:5432/spot", "postgres://127.0.0.1:5432/spot", nil},
+		{"postgres://spot@db/spot", "postgres://spot@db/spot", nil},
+		{"postgres://spot:pw-one@127.0.0.1:5432/spot?sslmode=disable", "postgres://spot:xxxxx@127.0.0.1:5432/spot", []string{"pw-one"}},
+		{"postgresql://spot:p%40ss%2Fw@db.example.com/spot#x", "postgresql://spot:xxxxx@db.example.com/spot", []string{"p@ss/w", "p%40ss%2Fw"}},
+		{"postgres://spot@db/spot?password=pw-two&sslmode=require", "postgres://spot@db/spot", []string{"pw-two"}},
+		{"postgres://u:a@b@db?password=a%26b", "postgres://u:xxxxx@db", []string{"a@b", "a&b"}},
+	} {
+		d := DB{URL: tt.url}
+		got := d.Redacted()
+		if got != tt.redacted {
+			t.Errorf("Redacted(%q) = %q, want %q", tt.url, got, tt.redacted)
+		}
+		for _, s := range tt.secrets {
+			if strings.Contains(got, s) {
+				t.Errorf("Redacted(%q) = %q has the password", tt.url, got)
+			}
+		}
+		if secrets := d.Secrets(); !slices.Equal(secrets, tt.secrets) {
+			t.Errorf("Secrets(%q) = %q, want %q", tt.url, secrets, tt.secrets)
+		}
 	}
 }
