@@ -292,7 +292,7 @@ export SLIDEV_SPOT_TOKEN=<token>
 npx http://localhost:3000/cli/slidev-spot.tgz publish .
 ```
 
-It prints the deck's page in the app (`http://localhost:3000/decks/<id>`), after a line on standard error that names the deck and says whether it was new or replaced your deck of that name. The CLI itself needs only Node.js 22 or later: it has no
+It prints the deck's page in the app (`http://localhost:3000/decks/<id>`), after a line on standard error that names the deck and says whether it made a new deck or a new version of your deck of that name, and which version. The CLI itself needs only Node.js 22 or later: it has no
 runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs Slidev, see below). Do not run plain `npx slidev-spot`: the CLI is not on npm yet (#11), and `npx` would
 fetch and run whatever package has that name on the npm registry. `npx` caches the tarball by its URL; after upgrading the server,
 run `npm cache npx rm` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
@@ -325,12 +325,13 @@ The build's output, both of its streams, goes to standard error, and it does not
 | `-h`, `--help` | Show the help (with `--json`: `{"help": "..."}`); so does the command `help`. |
 
 A flag beats its variable, and an empty value counts as not given. Without `--json`, success prints the deck's URL on standard output
-(alone, so `URL=$(...)` captures it) and one line on standard error, `slidev-spot: published "<title>" as the new deck <name>` or
-`slidev-spot: published "<title>", replacing your deck <name>`; a failure prints one line, `slidev-spot: <message>`, on standard error.
-With `--json` (`created` is `false` when the publish replaced your deck of that name):
+(alone, so `URL=$(...)` captures it) and one line on standard error, `slidev-spot: published "<title>" as the new deck <name> (version 1)` or
+`slidev-spot: published "<title>" as version <n> of your deck <name>`; a failure prints one line, `slidev-spot: <message>`, on standard error.
+With `--json` (`created` is `false` when the publish added a new version to your deck of that name; `version` is the version it made, `1` for a
+new deck):
 
 ```json
-{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true}
+{"id":"3f2a9c1e5b7d4a60","name":"my-talk","title":"My talk","url":"http://localhost:3000/decks/3f2a9c1e5b7d4a60","created":true,"version":1}
 {"error":{"code":"invalid_token","message":"http://localhost:3000 refused the token; it may have been revoked: ..."}}
 ```
 
@@ -349,7 +350,7 @@ The exit code is `0` on success, `2` for a command line it cannot run, and `1` f
 | 1 | `dist_changed` | A file in the dist changed while it was being packed. |
 | 1 | `unreadable`, `unwritable` | A file of the deck cannot be read, or the archive cannot be written to the temporary directory (`TMPDIR`). |
 | 1 | `unreachable` | No answer from the server. |
-| 1 | `unexpected_response` | An answer that is not a slidev-spot server's, a redirect included (it is not followed). |
+| 1 | `unexpected_response` | An answer that is not a slidev-spot server's, a redirect included (it is not followed), or a publish answer without the deck's `version` (a server from before versions). |
 | 1 | the server's code | The server refused the upload: `invalid_token`, `unauthenticated`, `invalid_name`, `forbidden`, `missing_slides`, `too_large`, `invalid_request`, `internal` and any other code of the [API](#api), passed on as it is. |
 | 1 | `internal` | Anything else that went wrong in the CLI; its message is the JavaScript error as it is, in English. |
 
@@ -495,7 +496,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
    | `smoke.test.ts` | `/healthz`, the admin signing in on the sign-in screen and with `POST /api/session`, a wrong password |
    | `auth.test.ts` | Sign-out ending the session, `/signin?next=` and back, SSO through the test IdP (`/api/me` has `source` `sso`, the IdP's groups show for the admin) |
    | `tokens.test.ts` | A token made on `/settings` (shown once, works as Bearer), with `POST /api/tokens` (revoked: `401 invalid_token`), with the binary's `token create` |
-   | `publish.test.ts` | The CLI's `publish <dir> --prebuilt <dist>` (the deck's URL alone on stdout, `published ... as the new deck` on stderr, the deck in `GET /api/decks`, `replacing your deck` the second time), `POST /api/decks` 201 and 200 |
+   | `publish.test.ts` | The CLI's `publish <dir> --prebuilt <dist>` (the deck's URL alone on stdout, `published ... as the new deck ... (version 1)` on stderr, the deck in `GET /api/decks`, `as version 2 of your deck` the second time), `POST /api/decks` 201 and 200 |
    | `view.test.ts` | `/decks/<id>` framing the decks origin with the deck's content visible inside the frame, timed as `deck_open_seconds` |
    | `search.test.ts` | Japanese substrings and English parts of words, and tags, on the home page (`/?q=`, `/?tag=`), in `GET /api/decks` with snippets and with the CLI's `search` |
    | `permissions.test.ts` | The permission matrix: user B's deck with a unique title, word, tag and file, tried every way in by user A with a cookie or a token, signed out and with a revoked token: the home page, `/?q=`, `/?tag=`, `/decks/<id>`; `GET /api/decks`, `?q=`, `?tag=`, `/api/decks/<id>`; the CLI's `search` (the callers without a cookie); the decks origin with the caller's credentials alone (nothing, the app's session cookie or a Bearer token), with A's decks cookie and with a forged or expired `spot_grant`. Nothing shows the deck's title, word, tag, name or id (except what the caller sent); a request naming the deck (its word, tag or id) answers as the same request about a value no deck has, and the decks origin answers every one with the `404` of a missing deck and no `Set-Cookie`. The rows are data (way in, caller, check), so a new way in is a new row; a failure names both |

@@ -27,6 +27,14 @@ describe("messages", () => {
     assert.equal(translator("en")("unknown_option", { option: "--x" }), "unknown option --x (see slidev-spot --help)");
     assert.match(translator("ja")("unknown_option", { option: "--x" }), /^--x という option/);
   });
+
+  it("names the version a publish made, in both languages", () => {
+    const params = { title: "Q4", name: "q4", version: "2" };
+    assert.equal(translator("en")("published_new", { ...params, version: "1" }), 'published "Q4" as the new deck q4 (version 1)');
+    assert.equal(translator("en")("published_replaced", params), 'published "Q4" as version 2 of your deck q4');
+    assert.equal(translator("ja")("published_new", { ...params, version: "1" }), "「Q4」を新しい資料 q4 (版 1) として置きました");
+    assert.equal(translator("ja")("published_replaced", params), "「Q4」を、あなたの資料 q4 の版 2 として置きました");
+  });
 });
 
 describe("pickLang", () => {

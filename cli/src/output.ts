@@ -1,5 +1,6 @@
 // What the CLI prints. Text mode: the deck's URL (publish, after one line on
-// stderr saying what was published and whether it replaced a deck) or the
+// stderr saying what was published, as which version, and whether it was a
+// new deck or a new version of one of the user's decks) or the
 // decks found (search) on stdout, or one error line on stderr. --json: exactly one JSON object on stdout and nothing of the
 // CLI's own on stderr, so an agent can parse stdout whatever happened
 // (--help --json gives {"help": "..."}). In both modes the output of the
@@ -20,8 +21,11 @@ export interface Published {
   title: string;
   url: string;
   // false when the name was already taken by one of the user's decks, which
-  // this publish replaced (the server answered 200, not 201).
+  // this publish gave a new version (the server answered 200, not 201).
   created: boolean;
+  // The version this publish made: 1 for a new deck, the next number for a
+  // deck published again. Earlier versions stay on the server.
+  version: number;
 }
 
 // A deck that search found. snippet: the text around the first match in its
@@ -52,8 +56,8 @@ export class CliError extends Error {
 // note: the localized line saying what was published, for text mode.
 export function printPublished(io: Streams, json: boolean, deck: Published, note: string): void {
   if (json) {
-    const { id, name, title, url, created } = deck;
-    io.stdout.write(JSON.stringify({ id, name, title, url, created }) + "\n");
+    const { id, name, title, url, created, version } = deck;
+    io.stdout.write(JSON.stringify({ id, name, title, url, created, version }) + "\n");
   } else {
     io.stderr.write(`slidev-spot: ${oneLine(note)}\n`);
     io.stdout.write(deck.url + "\n");

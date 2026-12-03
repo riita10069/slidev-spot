@@ -197,8 +197,16 @@ export async function run(argv: readonly string[], io: IO): Promise<number> {
     }
     const deck = await publish(resolvePublish(command, io.env, io.cwd, t), t, { env: io.env, stderr: io.stderr, json });
     // The server echoes the name, which could be a token typed as --name.
-    const shown = { id: masked(deck.id), name: masked(deck.name), title: masked(deck.title), url: masked(deck.url), created: deck.created };
-    printPublished(io, json, shown, t(shown.created ? "published_new" : "published_replaced", { title: shown.title, name: shown.name }));
+    const shown = {
+      id: masked(deck.id),
+      name: masked(deck.name),
+      title: masked(deck.title),
+      url: masked(deck.url),
+      created: deck.created,
+      version: deck.version,
+    };
+    const params = { title: shown.title, name: shown.name, version: String(shown.version) };
+    printPublished(io, json, shown, t(shown.created ? "published_new" : "published_replaced", params));
     return 0;
   } catch (err) {
     // Anything unexpected is still reported in the chosen shape.

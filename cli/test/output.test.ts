@@ -12,7 +12,7 @@ function streams(): Streams & { out: string; err: string } {
   return s;
 }
 
-const deck = { id: "d1", name: "q4", title: "Q4 pitch", url: "https://spot.example.com/decks/d1", created: true };
+const deck = { id: "d1", name: "q4", title: "Q4 pitch", url: "https://spot.example.com/decks/d1", created: true, version: 1 };
 
 describe("output", () => {
   it("prints the deck URL in text mode, after the note in one line on stderr", () => {
@@ -22,13 +22,13 @@ describe("output", () => {
     assert.equal(s.err, "slidev-spot: published Q4 pitch\n");
   });
 
-  it("prints exactly {id,name,title,url,created} with --json, and no note", () => {
+  it("prints exactly {id,name,title,url,created,version} with --json, and no note", () => {
     const s = streams();
-    for (const created of [true, false]) {
+    for (const [created, version] of [[true, 1], [false, 7]] as const) {
       s.out = "";
-      printPublished(s, true, { ...deck, created, extra: "x" } as typeof deck, "a note");
+      printPublished(s, true, { ...deck, created, version, extra: "x" } as typeof deck, "a note");
       assert.equal(s.out.split("\n").length, 2);
-      assert.deepEqual(JSON.parse(s.out), { ...deck, created });
+      assert.deepEqual(JSON.parse(s.out), { ...deck, created, version });
     }
     assert.equal(s.err, "");
   });
