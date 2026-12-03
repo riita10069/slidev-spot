@@ -234,7 +234,26 @@ func TestPageGatePublicDeck(t *testing.T) {
 			t.Errorf("GET /decks/%s signed out = %d %q %q", id, r.status, r.header.Get("Location"), r.body)
 		}
 	}
-	for _, p := range []string{"/decks/" + pub.ID + "/x", "/decks/" + pub.ID + ".js", "/decks"} {
+	// A public deck's version pages are served too, for versions it has.
+	want(t, f.publish(alice, deckForm(t, "talk", "# Talk again")...), http.StatusOK, "")
+	for _, p := range []string{"/decks/" + pub.ID + "/versions/1", "/decks/" + pub.ID + "/versions/2", "/DECKS/" + pub.ID + "/Versions/2/"} {
+		if r := f.sendWith("GET", p, nil, "", nil); r.status != http.StatusOK || r.body != index {
+			t.Errorf("GET %s signed out = %d %q, want the index", p, r.status, r.header.Get("Location"))
+		}
+	}
+	// A version it does not have, and any version page of a hidden or
+	// missing deck, get the same redirect as any other page.
+	for _, p := range []string{
+		"/decks/" + pub.ID + "/versions/3", "/decks/" + pub.ID + "/versions/0", "/decks/" + pub.ID + "/versions/01",
+		"/decks/" + pub.ID + "/versions/x", "/decks/" + priv.ID + "/versions/1", "/decks/" + missingDeck + "/versions/1",
+	} {
+		r := f.sendWith("GET", p, nil, "", nil)
+		if r.status != http.StatusFound || r.header.Get("Location") != signInFor(p[1:]) || r.body != "" {
+			t.Errorf("GET %s signed out = %d %q, want the redirect", p, r.status, r.header.Get("Location"))
+		}
+	}
+	for _, p := range []string{"/decks/" + pub.ID + "/x", "/decks/" + pub.ID + ".js", "/decks", "/decks/" + pub.ID + "/versions",
+		"/decks/" + pub.ID + "/versions/1/x", "/decks/" + pub.ID + "/versions/1.js"} {
 		if r := f.sendWith("GET", p, nil, "", nil); r.status != http.StatusFound {
 			t.Errorf("GET %s signed out = %d, want the redirect", p, r.status)
 		}
@@ -249,5 +268,112 @@ func TestPageGatePublicDeck(t *testing.T) {
 	want(t, f.bearer("PUT", "/api/decks/"+pub.ID+"/visibility", map[string]any{"level": "private"}, alice), http.StatusOK, "")
 	if r := f.sendWith("GET", "/decks/"+pub.ID, nil, "", nil); r.status != http.StatusFound {
 		t.Errorf("GET a deck made private signed out = %d, want the redirect", r.status)
+	}
+}
+
+// The version routes follow the deck's visibility as GET /api/decks/{id}
+// does: a group member and a signed-out viewer of a public deck read them,
+// and for anyone else every version URL of a hidden deck answers as the same
+// URL of a deck that does not exist (SC-004).
+func TestVersionsFollowVisibility(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	alice, bob, _ := f.usersWithTokens()
+	f.createUser(f.signIn(adminName, adminPassword), "carol", "carol-password", "user")
+	carolSession := f.signIn("carol", "carol-password")
+	d := decodeDeck(t, f.publish(alice, deckForm(t, "plans", "# Plans one")...))
+	want(t, f.publish(alice, deckForm(t, "plans", "# Plans two")...), http.StatusOK, "")
+	owner := mustUser(t, f, "alice")
+	team := f.group("team", owner, mustUser(t, f, "bob"))
+	base := "/api/decks/" + d.ID
+	suffixes := []string{"/versions", "/versions/1", "/versions/2", "/versions/3", "/versions/0", "/versions/01", "/versions/x"}
+
+	// sameAsMissing checks that every version URL of the deck answers the
+	// caller as the same URL of a missing deck.
+	sameAsMissing := func(who string, get func(string) reply) {
+		t.Helper()
+		for _, s := range suffixes {
+			hidden, missing := get(base+s), get("/api/decks/"+missingDeck+s)
+			if hidden.status != missing.status || hidden.body != missing.body ||
+				hidden.header.Get("Content-Type") != missing.header.Get("Content-Type") || len(hidden.header.Values("Set-Cookie")) != 0 {
+				t.Errorf("%s GET %s = %d %s, a missing deck %d %s", who, s, hidden.status, hidden.body, missing.status, missing.body)
+			}
+			if hidden.status != http.StatusNotFound && hidden.status != http.StatusUnauthorized {
+				t.Errorf("%s GET %s = %d, want 404 or 401", who, s, hidden.status)
+			}
+		}
+	}
+	asBob := func(p string) reply { return f.bearer("GET", p, nil, bob) }
+	asCarol := func(p string) reply { return f.send("GET", p, nil, carolSession) }
+	signedOut := func(p string) reply { return f.sendWith("GET", p, nil, "", nil) }
+
+	// Private: only alice.
+	sameAsMissing("bob", asBob)
+	sameAsMissing("signed out", signedOut)
+	want(t, asBob(base+"/versions/1"), http.StatusNotFound, errBody("not_found"))
+	want(t, signedOut(base+"/versions/1"), http.StatusUnauthorized, errBody("unauthenticated"))
+
+	// Groups: bob, a member, reads them; carol and the signed-out do not.
+	if err := f.decks.SetVisibility(t.Context(), owner, d.ID, decks.VisibilityGroups, []int64{team.ID}); err != nil {
+		t.Fatal(err)
+	}
+	list := decodeVersions(t, asBob(base+"/versions")).Versions
+	if len(list) != 2 || list[0].Version != 2 || !list[0].Latest || list[1].Title != "Plans one" || list[1].PublishedBy != "alice" {
+		t.Errorf("bob's versions = %+v", list)
+	}
+	r := asBob(base + "/versions/1")
+	want(t, r, http.StatusOK, "")
+	v := decodeDeck(t, r)
+	if g, ok := f.grantOf(v.FrameURL); v.Title != "Plans one" || v.Version != 1 || v.Latest != 2 || v.Owner || v.Visibility != nil ||
+		!ok || g.Version != 1 || g.OwnerID != owner.ID || g.UserID != mustUser(t, f, "bob").ID {
+		t.Errorf("bob's version 1 = %s, grant %+v %v", r.body, g, ok)
+	}
+	if strings.Contains(r.body, "visibility") {
+		t.Errorf("bob's version shows the visibility: %s", r.body)
+	}
+	sameAsMissing("carol", asCarol)
+	sameAsMissing("signed out", signedOut)
+	// Seeing a deck is not owning it.
+	want(t, f.bearer("POST", base+"/rollback", map[string]any{"version": 1}, bob), http.StatusNotFound, errBody("not_found"))
+
+	// Public: signed out reads them too, with a grant for no one.
+	if err := f.decks.SetVisibility(t.Context(), owner, d.ID, decks.VisibilityPublic, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range []string{"", "not-a-session"} {
+		list := decodeVersions(t, f.sendWith("GET", base+"/versions", nil, session, nil)).Versions
+		if len(list) != 2 || list[1].URL != appURL+"/decks/"+d.ID+"/versions/1" || list[0].PublishedAt == "" {
+			t.Errorf("signed-out versions = %+v", list)
+		}
+		// No username reaches a signed-out reader.
+		if r := f.sendWith("GET", base+"/versions", nil, session, nil); strings.Contains(r.body, "publishedBy") || strings.Contains(r.body, "alice") {
+			t.Errorf("signed-out versions name the publisher: %s", r.body)
+		}
+		r := f.sendWith("GET", base+"/versions/1", nil, session, nil)
+		want(t, r, http.StatusOK, "")
+		v := decodeDeck(t, r)
+		if g, ok := f.grantOf(v.FrameURL); v.Title != "Plans one" || v.Version != 1 || v.Owner || !ok || g.Version != 1 || g.UserID != 0 || g.LinkID != 0 {
+			t.Errorf("signed-out version 1 = %s, grant %+v %v", r.body, g, ok)
+		}
+		if strings.Contains(r.body, "visibility") || strings.Contains(r.body, `"owner":true`) {
+			t.Errorf("signed-out version shows the owner's view: %s", r.body)
+		}
+		// A version it does not have, or a malformed number, is the one 401.
+		for _, n := range []string{"3", "0", "x"} {
+			want(t, f.sendWith("GET", base+"/versions/"+n, nil, session, nil), http.StatusUnauthorized, errBody("unauthenticated"))
+		}
+	}
+	// Near misses stay behind the session check, and only GET passes.
+	for _, p := range []string{base + "/versions/", base + "/versions/1/", base + "/Versions", base + "/versions/1/x", base + "/x/1", base + "/rollback",
+		"/api/decks/x%2Fversions/1", "/api/decks/" + d.ID + "%2Fversions", "/api/decks/" + d.ID + "/versions%2F1"} {
+		want(t, signedOut(p), http.StatusUnauthorized, errBody("unauthenticated"))
+	}
+	for _, m := range []string{"HEAD", "POST", "PUT", "DELETE"} {
+		if r := f.send(m, base+"/versions/1", nil, ""); r.status != http.StatusUnauthorized {
+			t.Errorf("%s version signed out = %d", m, r.status)
+		}
+	}
+	want(t, f.send("POST", base+"/rollback", map[string]any{"version": 1}, carolSession), http.StatusNotFound, errBody("not_found"))
+	if got := decodeDeck(t, f.bearer("GET", base, nil, alice)); got.Version != 2 {
+		t.Errorf("refused rollbacks changed the deck: %+v", got)
 	}
 }

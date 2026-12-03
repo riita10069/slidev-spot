@@ -145,6 +145,7 @@ func TestPageGate(t *testing.T) {
 		{"root", "GET", "/", "", 302, "/signin", ""},
 		{"index.html", "GET", "/index.html", "", 302, "/signin", ""},
 		{"SPA route", "GET", "/decks/abc", "", 302, "/signin?next=%2Fdecks%2Fabc", ""},
+		{"version page", "GET", "/decks/abc/versions/1", "", 302, "/signin?next=%2Fdecks%2Fabc%2Fversions%2F1", ""},
 		{"missing SPA route", "GET", "/no/such/page", "", 302, "/signin?next=%2Fno%2Fsuch%2Fpage", ""},
 		{"admin", "GET", "/admin", "", 302, "/signin?next=%2Fadmin", ""},
 		{"query is not echoed", "GET", "/decks/abc?next=//evil.example", "", 302, "/signin?next=%2Fdecks%2Fabc", ""},

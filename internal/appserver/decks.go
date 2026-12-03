@@ -34,19 +34,22 @@ const maxQueryBytes = 1024
 // reader sees (the markup left out) around the first match. Owner says
 // whether the caller owns the deck; Visibility, only for the owner, is who
 // else may see it. Version is the number of the latest version, so a
-// publish answers the number of the version it added.
+// publish answers the number of the version it added; on the view of one
+// version (GET /api/decks/{id}/versions/{n}) it is that version's number,
+// and LatestVersion, only there, the latest one's.
 type deckJSON struct {
-	ID         string          `json:"id"`
-	Name       string          `json:"name"`
-	Title      string          `json:"title"`
-	Tags       []string        `json:"tags"`
-	Version    int             `json:"version"`
-	URL        string          `json:"url"`
-	FrameURL   string          `json:"frameUrl,omitempty"`
-	UpdatedAt  string          `json:"updatedAt"`
-	Snippet    string          `json:"snippet,omitempty"`
-	Owner      bool            `json:"owner"`
-	Visibility *visibilityJSON `json:"visibility,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Title         string          `json:"title"`
+	Tags          []string        `json:"tags"`
+	Version       int             `json:"version"`
+	LatestVersion int             `json:"latestVersion,omitempty"`
+	URL           string          `json:"url"`
+	FrameURL      string          `json:"frameUrl,omitempty"`
+	UpdatedAt     string          `json:"updatedAt"`
+	Snippet       string          `json:"snippet,omitempty"`
+	Owner         bool            `json:"owner"`
+	Visibility    *visibilityJSON `json:"visibility,omitempty"`
 }
 
 // toDeckJSON shows d to caller; the deck's groups are read only for the

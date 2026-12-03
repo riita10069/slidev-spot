@@ -123,9 +123,10 @@ const signInPath = "/signin"
 // redirected to /signin, with next= that page's own path for app pages
 // other than home (never its query; files and dotfiles get a plain
 // /signin; see signInFor), so the answer tells nothing about which pages
-// exist; the one exception is the page of a public deck (see
-// publicDeckPage), served to them as to anyone, while a hidden or missing
-// deck's page gets the same redirect as any other; and /s/<token>, the page
+// exist; the one exception is the page of a public deck and the page of
+// each of its versions (see publicDeckPage; the UI's version page is still to
+// come), served to them as to anyone, while a hidden or missing deck's pages
+// get the same redirect as any other; and /s/<token>, the page
 // of a share link, served to everyone without looking at the token (see
 // sharedPage);
 // /signin itself is served to them, and redirects a signed-in visitor to /.
@@ -222,17 +223,23 @@ func signInFor(name string) string {
 }
 
 // publicDeckPage reports whether the page name (cleaned, without the leading
-// slash) is decks/<id> (the prefix in any case, as the UI's router matches
-// it) of a deck the signed-out viewer may see: a public one.
+// slash) is decks/<id> or decks/<id>/versions/<n> (the fixed elements in any
+// case, as the UI's router matches paths) of a deck the signed-out viewer may
+// see, a public one, and for a version page of a version it has.
 func (a *api) publicDeckPage(ctx context.Context, name string) (bool, error) {
-	if len(name) <= len("decks/") || !strings.EqualFold(name[:len("decks/")], "decks/") {
+	rest, ok := cutPrefixFold(name, "decks/")
+	if !ok {
 		return false, nil
 	}
-	id := name[len("decks/"):]
-	if strings.Contains(id, "/") {
+	var err error
+	switch parts := strings.Split(rest, "/"); {
+	case len(parts) == 1 && parts[0] != "":
+		_, err = a.decks.Get(ctx, decks.Viewer{}, parts[0])
+	case len(parts) == 3 && parts[0] != "" && strings.EqualFold(parts[1], "versions"):
+		_, _, err = a.deckVersion(ctx, decks.Viewer{}, parts[0], parts[2])
+	default:
 		return false, nil
 	}
-	_, err := a.decks.Get(ctx, decks.Viewer{}, id)
 	if errors.Is(err, decks.ErrNotFound) {
 		return false, nil
 	}
