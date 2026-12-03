@@ -83,8 +83,11 @@ test-timed:
 # TEST_S3_REGION), each product start in a fresh bucket on that
 # S3-compatible server. Every run is labelled and all of them run; it fails
 # when any did. With TEST_S3_ENDPOINT it also runs the deck files contract
-# on that server, in a fresh bucket per test. -count=1: the result depends
-# on the binary and the server, which the test cache does not track.
+# on that server, in a fresh bucket per test. With TEST_DATABASE_URL (a
+# PostgreSQL 15 or later with ICU and pg_trgm, whose user may create
+# databases) it also runs the PostgreSQL store's tests, each in a fresh
+# database spot_test_<random> dropped at its end. -count=1: the result depends on the binary and the
+# servers, which the test cache does not track.
 integration_files := volume $(if $(TEST_S3_ENDPOINT),s3)
 test-integration: build
 	@failed=; for files in $(integration_files); do \
@@ -96,6 +99,9 @@ test-integration: build
 	if [ -n "$$failed" ]; then echo "== integration tests failed with deck files on:$$failed"; exit 1; fi
 ifdef TEST_S3_ENDPOINT
 	go test -count=1 -tags integration ./internal/store/s3/...
+endif
+ifdef TEST_DATABASE_URL
+	go test -count=1 -tags integration ./internal/store/postgres/...
 endif
 
 # The end-to-end tests (test/e2e/harness/run.ts): builds the product, starts
