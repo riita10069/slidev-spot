@@ -1,6 +1,7 @@
 package appserver
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -9,7 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/identity"
 )
 
 // maxPublishBytes caps the whole multipart body of a publish; a variable so
@@ -28,31 +31,49 @@ const maxQueryBytes = 1024
 // the deck's page in the app (/decks/<id> on PUBLIC_URL). FrameURL, only
 // on GET /api/decks/{id}, opens the deck's SPA on the decks origin with a
 // fresh grant. Snippet, only on a list with q, is the slides.md text a
-// reader sees (the markup left out) around the first match.
+// reader sees (the markup left out) around the first match. Owner says
+// whether the caller owns the deck; Visibility, only for the owner, is who
+// else may see it.
 type deckJSON struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Title     string   `json:"title"`
-	Tags      []string `json:"tags"`
-	URL       string   `json:"url"`
-	FrameURL  string   `json:"frameUrl,omitempty"`
-	UpdatedAt string   `json:"updatedAt"`
-	Snippet   string   `json:"snippet,omitempty"`
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Title      string          `json:"title"`
+	Tags       []string        `json:"tags"`
+	URL        string          `json:"url"`
+	FrameURL   string          `json:"frameUrl,omitempty"`
+	UpdatedAt  string          `json:"updatedAt"`
+	Snippet    string          `json:"snippet,omitempty"`
+	Owner      bool            `json:"owner"`
+	Visibility *visibilityJSON `json:"visibility,omitempty"`
 }
 
-func (a *api) toDeckJSON(d decks.Deck) deckJSON {
+// toDeckJSON shows d to caller; the deck's groups are read only for the
+// owner of a groups deck.
+func (a *api) toDeckJSON(ctx context.Context, caller identity.User, d decks.Deck) (deckJSON, error) {
 	tags := d.Tags
 	if tags == nil {
 		tags = []string{}
 	}
-	return deckJSON{
+	out := deckJSON{
 		ID:        d.ID,
 		Name:      d.Name,
 		Title:     d.Title,
 		Tags:      tags,
 		URL:       a.publicURL + "/decks/" + d.ID,
 		UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339),
+		Owner:     caller.ID > 0 && caller.ID == d.OwnerID,
 	}
+	if out.Owner {
+		var groups []identity.Group
+		if d.Visibility == decks.VisibilityGroups {
+			var err error
+			if _, groups, err = a.decks.Visibility(ctx, caller, d.ID); err != nil {
+				return deckJSON{}, err
+			}
+		}
+		out.Visibility = toVisibilityJSON(d.Visibility, groups)
+	}
+	return out, nil
 }
 
 // listDecks answers the decks the actor can see. With q (words that must
@@ -66,42 +87,72 @@ func (a *api) listDecks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
+	viewer, err := a.decks.ViewerOf(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	var out []deckJSON
 	if q == "" && tag == "" {
-		list, err := a.decks.List(r.Context(), actor(r))
+		list, err := a.decks.List(r.Context(), viewer)
 		if err != nil {
 			a.fail(w, r, err)
 			return
 		}
 		out = make([]deckJSON, len(list))
 		for i, d := range list {
-			out[i] = a.toDeckJSON(d)
+			if out[i], err = a.toDeckJSON(r.Context(), actor(r), d); err != nil {
+				a.fail(w, r, err)
+				return
+			}
 		}
 	} else {
-		results, err := a.decks.Search(r.Context(), actor(r), q, tag)
+		results, err := a.decks.Search(r.Context(), viewer, q, tag)
 		if err != nil {
 			a.fail(w, r, err)
 			return
 		}
 		out = make([]deckJSON, len(results))
 		for i, res := range results {
-			out[i] = a.toDeckJSON(res.Deck)
+			if out[i], err = a.toDeckJSON(r.Context(), actor(r), res.Deck); err != nil {
+				a.fail(w, r, err)
+				return
+			}
 			out[i].Snippet = res.Snippet
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string][]deckJSON{"decks": out})
 }
 
+// getDeck answers the deck to anyone the rule lets see it (decks.Service.Get),
+// signed out too for a public deck. Signed out, a deck that is hidden or
+// missing answers the 401 every other signed-out path gets, so neither
+// tells anything; signed in, both are 404.
 func (a *api) getDeck(w http.ResponseWriter, r *http.Request) {
-	d, err := a.decks.Get(r.Context(), actor(r), r.PathValue("id"))
+	caller := actor(r)
+	viewer, err := a.decks.ViewerOf(r.Context(), caller)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	out := a.toDeckJSON(d)
-	// Get returns only the owner's deck, so only the owner gets a grant;
+	d, err := a.decks.Get(r.Context(), viewer, r.PathValue("id"))
+	if errors.Is(err, decks.ErrNotFound) && caller.ID <= 0 {
+		err = auth.ErrUnauthenticated
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	out, err := a.toDeckJSON(r.Context(), caller, d)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	// Whoever may see the deck gets a grant for the decks origin, which
+	// checks the same rule again on every request (decks.Service.ForGrant);
 	// each call issues a new one, valid for decks.GrantTTL.
-	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(d.ID, actor(r).ID)
+	g := decks.Grant{DeckID: d.ID, OwnerID: d.OwnerID, UserID: viewer.UserID}
+	out.FrameURL = a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -207,7 +258,12 @@ func (a *api) publishDeck(w http.ResponseWriter, r *http.Request) {
 	if created {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, a.toDeckJSON(d))
+	out, err := a.toDeckJSON(r.Context(), actor(r), d)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, status, out)
 }
 
 // multipartPublish reports whether r is a publish with a multipart body,

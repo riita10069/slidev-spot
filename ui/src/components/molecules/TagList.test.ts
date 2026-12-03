@@ -28,6 +28,18 @@ describe('TagList', () => {
     ])
   })
 
+  it('only shows the tags when plain, with nothing to open', async () => {
+    document.documentElement.lang = 'en'
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:rest(.*)*', component: { render: () => null } }],
+    })
+    const w = mount(TagList, { props: { tags: ['sales', '導入'], plain: true }, global: { plugins: [router] } })
+    expect(w.get('ul').attributes('aria-label')).toBe('Tags')
+    expect(w.findAll('li .tag').map((t) => t.text())).toEqual(['sales', '導入'])
+    expect(w.find('a').exists()).toBe(false)
+  })
+
   it('opens the tag with the router', async () => {
     const { w, router } = await tagList(['導入'])
     await w.get('a.tag').trigger('click')

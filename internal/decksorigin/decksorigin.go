@@ -1,13 +1,14 @@
 // Package decksorigin is the HTTP handler of the decks origin, the separate
 // origin that serves the published deck SPAs apart from the app's cookies
 // and API. It never reads the app's session cookie: a deck is opened with a
-// grant the app issues to the deck's owner (see decks.Grants), which the
-// decks origin exchanges for an entry of its own cookie.
+// grant the app issues to whoever may see the deck (see decks.Grants), which
+// the decks origin exchanges for an entry of its own cookie, and every
+// request checks that the entry's viewer may still see the deck by the one
+// rule of the decks service (decks.Service.ForGrant).
 package decksorigin
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -30,16 +31,9 @@ import (
 // https.
 const CookieName = "slidev_spot_decks"
 
-// Store finds decks and their owners. It is the part of the database the
-// decks origin reads; the SQLite store implements it.
-type Store interface {
-	GetDeck(ctx context.Context, id string) (decks.Deck, error)
-	GetUserByID(ctx context.Context, id int64) (identity.User, error)
-}
-
 // Options are what the decks origin serves from.
 type Options struct {
-	Decks     Store
+	Decks     *decks.Service // decides, on every request, who may see a deck
 	Files     *decks.Storage
 	Grants    *decks.Grants // also the clock of every expiry
 	DecksURL  string        // the decks origin; Referers from it carry grants
@@ -65,16 +59,20 @@ type handler struct {
 //   - A key whose signature holds picks the live cookie entry of its
 //     nonce. Otherwise a grant that has not expired is exchanged for a new
 //     entry, set in the cookie with the response (see decks.AddEntry), and
-//     an expired one picks the live entry of its deck and user, made by a
-//     newer grant of the deck.
+//     an expired one picks the live entry of its deck and viewer, made by
+//     a newer grant of the deck.
 //   - Without a key, the newest live entry whose deck has the file serves
 //     it; a path without an extension is a page of the newest entry's deck.
 //
-// The deck must still belong to the entry's user, and the user must still
-// exist. A missing path without an extension is the deck's index.html, for
-// the SPA's history routes. slides.md and slidev.md are never served.
-// Every refusal is the same 404 without a cookie, so nothing tells whether a
-// deck exists.
+// The entry's viewer must still be allowed to see the deck, which must
+// still have the entry's owner (decks.Service.ForGrant): a narrowed
+// visibility, a member removed from a group, a deleted user and a revoked
+// or expired share link all refuse the next request. A missing path
+// without an extension is the deck's index.html, for the SPA's history
+// routes. slides.md and slidev.md are never served. Every refusal is the
+// same 404 without a cookie, so nothing tells whether a deck exists; only a
+// live grant of another viewer or owner than the cookie's also ends the
+// cookie, whether its deck exists or not.
 func New(o Options) http.Handler {
 	h := &handler{o: o, cookie: CookieName, log: o.Log, frameAncestors: "'none'"}
 	if h.log == nil {
@@ -110,6 +108,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	candidates := entries
 	var exchanged []decks.Grant // the cookie to set; nil keeps it
+	// ends is set when a live grant of another viewer or owner drops the
+	// cookie's entries: they go even when its deck is refused, as when it
+	// opens (see decks.AddEntry), so the browser never keeps the decks of
+	// the viewer who was there before. It is decided from the signed grant
+	// and the cookie alone, before any lookup, so it tells nothing about
+	// the deck.
+	ends := false
 	if key := h.key(r); key != "" {
 		g, ok := h.o.Grants.Parse(key)
 		if !ok {
@@ -119,7 +124,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The cookie keeps one entry per deck (see decks.AddEntry).
 		var entry *decks.Grant
 		for i, e := range entries {
-			if e.DeckID == g.DeckID && e.UserID == g.UserID {
+			if e.DeckID == g.DeckID && e.OwnerID == g.OwnerID && e.UserID == g.UserID && e.LinkID == g.LinkID {
 				entry = &entries[i]
 				break
 			}
@@ -132,6 +137,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			e := h.o.Grants.Exchange(g)
 			candidates = []decks.Grant{e}
 			exchanged = decks.AddEntry(entries, e)
+			ends = len(entries) > 0 && !entries[0].SameViewer(g)
 		case entry != nil:
 			// An expired grant of a deck opened again since, as by a
 			// frame opened before the newer one.
@@ -166,6 +172,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, name, time.Time{}, f)
 		return
 	}
+	if ends {
+		h.notFoundEnding(w)
+		return
+	}
 	h.notFound(w)
 }
 
@@ -186,20 +196,12 @@ func (h *handler) key(r *http.Request) string {
 	return u.Query().Get(decks.GrantParam)
 }
 
-// deck returns the entry's deck while it still belongs to the entry's user
-// and that user still exists.
+// deck returns the entry's deck while the entry's viewer may still see it
+// and it still has the entry's owner.
 func (h *handler) deck(r *http.Request, e decks.Grant) (decks.Deck, bool) {
-	ctx := r.Context()
-	d, err := h.o.Decks.GetDeck(ctx, e.DeckID)
+	d, err := h.o.Decks.ForGrant(r.Context(), e)
 	if err != nil {
 		h.logError(r, "find deck", err)
-		return decks.Deck{}, false
-	}
-	if d.OwnerID != e.UserID {
-		return decks.Deck{}, false
-	}
-	if _, err := h.o.Decks.GetUserByID(ctx, e.UserID); err != nil {
-		h.logError(r, "find deck owner", err)
 		return decks.Deck{}, false
 	}
 	return d, true
@@ -270,14 +272,25 @@ func (h *handler) common(hd http.Header) {
 }
 
 // notFound is the one answer to every refusal: the same status, headers and
-// body, and never a cookie.
-func (h *handler) notFound(w http.ResponseWriter) {
+// body, and never a cookie (but see notFoundEnding).
+func (h *handler) notFound(w http.ResponseWriter) { h.refuse(w, false) }
+
+// notFoundEnding is notFound that also ends the decks cookie, for a live
+// grant of another viewer or owner whose deck is refused.
+func (h *handler) notFoundEnding(w http.ResponseWriter) { h.refuse(w, true) }
+
+func (h *handler) refuse(w http.ResponseWriter, end bool) {
 	hd := w.Header()
 	for k := range hd {
 		delete(hd, k)
 	}
 	h.common(hd)
 	hd.Set("Content-Type", "text/plain; charset=utf-8")
+	if end {
+		c := h.cookieOf(nil)
+		c.Value, c.MaxAge = "", -1
+		http.SetCookie(w, c)
+	}
 	w.WriteHeader(http.StatusNotFound)
 	w.Write([]byte("404 page not found\n"))
 }

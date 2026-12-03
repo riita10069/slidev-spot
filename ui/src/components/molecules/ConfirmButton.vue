@@ -7,7 +7,9 @@ import AppButton from '../atoms/AppButton.vue'
 // removes. label names what goes, for screen readers ("Remove aiko");
 // describedby points at a reason when the button is disabled. action and
 // confirmText replace the words on the two buttons ("Remove", "Remove for
-// good"), for a removal with another name, such as revoking a token.
+// good"), for a removal with another name, such as revoking a token. Esc
+// while asking cancels the confirm step only: its default is prevented, so
+// a dialog around the button stays open.
 const props = withDefaults(
   defineProps<{
     label: string
@@ -71,7 +73,7 @@ watch(
 </script>
 
 <template>
-  <span ref="root" class="confirm-button" @keydown.esc="asking && cancel()">
+  <span ref="root" class="confirm-button" @keydown.esc="asking && ($event.preventDefault(), cancel())">
     <Transition name="swap" mode="out-in" @after-enter="entered">
       <span v-if="asking" key="asking" class="steps" role="group" :aria-label="label">
         <AppButton variant="secondary" class="cancel" @click="cancel">{{ t('admin.cancel') }}</AppButton>

@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiError, json, mockFetch } from '../test/fetch'
-import { adminErrorKey, api, ApiError, errorKey, setUnauthenticatedHandler, tokenErrorKey } from './client'
+import {
+  adminErrorKey,
+  api,
+  ApiError,
+  errorKey,
+  setUnauthenticatedHandler,
+  shareErrorKey,
+  tokenErrorKey,
+} from './client'
 
 describe('api client', () => {
   afterEach(() => {
@@ -206,5 +214,68 @@ describe('deck api', () => {
     const calls = mockFetch({})
     await expect(api.getDeck('../me')).rejects.toBeInstanceOf(ApiError)
     expect(calls[0]!.path).toBe('/api/decks/..%2Fme')
+  })
+})
+
+describe('share api', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('gets and sets a deck\'s visibility and lists the caller\'s groups', async () => {
+    const sales = { id: 1, name: 'Sales', source: 'local' }
+    const calls = mockFetch({
+      'GET /api/decks/a1b2/visibility': () => json(200, { level: 'private', groups: [] }),
+      'PUT /api/decks/a1b2/visibility': () => json(200, { level: 'groups', groups: [sales] }),
+      'GET /api/me/groups': () => json(200, { groups: [sales] }),
+    })
+    expect(await api.getVisibility('a1b2')).toEqual({ level: 'private', groups: [] })
+    expect(await api.setVisibility('a1b2', 'groups', [1])).toEqual({ level: 'groups', groups: [sales] })
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ level: 'groups', groups: [1] })
+    await api.setVisibility('a1b2', 'public')
+    expect(JSON.parse(calls[2]!.init.body as string)).toEqual({ level: 'public', groups: [] })
+    expect(await api.myGroups()).toEqual([sales])
+  })
+
+  it('lists, creates and revokes share links, and opens a shared deck', async () => {
+    const link = { id: 3, createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z' }
+    const shared = { title: 'Q4', tags: [], updatedAt: '2026-11-30T09:12:00Z', expiresAt: link.expiresAt, frameUrl: 'http://127.0.0.1:3001/?spot_grant=g' }
+    const calls = mockFetch({
+      'GET /api/decks/a1b2/links': () => json(200, { links: [link] }),
+      'POST /api/decks/a1b2/links': () => json(201, { ...link, url: 'http://localhost:8080/s/tok' }),
+      'DELETE /api/decks/a1b2/links/3': () => new Response(null, { status: 204 }),
+      'GET /api/shared/tok': () => json(200, shared),
+    })
+    expect(await api.listLinks('a1b2')).toEqual([link])
+    expect(await api.createLink('a1b2', 3600)).toEqual({ ...link, url: 'http://localhost:8080/s/tok' })
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({ expiresIn: 3600 })
+    expect(await api.revokeLink('a1b2', 3)).toBeUndefined()
+    expect(await api.getShared('tok')).toEqual(shared)
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/decks/a1b2/links',
+      'POST /api/decks/a1b2/links',
+      'DELETE /api/decks/a1b2/links/3',
+      'GET /api/shared/tok',
+    ])
+  })
+
+  it('escapes the id and the token in the path', async () => {
+    const calls = mockFetch({})
+    await expect(api.listLinks('../me')).rejects.toBeInstanceOf(ApiError)
+    await expect(api.getShared('a/b')).rejects.toBeInstanceOf(ApiError)
+    expect(calls.map((c) => c.path)).toEqual(['/api/decks/..%2Fme/links', '/api/shared/a%2Fb'])
+  })
+
+  it.each([
+    ['invalid_groups', 'share.error.invalid_groups'],
+    ['invalid_expiry', 'share.error.invalid_expiry'],
+    ['invalid_visibility', 'error.generic'],
+    ['not_found', 'error.generic'],
+  ])('maps %s to %s', (code, key) => {
+    expect(shareErrorKey(new ApiError(400, code))).toBe(key)
+  })
+
+  it('maps anything else to the generic message', () => {
+    expect(shareErrorKey(new Error('boom'))).toBe('error.generic')
   })
 })

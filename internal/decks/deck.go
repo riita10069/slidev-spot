@@ -30,6 +30,11 @@ type Deck struct {
 	// ContentID names the directory of the current files; every publish
 	// gets a new one.
 	ContentID string
+	// Visibility is who besides the owner may see the deck (see VisibleTo).
+	Visibility Visibility
+	// GroupIDs are the deck's groups when Visibility is groups. GetDeck
+	// fills them in; lists leave them nil.
+	GroupIDs  []int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

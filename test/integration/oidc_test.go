@@ -154,12 +154,14 @@ func (i *fakeIdP) signInAs(user string) {
 
 // product is a running bin/slidev-spot.
 type product struct {
-	app  string
-	logs *syncBuffer
+	app, decks string
+	dataDir    string
+	logs       *syncBuffer
 }
 
-// startProduct runs the binary with SSO through issuer and the local admin,
-// on free ports and a fresh DATA_DIR, until the test ends.
+// startProduct runs the binary with SSO through issuer (none when issuer is
+// "") and the local admin, on free ports and a fresh DATA_DIR, until the
+// test ends.
 func startProduct(t *testing.T, issuer string) *product {
 	t.Helper()
 	bin, err := filepath.Abs(binary)
@@ -171,20 +173,26 @@ func startProduct(t *testing.T, issuer string) *product {
 		decksPort = freePort(t)
 	}
 	app := "http://127.0.0.1:" + strconv.Itoa(appPort)
+	decks := "http://127.0.0.1:" + strconv.Itoa(decksPort)
+	dataDir := filepath.Join(t.TempDir(), "data")
 	logs := &syncBuffer{}
 	cmd := exec.Command(bin)
 	cmd.Env = append(envWithoutOIDC(),
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
-		"DATA_DIR="+filepath.Join(t.TempDir(), "data"),
+		"DATA_DIR="+dataDir,
 		"PUBLIC_URL="+app,
-		"DECKS_URL=http://127.0.0.1:"+strconv.Itoa(decksPort),
+		"DECKS_URL="+decks,
 		"ADMIN_USERNAME=admin",
 		"ADMIN_PASSWORD="+adminPassword,
-		"OIDC_ISSUER="+issuer,
-		"OIDC_CLIENT_ID="+oidcClient,
-		"OIDC_CLIENT_SECRET="+oidcSecret,
 	)
+	if issuer != "" {
+		cmd.Env = append(cmd.Env,
+			"OIDC_ISSUER="+issuer,
+			"OIDC_CLIENT_ID="+oidcClient,
+			"OIDC_CLIENT_SECRET="+oidcSecret,
+		)
+	}
 	cmd.Stdout, cmd.Stderr = logs, logs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -200,7 +208,7 @@ func startProduct(t *testing.T, issuer string) *product {
 		}
 	})
 	waitHealthy(t, &http.Client{Timeout: 5 * time.Second}, app+"/healthz", exited, &waitErr)
-	return &product{app: app, logs: logs}
+	return &product{app: app, decks: decks, dataDir: dataDir, logs: logs}
 }
 
 // browser is a cookie-jar client that follows redirects, as a browser
@@ -449,5 +457,57 @@ func TestStartWithPartialOIDC(t *testing.T) {
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], "OIDC_CLIENT_ID") || !strings.Contains(lines[0], "OIDC_CLIENT_SECRET") {
 		t.Fatalf("output is not one line naming OIDC_CLIENT_ID and OIDC_CLIENT_SECRET:\n%s", out)
+	}
+}
+
+// SC-005 of #6: a deck shared with an IdP group follows the provider. When
+// the provider drops Ben from sales, his next sign-in ends his access: the
+// next API call and the next decks-origin request are refused.
+func TestVisibilityFollowsIdPGroups(t *testing.T) {
+	idp := newFakeIdP(t)
+	p := startProduct(t, idp.srv.URL)
+	idp.set("aiko", "sales")
+	idp.set("ben", "sales")
+	aiko, ben := browser(t), browser(t)
+	for u, c := range map[string]*http.Client{"aiko": aiko, "ben": ben} {
+		if res := p.ssoSignIn(t, c, idp, u, "/"); res.StatusCode != http.StatusOK || res.Request.URL.String() != p.app+"/" {
+			t.Fatalf("%s ended on %d %s", u, res.StatusCode, res.Request.URL)
+		}
+	}
+	var tok struct{ Token string }
+	a := p.do(t, &client{name: "aiko", http: aiko}, "POST", p.app+"/api/tokens", []byte(`{"name":"idp-groups"}`),
+		map[string]string{"Origin": p.app, "Content-Type": "application/json"})
+	if a.status != http.StatusCreated || json.Unmarshal([]byte(a.body), &tok) != nil || tok.Token == "" {
+		t.Fatalf("POST /api/tokens = %d %s", a.status, a.body)
+	}
+	bearer := map[string]string{"Authorization": "Bearer " + tok.Token}
+	var mine struct{ Groups []apiGroup }
+	p.sendJSON(t, bearer, "GET", "/api/me/groups", "", http.StatusOK, &mine)
+	if len(mine.Groups) != 1 || mine.Groups[0].Name != "sales" || mine.Groups[0].Source != "idp" {
+		t.Fatalf("aiko's groups = %+v, want the IdP's sales", mine.Groups)
+	}
+	id := p.publishAs(t, bearer, "pitaya")
+	p.setVisibility(t, bearer, id, "groups", mine.Groups[0].ID)
+
+	b := &client{name: "ben", http: ben}
+	frame, got := p.frameOf(t, b, id)
+	if frame == "" {
+		t.Fatalf("ben in sales cannot open the deck: %d %s", got.status, got.body)
+	}
+	p.openFrame(t, b, frame, "pitaya")
+
+	idp.set("ben", "engineering")
+	if res := p.ssoSignIn(t, ben, idp, "ben", "/"); res.StatusCode != http.StatusOK || res.Request.URL.String() != p.app+"/" {
+		t.Fatalf("ben's second sign-in ended on %d %s", res.StatusCode, res.Request.URL)
+	}
+	_, missing := p.frameOf(t, b, missingID)
+	if _, got := p.frameOf(t, b, id); got.status != http.StatusNotFound || got.without(id) != missing.without(missingID) {
+		t.Errorf("ben out of sales: GET /api/decks/{id} =\n%s\nwant a missing deck's answer:\n%s", got.text, missing.text)
+	}
+	missingFile := p.getAs(t, b, p.decks+"/zzz-missing.txt", nil)
+	for _, u := range []string{p.decks + "/pitaya.txt", frame} {
+		if got := p.getAs(t, b, u, map[string]string{"Referer": frame}); got.status != http.StatusNotFound || got.text != missingFile.text {
+			t.Errorf("ben out of sales: decks GET %s =\n%s\nwant a missing file's answer:\n%s", u, got.text, missingFile.text)
+		}
 	}
 }

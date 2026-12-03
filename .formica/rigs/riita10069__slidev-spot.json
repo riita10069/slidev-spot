@@ -211,7 +211,7 @@
       "start": "/",
       "file": "manual/first-visit.md",
       "screenshots": 3,
-      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE '\\bq=|search' -- 'internal/*.go' ':!*_test.go'",
+      "when": "test -f cli/package.json && git ls-files -- '*.vue' | grep -q . && git grep -qiE 'search' -- 'internal/*.go' ':!*_test.go'",
       "touches": [
         "ui/**",
         "internal/**",
@@ -251,10 +251,11 @@
       "start": "/",
       "file": "manual/ai-agent.md",
       "screenshots": 1,
-      "when": "git grep -qiE 'mcp' -- '*.go' ':!*_test.go'",
+      "when": "test -f cli/package.json && git grep -q 'oauth-protected-resource' -- '*.go' ':!*_test.go' && f=$(git grep -lE 'tools/(call|list)' -- '*.go' ':!*_test.go' | head -1) && [ -n \"$f\" ] && git grep -qiE 'visibility' -- \"$(dirname \"$f\")/*.go\" ':!*_test.go' && git grep -qiE 'search' -- \"$(dirname \"$f\")/*.go\" ':!*_test.go'",
       "touches": [
-        "internal/**",
-        "cmd/**"
+        "cli/**",
+        "cmd/**",
+        "internal/**"
       ]
     },
     {

@@ -12,7 +12,12 @@ if (statement === undefined || statement.trim() === "") {
   process.stderr.write('usage: sql.mjs "<SQL>"\n');
   process.exit(2);
 }
-const file = join(process.env.DATA_DIR ?? ".", "slidev-spot.db");
+// DATA_DIR が無いときに作業ツリーへ空の DB を作らない。#47 で、playbook の置き場に slidev-spot.db ができていた。
+if (process.env.DATA_DIR === undefined) {
+  console.error("sql probe: DATA_DIR is not set; the rig's launch sets it");
+  process.exit(2);
+}
+const file = join(process.env.DATA_DIR, "slidev-spot.db");
 const db = new DatabaseSync(file);
 db.exec("PRAGMA busy_timeout = 10000");
 const query = db.prepare(statement);

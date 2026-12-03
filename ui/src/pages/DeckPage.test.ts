@@ -86,6 +86,25 @@ describe('DeckPage', () => {
     expect(calls.filter((c) => c.path === path)).toHaveLength(2)
   })
 
+  it('shows only the deck of a public deck signed out: no user menu, way back, Share or tags to Home', async () => {
+    const calls = mockFetch({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      // Signed out, the server says owner false.
+      [`GET ${path}`]: () => json(200, { ...deck, owner: false, frameUrl: 'http://127.0.0.1:3001/?spot_grant=one' }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
+    expect(app.find('.brand').exists()).toBe(true)
+    expect(app.get('h1').text()).toBe(deck.title)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=one')
+    expect(app.findAll('.tag-list .tag').map((t) => t.text())).toEqual(['sales', 'q4'])
+    expect(app.find('.tag-list a').exists()).toBe(false)
+    expect(app.find('.user-menu').exists()).toBe(false)
+    expect(app.find('a.back').exists()).toBe(false)
+    expect(app.find('button.share-open').exists()).toBe(false)
+    expect(calls.map((c) => c.path)).toEqual(['/api/me', path])
+  })
+
   it('says so when the deck is not found', async () => {
     mockFetch({ 'GET /api/me': () => json(200, aiko), 'GET /api/decks/nope': () => apiError(404, 'not_found') })
     const { app } = await open('/decks/nope')
@@ -128,6 +147,63 @@ describe('DeckPage', () => {
     await flushPromises()
     expect(app.get('h1').text()).toBe(other.title)
     expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/?spot_grant=b')
+  })
+
+  it('shows Share to the deck\'s owner only', async () => {
+    const others = sampleDecks[2]!
+    mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=a' }),
+      [`GET /api/decks/${others.id}`]: () => json(200, { ...others, frameUrl: 'http://127.0.0.1:3001/?spot_grant=b' }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    expect(app.get('.deck-frame .top button.share-open').text()).toBe('Share')
+    await router.push(`/decks/${others.id}`)
+    await flushPromises()
+    expect(app.get('h1').text()).toBe(others.title)
+    expect(app.find('button.share-open').exists()).toBe(false)
+    expect(app.find('dialog').exists()).toBe(false)
+  })
+
+  it('makes and copies a share link from the deck page: Share, Create link, Copy', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const url = 'http://localhost:8080/s/tok-1'
+    const calls = mockFetch({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: 'http://127.0.0.1:3001/?spot_grant=a' }),
+      'GET /api/me/groups': () => json(200, { groups: [] }),
+      [`GET ${path}/links`]: () => json(200, { links: [] }),
+      [`POST ${path}/links`]: () =>
+        json(201, { id: 1, createdAt: '2026-12-01T10:00:00Z', expiresAt: '2026-12-08T10:00:00Z', url }),
+      [`DELETE ${path}/links/1`]: () => new Response(null, { status: 204 }),
+      [`PUT ${path}/visibility`]: () => json(200, { level: 'signed_in', groups: [] }),
+    })
+    const { app } = await open(`/decks/${deck.id}`)
+    await app.get('button.share-open').trigger('click')
+    await flushPromises()
+    await app.get('button.create-link').trigger('click')
+    await flushPromises()
+    await app.get('button.copy').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith(url)
+    expect(JSON.parse(calls.find((c) => c.method === 'POST')!.init.body as string)).toEqual({ expiresIn: 604800 })
+
+    await app.get('li.row button.ask').trigger('click')
+    await flushPromises()
+    await app.get('li.row button.confirm').trigger('click')
+    await flushPromises()
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === `${path}/links/1`)).toBe(true)
+    expect(app.find('.callout').exists()).toBe(false)
+    expect(app.get('.share-link-list').text()).toBe('No active links.')
+
+    await app.get('input[value="signed_in"]').setValue(true)
+    await app.get('button.save').trigger('click')
+    await flushPromises()
+    expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.init.body as string)).toEqual({
+      level: 'signed_in',
+      groups: [],
+    })
   })
 
   it('speaks Japanese', async () => {

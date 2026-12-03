@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { api, ApiError, type Deck } from '../api/client'
+import { api, ApiError, type Deck, type Visibility } from '../api/client'
 import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
@@ -8,12 +8,16 @@ import TagList from '../components/molecules/TagList.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
+import ShareControl from '../components/organisms/ShareControl.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
 import { useI18n } from '../i18n'
 import { currentUser, useSignOut } from '../session'
 
 // One deck, framed. Every visit asks for the deck again, which brings a
-// fresh frameUrl: its grant lasts only a minute.
+// fresh frameUrl: its grant lasts only a minute. Only the deck's owner gets
+// Share, next to Full screen (the server says owner false signed out).
+// Signed out (a public deck) the page shows only the deck: no user menu, way
+// back or tags to Home, which are all for the signed-in.
 const props = defineProps<{ id: string }>()
 const { t } = useI18n()
 const { signingOut, signOutFailed, signOut } = useSignOut()
@@ -41,6 +45,10 @@ async function load() {
 }
 
 watch(() => props.id, load, { immediate: true })
+
+function visibilitySaved(v: Visibility) {
+  if (deck.value) deck.value = { ...deck.value, visibility: v }
+}
 </script>
 
 <template>
@@ -57,7 +65,7 @@ watch(() => props.id, load, { immediate: true })
       </AppHeader>
     </template>
     <FormError v-if="signOutFailed" class="notice">{{ t('session.signOutFailed') }}</FormError>
-    <RouterLink to="/" class="back">
+    <RouterLink v-if="currentUser" to="/" class="back">
       <svg class="back-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
         <path d="M12.5 4.5 7 10l5.5 5.5" />
       </svg>
@@ -68,8 +76,11 @@ watch(() => props.id, load, { immediate: true })
         <template #heading>
           <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
         </template>
+        <template v-if="deck.owner" #actions>
+          <ShareControl :deck-id="deck.id" :visibility="deck.visibility" @update:visibility="visibilitySaved" />
+        </template>
       </DeckFrame>
-      <TagList :tags="deck.tags" class="tags" />
+      <TagList :tags="deck.tags" :plain="!currentUser" class="tags" />
     </template>
     <p v-else-if="state === 'loading'" class="loading" role="status">{{ t('deck.loading') }}</p>
     <section v-else-if="state === 'notFound'" class="missing" aria-labelledby="deck-missing-title">
