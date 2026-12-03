@@ -53,6 +53,24 @@ func newUIFixture(t *testing.T, u fs.FS) *apiFixture {
 	return newFixture(t, appURL, u, nil, nil)
 }
 
+// laterEachCall is time.Now, except that each call is at least a
+// millisecond (what the store keeps of a time) after the one before, so
+// decks published one after the other are ordered without sleeping.
+func laterEachCall() func() time.Time {
+	var mu sync.Mutex
+	var last time.Time
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		now := time.Now()
+		if next := last.Add(time.Millisecond); now.Before(next) {
+			now = next
+		}
+		last = now
+		return now
+	}
+}
+
 // newFixture serves u on publicURL over a fresh store with the admin
 // "root", with single sign-on through p when it is not nil.
 func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oidc.Provider) *apiFixture {
@@ -72,7 +90,7 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oi
 	if _, _, err := users.Bootstrap(ctx, func(k string) string { return env[k] }); err != nil {
 		t.Fatal(err)
 	}
-	deckService := decks.New(store, decks.NewStorage(dir), time.Now, slog.New(slog.DiscardHandler))
+	deckService := decks.New(store, decks.NewStorage(dir), laterEachCall(), slog.New(slog.DiscardHandler))
 	grants, err := decks.LoadGrants(ctx, store, time.Now)
 	if err != nil {
 		t.Fatal(err)

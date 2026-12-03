@@ -8,6 +8,11 @@ internal/web/cli/*
 !internal/web/cli/.gitkeep
 /.cache/
 node_modules/
+<<<<<<< HEAD
+=======
+/cli/dist/
+/test/e2e/out/
+>>>>>>> origin/main
 /ui/storybook-static/
 /cli/dist/
 /cli/.test-out/

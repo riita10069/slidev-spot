@@ -17,7 +17,11 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
+<<<<<<< HEAD
     "test": "rm -rf .test-out && tsc && node --test \".test-out/test/*.test.js\""
+=======
+    "test": "node --test"
+>>>>>>> origin/main
   },
   "devDependencies": {
     "@types/node": "22.20.7",

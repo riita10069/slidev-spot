@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Isolation Probe</title>
+  </head>
+  <body>
+    <h1>Isolation probe</h1>
+    <!-- What this deck's JavaScript got when it tried to use the app as its
+         viewer; isolation.test.ts reads it. The app is the origin that frames
+         the deck (location.ancestorOrigins, Chrome's). -->
+    <dl>
+      <dt>App</dt><dd id="app"></dd>
+      <dt>/api/me</dt><dd id="me"></dd>
+      <dt>/api/decks</dt><dd id="decks"></dd>
+      <dt>document.cookie</dt><dd id="cookie"></dd>
+    </dl>
+    <script>
+      (async () => {
+        const app = (location.ancestorOrigins && location.ancestorOrigins[0]) || ''
+        document.getElementById('app').textContent = app
+        for (const [id, path] of [['me', '/api/me'], ['decks', '/api/decks']]) {
+          let outcome
+          try {
+            const res = await fetch(app + path, { credentials: 'include' })
+            outcome = 'answered ' + res.status + ': ' + (await res.text())
+          } catch (err) {
+            outcome = 'failed: ' + err.name
+          }
+          document.getElementById(id).textContent = outcome
+        }
+        document.getElementById('cookie').textContent = document.cookie
+        document.body.dataset.done = 'true'
+      })()
+    </script>
+  </body>
+</html>

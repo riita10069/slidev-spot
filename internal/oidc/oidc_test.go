@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -457,10 +458,46 @@ func TestDiscoveryOfHTTPEndpointsForAnHTTPSIssuer(t *testing.T) {
 	}
 }
 
+// waitForFlightWaiters returns once n goroutines are parked in flight.do,
+// waiting on a fetch in progress. It yields between looks at the goroutine
+// stacks instead of sleeping.
+func waitForFlightWaiters(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	buf := make([]byte, 1<<20)
+	for {
+		size := runtime.Stack(buf, true)
+		if size == len(buf) {
+			buf = make([]byte, 2*len(buf))
+			continue
+		}
+		got := 0
+		for _, g := range strings.Split(string(buf[:size]), "\n\n") {
+			// "goroutine 7 [select]:" ... "oidc.(*flight[...]).do(", not the
+			// fetch itself, which runs in do.func1.
+			if strings.Contains(g, " [select") && strings.Contains(g, ".(*flight[...]).do(") {
+				got++
+			}
+		}
+		if got >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d goroutines wait in flight.do, want %d", got, n)
+		}
+		runtime.Gosched()
+	}
+}
+
 func TestConcurrentUseSharesFetches(t *testing.T) {
 	i := newIDP(t)
 	release := make(chan struct{})
+	arrived := make(chan struct{}, 1)
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
 		<-release
 		i.srv.Config.Handler.ServeHTTP(w, r)
 	}))
@@ -480,15 +517,7 @@ func TestConcurrentUseSharesFetches(t *testing.T) {
 		_, err := p.AuthCodeURL(ctx, "s", "n", "c", "http://app/cb")
 		cancelled <- err
 	}()
-	for {
-		p.discovery.mu.Lock()
-		started := p.discovery.call != nil
-		p.discovery.mu.Unlock()
-		if started {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+	<-arrived // the discovery fetch is in flight
 	cancel()
 	if err := <-cancelled; !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("cancelled AuthCodeURL() error = %v, want ErrUnavailable", err)
@@ -512,7 +541,8 @@ func TestConcurrentUseSharesFetches(t *testing.T) {
 			}
 		}()
 	}
-	time.Sleep(50 * time.Millisecond)
+	// All 40 wait on the one discovery fetch before it may end.
+	waitForFlightWaiters(t, 40)
 	unblock()
 	wg.Wait()
 	close(errs)

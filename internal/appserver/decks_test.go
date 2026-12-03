@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
@@ -187,8 +186,7 @@ func TestPublishWithToken(t *testing.T) {
 	}
 	f.noStage()
 
-	// Times are kept in milliseconds; a later one puts team-theme first.
-	time.Sleep(2 * time.Millisecond)
+	// The fixture's clock moves on with each publish: team-theme comes first.
 	want(t, f.publish(alice, deckForm(t, "team-theme", "# Team")...), http.StatusCreated, "")
 	r = f.bearer("GET", "/api/decks", nil, alice)
 	want(t, r, http.StatusOK, "")
@@ -354,7 +352,6 @@ func TestSearchDecks(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
 	alice, _, _ := f.usersWithTokens()
 	notes := decodeDeck(t, f.publish(alice, deckForm(t, "notes", cacheNotesSlides)...))
-	time.Sleep(2 * time.Millisecond)
 	study := decodeDeck(t, f.publish(alice, deckForm(t, "study", caseStudySlides)...))
 	if !slices.Equal(study.Tags, []string{"sales"}) || !slices.Equal(notes.Tags, []string{"eng"}) {
 		t.Fatalf("publish tags = %q, %q", study.Tags, notes.Tags)
