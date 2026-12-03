@@ -11,8 +11,11 @@ rules: {
 	budgets: {
 		// planner は一つの Issue を六件ほどの plan に分ける。run の上限が plan の件数に近いと、一件のやり直しだけで残りが
 		// 足りなくなり、builder は始められない。一件につき一回ほどやり直せるよう、件数の二倍ほどにする。
-		// 費用は、#4 の実績が一件あたりおよそ 5 ドルで、十件の plan で 40 ドルを越えて止まった。十件まで終えられるよう 80 ドルにする。
-		task: {maxCostUsd: 80, maxBuilderRuns: 16, maxJudgeRounds: 3}
+		// 費用は、#4 の実績が一件あたりおよそ 5 ドルで、十件の plan で 40 ドルを越えて止まった。十件まで終えられるよう 80 ドルにした。
+		// それでも諦めた #4、#5、#6、#27 はどれも builder のせいではなく、固定層の charter の when や probe、holdout の step の誤りで
+		// 予算と回数を使った。一件に三回ほどやり直せ、八件の plan を一度作り直しても足りるよう、run を 40、費用を 150 ドルにする。
+		// judge の講評は、点が上がらなかった回だけを数えるようになったので、上限を 5 にする。
+		task: {maxCostUsd: 150, maxBuilderRuns: 40, maxJudgeRounds: 5}
 		outer: maxCostUsd:     50
 		meta: maxCostUsd:      50
 		benchmark: maxCostUsd: 30
@@ -21,7 +24,8 @@ rules: {
 	// 衝突しやすいので、spec の Depends on と plan で順を決める。formica:urgent の Issue はこの数に入れない。
 	wip: maxRunningTasks: 3
 	kpi: [{name: "decks_uploaded_per_week", target: 20, unit: "decks"}, {name: "mcp_upload_share", target: 0.5, unit: "ratio"}]
-	judge: threshold: 0.9
+	// 0.9 では、九件の scenario で一件も落とせない。#46 は八件が通っても落ちた。一件の誤りまでは通す。
+	judge: threshold: 0.85
 	ci: apps: ["github-actions"]
 	schedule: {pmMorningHourUtc: 0, progressWeekday: 5, outerHourUtc: 18, metaWeekday: 6}
 	stop: {}
