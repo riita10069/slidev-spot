@@ -627,7 +627,7 @@ func (f *fixture) visibility(owner identity.User, d decks.Deck, v decks.Visibili
 
 func (f *fixture) link(owner identity.User, d decks.Deck, ttl time.Duration) decks.ShareLink {
 	f.t.Helper()
-	l, _, err := f.svc.CreateLink(f.ctx, owner, d.ID, ttl)
+	l, _, err := f.svc.CreateLink(f.ctx, owner, d.ID, ttl, decks.LinkPin{})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -986,4 +986,33 @@ func TestRolledBackVersionServesItsFiles(t *testing.T) {
 	if t1, t3 := f.get(c, "/assets/app.js", frame1).header.Get("ETag"), f.get(c, "/assets/app.js", frame3).header.Get("ETag"); t1 == "" || t1 != t3 {
 		t.Errorf("app.js of v1 has the ETag %q and of its rollback %q, want the same", t1, t3)
 	}
+}
+
+// A link pinned to version 1 keeps serving version 1's files after version
+// 2 is published, and its grant cannot open version 2; a link that follows
+// the latest opens version 2.
+func TestSharedLinkVersions(t *testing.T) {
+	f := newFixture(t)
+	alice := f.user("alice")
+	v1 := f.publish(alice, "talk", "index.html", "<p>v1", "assets/app.js", "v1 js")
+	pinned := f.link(alice, v1, decks.MinLinkTTL)
+	latest, _, err := f.svc.CreateLink(f.ctx, alice, v1.ID, decks.MinLinkTTL, decks.LinkPin{Latest: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := f.publish(alice, "talk", "index.html", "<p>v2", "assets/app.js", "v2 js")
+	of := func(l decks.ShareLink, n int64) string {
+		return f.grant(decks.Grant{DeckID: v1.ID, Version: n, OwnerID: alice.ID, LinkID: l.ID})
+	}
+	c := browser(t)
+	frame := of(pinned, 1)
+	f.want(f.get(c, frame, ""), "the pinned link's frame", "<p>v1")
+	f.want(f.get(c, "/assets/app.js", frame), "the pinned link's asset", "v1 js")
+	// Not with version 2's number, in the same browser or a new one.
+	f.wantNotFound(f.get(c, of(pinned, 2), ""), "the pinned link's grant for v2")
+	f.wantNotFound(f.get(browser(t), of(pinned, 2), ""), "the pinned link's grant for v2, new browser")
+	f.want(f.get(c, "/assets/app.js", frame), "the pinned link's asset afterwards", "v1 js")
+
+	f.want(f.get(browser(t), of(latest, int64(v2.Version)), ""), "the latest link's frame", "<p>v2")
+	f.wantNotFound(f.get(browser(t), of(latest, 3), ""), "the latest link's grant for a missing v3")
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,13 +20,48 @@ const sharedPrefix = "/api/shared/"
 // linkJSON is a share link as its owner lists it; the token is only in the
 // answer that creates the link, as url.
 type linkJSON struct {
-	ID        int64  `json:"id"`
-	CreatedAt string `json:"createdAt"`
-	ExpiresAt string `json:"expiresAt"`
+	ID        int64       `json:"id"`
+	Version   linkVersion `json:"version"`
+	CreatedAt string      `json:"createdAt"`
+	ExpiresAt string      `json:"expiresAt"`
+}
+
+// linkVersion is the version a link shows: its number, or "latest" (0) for
+// a link that follows the deck's latest version.
+type linkVersion int64
+
+func (v linkVersion) MarshalJSON() ([]byte, error) {
+	if v == 0 {
+		return []byte(`"latest"`), nil
+	}
+	return strconv.AppendInt(nil, int64(v), 10), nil
 }
 
 func toLinkJSON(l decks.ShareLink) linkJSON {
-	return linkJSON{ID: l.ID, CreatedAt: l.CreatedAt.UTC().Format(time.RFC3339), ExpiresAt: l.ExpiresAt.UTC().Format(time.RFC3339)}
+	return linkJSON{ID: l.ID, Version: linkVersion(l.Version), CreatedAt: l.CreatedAt.UTC().Format(time.RFC3339), ExpiresAt: l.ExpiresAt.UTC().Format(time.RFC3339)}
+}
+
+// parseLinkPin reads the "version" of a new link: missing or null pins the
+// deck's latest version now, "latest" follows the latest, and a number pins
+// that version. A number that is not a whole count from 1 is -1, which the
+// service refuses with invalid_version once it has checked the deck is the
+// caller's. Anything else is not ok.
+func parseLinkPin(raw json.RawMessage) (decks.LinkPin, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return decks.LinkPin{}, true
+	}
+	if raw[0] == '"' {
+		var s string
+		return decks.LinkPin{Latest: true}, json.Unmarshal(raw, &s) == nil && s == "latest"
+	}
+	var n float64
+	if json.Unmarshal(raw, &n) != nil {
+		return decks.LinkPin{}, false
+	}
+	if n < 1 || n > math.MaxInt32 || n != math.Trunc(n) {
+		return decks.LinkPin{Version: -1}, true
+	}
+	return decks.LinkPin{Version: int64(n)}, true
 }
 
 // listLinks answers the live links to the caller's deck, newest first.
@@ -44,18 +80,27 @@ func (a *api) listLinks(w http.ResponseWriter, r *http.Request) {
 }
 
 // createLink makes a link to the caller's deck from an optional
-// {"expiresIn": seconds} body (no body, or null, is decks.DefaultLinkTTL)
-// and answers it with its url, the only time the token is shown. A body
-// that is not a JSON object with a number (or null) expiresIn is 400
-// invalid_request for every deck. Anyone else's deck is a 404, as a missing
-// one, whatever the number; for the owner, a number that is not a whole
-// count of seconds within the bounds is 400 invalid_expiry.
+// {"expiresIn": seconds, "version": n | "latest"} body (no body, or null,
+// is decks.DefaultLinkTTL and the deck's latest version now, pinned) and
+// answers it with its url, the only time the token is shown. A body that
+// is not a JSON object with a number (or null) expiresIn and a number,
+// "latest" (or null) version is 400 invalid_request for every deck. Anyone
+// else's deck is a 404, as a missing one, whatever the numbers; for the
+// owner, a number that is not a whole count of seconds within the bounds is
+// 400 invalid_expiry, and a version the deck does not have 400
+// invalid_version.
 func (a *api) createLink(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ExpiresIn *float64 `json:"expiresIn"`
+		ExpiresIn *float64        `json:"expiresIn"`
+		Version   json.RawMessage `json:"version"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in)
 	if err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	pin, ok := parseLinkPin(in.Version)
+	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
@@ -68,7 +113,7 @@ func (a *api) createLink(w http.ResponseWriter, r *http.Request) {
 			ttl = time.Duration(*s) * time.Second
 		}
 	}
-	l, token, err := a.decks.CreateLink(r.Context(), actor(r), r.PathValue("id"), ttl)
+	l, token, err := a.decks.CreateLink(r.Context(), actor(r), r.PathValue("id"), ttl, pin)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -106,8 +151,10 @@ type sharedJSON struct {
 	FrameURL  string   `json:"frameUrl"`
 }
 
-// openShared answers the deck the token in the path is a live link to,
-// signed in or not, the same way, with a frame URL whose grant names the
+// openShared answers the version of the deck the token in the path is a
+// live link to that the link shows (the one it is pinned to, or the
+// latest), signed in or not, the same way: that version's title, tags and
+// publish time, with a frame URL whose grant names that version and the
 // link as the viewer. An unknown, expired, revoked or malformed token is
 // the one 404 not_found.
 func (a *api) openShared(w http.ResponseWriter, r *http.Request) {
@@ -116,21 +163,20 @@ func (a *api) openShared(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
-	d, l, err := a.decks.OpenShared(r.Context(), token)
+	d, v, l, err := a.decks.OpenShared(r.Context(), token)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	tags := d.Tags
+	tags := v.Tags
 	if tags == nil {
 		tags = []string{}
 	}
-	// The link shows the latest version for now.
-	g := decks.Grant{DeckID: d.ID, Version: int64(d.Version), OwnerID: d.OwnerID, LinkID: l.ID}
+	g := decks.Grant{DeckID: d.ID, Version: int64(v.Number), OwnerID: d.OwnerID, LinkID: l.ID}
 	writeJSON(w, http.StatusOK, sharedJSON{
-		Title:     d.Title,
+		Title:     v.Title,
 		Tags:      tags,
-		UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt: v.PublishedAt.UTC().Format(time.RFC3339),
 		ExpiresAt: l.ExpiresAt.UTC().Format(time.RFC3339),
 		FrameURL:  a.decksURL + "/?" + decks.GrantParam + "=" + a.grants.Issue(g),
 	})

@@ -105,3 +105,76 @@ func TestShareLinks(t *testing.T) {
 		t.Errorf("%d links left after the owner went", n)
 	}
 }
+
+// A link stores the version it is pinned to, or none when it follows the
+// latest, and reads it back the same way everywhere.
+func TestShareLinkVersion(t *testing.T) {
+	s, ctx := openTest(t)
+	owner := mustUser(t, s, ctx, "owner", identity.RoleUser)
+	now := time.UnixMilli(1_780_000_000_000).UTC()
+	d := putDeck(t, s, ctx, owner, "d", now)
+	for i, version := range []int64{1, 0} {
+		l, err := s.CreateShareLink(ctx, decks.ShareLink{DeckID: d.ID, Version: version, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, "h"+string(rune('a'+i)))
+		if err != nil || l.Version != version {
+			t.Fatalf("CreateShareLink(version %d) = %+v, %v", version, l, err)
+		}
+		byID, err := s.GetShareLink(ctx, l.ID, now)
+		if err != nil || byID != l {
+			t.Errorf("GetShareLink = %+v, %v; want %+v", byID, err, l)
+		}
+		byHash, err := s.GetShareLinkByHash(ctx, "h"+string(rune('a'+i)), now)
+		if err != nil || byHash != l {
+			t.Errorf("GetShareLinkByHash = %+v, %v; want %+v", byHash, err, l)
+		}
+	}
+	var stored []any
+	rows, err := s.db.QueryContext(ctx, `SELECT version FROM share_links ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var v any
+		rows.Scan(&v)
+		stored = append(stored, v)
+	}
+	rows.Close()
+	if len(stored) != 2 || stored[0] != int64(1) || stored[1] != nil {
+		t.Errorf("stored versions = %v, want [1 NULL]", stored)
+	}
+	if list := must(s.ListShareLinks(ctx, d.ID, now)); len(list) != 2 || list[0].Version+list[1].Version != 1 {
+		t.Errorf("ListShareLinks = %+v", list)
+	}
+}
+
+// Links made before links had versions are pinned to the version their deck
+// has at the upgrade.
+func TestShareLinksAfterUpgrade(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	old, err := open(ctx, dir, migrations[:8])
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := mustUser(t, old, ctx, "alice", identity.RoleUser)
+	if _, err := old.db.ExecContext(ctx, `INSERT INTO decks (id, owner_id, name, title, content_id, created_at, updated_at, version)
+		VALUES ('one', ?, 'one', 'One', 'c1', 1000, 5000, 1), ('three', ?, 'three', 'Three', 'c3', 1000, 5000, 3)`, alice.ID, alice.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.db.ExecContext(ctx, `INSERT INTO share_links (deck_id, token_hash, created_at, expires_at)
+		VALUES ('one', 'h1', 1000, 9000000000000), ('three', 'h3', 1000, 9000000000000)`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	s, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.UnixMilli(2000)
+	for hash, want := range map[string]int64{"h1": 1, "h3": 3} {
+		if l, err := s.GetShareLinkByHash(ctx, hash, now); err != nil || l.Version != want {
+			t.Errorf("link %s after the upgrade = %+v, %v; want pinned to %d", hash, l, err, want)
+		}
+	}
+}

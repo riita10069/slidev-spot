@@ -288,6 +288,7 @@ func TestForGrant(t *testing.T) {
 	check("groups: non-member", of(carol), false)
 	check("groups: signed out", signedOut, false)
 	check("groups: link holder", linked, true)
+	check("a link pinned to v1, for v2", decks.Grant{DeckID: d.ID, Version: 2, OwnerID: alice.ID, LinkID: l.ID}, false)
 	check("a link to another deck", decks.Grant{DeckID: other.ID, Version: 1, OwnerID: alice.ID, LinkID: l.ID}, false)
 	check("another owner", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: bob.ID, UserID: bob.ID}, false)
 	check("no owner", decks.Grant{DeckID: d.ID, Version: 1, UserID: alice.ID}, false)
@@ -314,8 +315,10 @@ func TestForGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a revoked link", linked, false)
+	// Made at version 2, the link is pinned to it.
 	l2, _ := f.link(t, alice, d.ID, decks.MinLinkTTL)
-	expiring := decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, LinkID: l2.ID}
+	expiring := decks.Grant{DeckID: d.ID, Version: 2, OwnerID: alice.ID, LinkID: l2.ID}
+	check("a link pinned to another version", decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, LinkID: l2.ID}, false)
 	check("a live link", expiring, true)
 	f.now = f.now.Add(decks.MinLinkTTL)
 	check("an expired link", expiring, false)

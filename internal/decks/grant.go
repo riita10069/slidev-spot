@@ -195,7 +195,7 @@ func (g Grant) names() bool {
 // ForGrant returns g's deck and its version g.Version while g's viewer may
 // still see the deck by the one rule (Deck.VisibleTo) and the deck still
 // has g's owner. The viewer is the link holder for LinkID (the link must be
-// live and be of g's deck), the user for UserID (who must still exist, with
+// live, be of g's deck and, when it is pinned, be pinned to g.Version), the user for UserID (who must still exist, with
 // the groups they are in now), and otherwise the signed-out viewer. It reads
 // everything fresh, so the decks origin, which runs it on every request,
 // follows a change of visibility, of groups or of owner, and a revoked or
@@ -208,11 +208,12 @@ func (s *Service) ForGrant(ctx context.Context, g Grant) (Deck, Version, error) 
 	var viewer Viewer
 	switch {
 	case g.LinkID > 0:
-		v, err := s.ViewerForLink(ctx, g.LinkID)
+		v, l, err := s.linkViewer(ctx, g.LinkID)
 		if err != nil {
 			return Deck{}, Version{}, err
 		}
-		if v.LinkDeckID != g.DeckID {
+		// A link pinned to a version never shows another one.
+		if v.LinkDeckID != g.DeckID || (l.Version > 0 && l.Version != g.Version) {
 			return Deck{}, Version{}, ErrNotFound
 		}
 		viewer = v

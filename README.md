@@ -174,10 +174,10 @@ means that status with that `code`.
 | `GET /api/decks/{id}/visibility` | Who besides you may see your deck: `{"level","groups":[{"id","name","source"}]}`. `level` is `private` (only you), `groups` (the members of its groups), `signed_in` (anyone signed in) or `public` (anyone, signed out too); `groups` lists the deck's groups by name for the `groups` level and is `[]` otherwise. Someone else's deck and a missing one are the same `404 not_found`. |
 | `PUT /api/decks/{id}/visibility` `{"level","groups":[ids]}` | Sets it and answers `200` with the same shape; it applies from the next request on, to the app, the API and the decks origin. `groups` is only for `groups`, which needs at least one group you are a member of (`GET /api/me/groups`): `400 invalid_groups` otherwise, `400 invalid_visibility` for another level or for groups sent with another level. Someone else's deck and a missing one are the same `404 not_found`, whatever the body. |
 | `GET /api/me/groups` | The groups you are a member of, the ones you may share a deck with, by name: `{"groups":[{"id","name","source"}]}`. |
-| `GET /api/decks/{id}/links` | The live share links of your deck, newest first: `{"links":[{"id","createdAt","expiresAt"}]}`, both RFC 3339. Expired and revoked links are not listed, and the token is never listed. Someone else's deck and a missing one are the same `404 not_found`. |
-| `POST /api/decks/{id}/links` `{"expiresIn"}` | Makes a share link to your deck: `201 {"id","createdAt","expiresAt","url"}`, with `url` = `PUBLIC_URL/s/<token>`. This is the only time the token is shown. `expiresIn` is in seconds, a whole number from `3600` (1 hour) to `7776000` (90 days), `400 invalid_expiry` otherwise; with no body, `{}`, a `null` body or `"expiresIn": null`, the link lasts `604800` (7 days). A body that is not a JSON object, or an `expiresIn` that is not a number, is `400 invalid_request` for any deck. Someone else's deck and a missing one are the same `404 not_found`, whatever the number. |
+| `GET /api/decks/{id}/links` | The live share links of your deck, newest first: `{"links":[{"id","version","createdAt","expiresAt"}]}`, `version` being the number of the version the link shows or `"latest"`, the times RFC 3339. Expired and revoked links are not listed, and the token is never listed. Someone else's deck and a missing one are the same `404 not_found`. |
+| `POST /api/decks/{id}/links` `{"expiresIn","version"}` | Makes a share link to your deck: `201 {"id","version","createdAt","expiresAt","url"}`, with `url` = `PUBLIC_URL/s/<token>`. This is the only time the token is shown. `expiresIn` is in seconds, a whole number from `3600` (1 hour) to `7776000` (90 days), `400 invalid_expiry` otherwise; with no body, `{}`, a `null` body or `"expiresIn": null`, the link lasts `604800` (7 days). `version` is the version the link shows: a version number pins that one (`400 invalid_version` when the deck has no such version), `"latest"` follows the deck's latest version, and without it (or `null`) the link is pinned to the deck's latest version now. A body that is not a JSON object, an `expiresIn` that is not a number, or a `version` that is neither a number nor `"latest"`, is `400 invalid_request` for any deck. Someone else's deck and a missing one are the same `404 not_found`, whatever the numbers. |
 | `DELETE /api/decks/{id}/links/{linkId}` | Revokes the link, `204`; the next request with it is refused. An unknown link, one already revoked, or one of another deck is `404 not_found`, as is someone else's deck. An expired link that the hourly sweep has not deleted yet is deleted too, `204`; once swept it is `404 not_found`. |
-| `GET /api/shared/{token}` | For whoever holds a link, signed out or in (any session or `Authorization` header is ignored, the answer is the same): `200 {"title","tags","updatedAt","expiresAt","frameUrl"}`, `expiresAt` being the link's. See [Share links](#share-links). |
+| `GET /api/shared/{token}` | For whoever holds a link, signed out or in (any session or `Authorization` header is ignored, the answer is the same): `200 {"title","tags","updatedAt","expiresAt","frameUrl"}` of the version the link shows, `expiresAt` being the link's. See [Share links](#share-links). |
 | `GET /api/admin/users` | `{"users":[{"id","username","role","source"}]}` |
 | `POST /api/admin/users` `{"username","password","role"}` | `201` and the user. `role` is `user` (the default) or `admin`. |
 | `DELETE /api/admin/users/{id}` | `204`; the user's sessions end. `409 last_admin` for the only admin. |
@@ -207,8 +207,14 @@ and the server keeps only its SHA-256 hash, so a lost URL cannot be shown again,
 A link lasts 7 days unless `expiresIn` says otherwise, from 1 hour to 90 days; it cannot be extended. Revoking it, or its expiry,
 refuses the very next request, on the API and on the decks origin, also for frames already open. Expired links are deleted from the database within the hour.
 
-A link is for viewing only: `GET /api/shared/{token}` answers the deck's `title`, `tags` and `updatedAt`, the link's `expiresAt`, and a `frameUrl`
-whose grant names the link (not a user) as the viewer, and nothing more: no deck ID, name or app URL in the reply, no listing, searching, publishing or
+A link shows one version of the deck. By default it is pinned to the version that is the latest when the link is made, and it keeps showing that
+version after the deck is published again or rolled back; `"version": n` pins version `n` instead, and `"version": "latest"` makes a link that shows
+whatever version is the latest each time it is opened. A pinned link never shows another version: its grant opens only the version it is pinned to
+on the decks origin. Links made before links had a version followed the latest; the upgrade that gives them one pins each to the version its deck
+has at that moment, the default for a new link, so what they show no longer changes with a publish.
+
+A link is for viewing only: `GET /api/shared/{token}` answers the `title` and `tags` of the version the link shows and when it was published
+(`updatedAt`), the link's `expiresAt`, and a `frameUrl` whose grant names that version and the link (not a user) as the viewer, and nothing more: no deck ID, name or app URL in the reply, no listing, searching, publishing or
 changing the deck. The grant in `frameUrl` is signed, not encrypted, so it does carry the deck's ID and its owner's user ID. Holding a link does not open
 `GET /api/decks/{id}` or the deck's page in the app. An unknown, expired, revoked or malformed token is the same `404 not_found`,
 byte for byte, so a holder cannot tell which.
@@ -240,8 +246,8 @@ The decks origin never sees the app's session. `frameUrl` carries a grant signed
 and keeps in the database, naming the deck, one of its versions, the deck's owner, the viewer and an expiry 60 seconds away.
 The decks origin serves that version's files, not whatever the deck's latest is when the request comes: a frame opened on one version keeps
 showing its pages and assets after the deck is published again or rolled back, as long as its requests carry the grant in their URL or `Referer`
-(a request with neither gets the newest version that has the file, see below). `GET /api/decks/{id}` and `GET /api/shared/{token}` name the
-deck's latest version when they are called. The viewer is a signed-in user, the holder of a share link
+(a request with neither gets the newest version that has the file, see below). `GET /api/decks/{id}` names the
+deck's latest version when it is called, and `GET /api/shared/{token}` the version the link shows (the one it is pinned to, or the latest). The viewer is a signed-in user, the holder of a share link
 (the link, no user), or no one (a public deck seen signed out, through `GET /api/decks/{id}` with no session). The first request with the grant exchanges it
 for an entry of the decks origin's own cookie, `slidev_spot_decks` (`__Host-slidev_spot_decks`, `Secure`, `SameSite=None` and `Partitioned`
 when `DECKS_URL` is `https`; `SameSite=Lax` on `http`), `HttpOnly`, which keeps up to 8 deck versions of one viewer and one owner for an hour each, the newest first; opening a version again renews it,

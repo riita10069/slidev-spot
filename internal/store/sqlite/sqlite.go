@@ -185,6 +185,13 @@ var migrations = []string{
 	CREATE INDEX deck_versions_published_by ON deck_versions (published_by);
 	INSERT INTO deck_versions (deck_id, version, content_id, title, tags, published_by, published_at)
 		SELECT id, 1, content_id, title, tags, owner_id, updated_at FROM decks;`,
+
+	// 9: a share link shows one version, its number in version, or follows
+	// the deck's latest version when version is NULL. A link made before
+	// followed the latest; it is pinned to the version its deck has now,
+	// as a new link is by default, so it stops following later publishes.
+	`ALTER TABLE share_links ADD COLUMN version INTEGER CHECK (version > 0);
+	UPDATE share_links SET version = (SELECT version FROM decks WHERE decks.id = share_links.deck_id);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.
