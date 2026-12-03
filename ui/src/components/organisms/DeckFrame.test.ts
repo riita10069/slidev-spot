@@ -23,6 +23,23 @@ describe('DeckFrame', () => {
     expect(iframe.attributes('allow')).toBe('fullscreen; screen-wake-lock')
   })
 
+  it('puts the notice above the title row and the below slot under the key hint, both as wide as the stage', () => {
+    const w = mount(DeckFrame, {
+      props: { src, title: 'Q4 plan' },
+      slots: { notice: '<p id="n">Old version</p>', heading: '<h1>Q4 plan</h1>', below: '<p id="b">Versions</p>' },
+    })
+    const children = [...w.element.children].map((c) => c.className)
+    expect(children).toEqual(['notice', 'top', 'stage', 'keys', 'below'])
+    expect(w.get('.notice #n').text()).toBe('Old version')
+    expect(w.get('.below #b').text()).toBe('Versions')
+  })
+
+  it('leaves out the notice and below wrappers when nothing fills them', () => {
+    const w = frame()
+    expect(w.find('.notice').exists()).toBe(false)
+    expect(w.find('.below').exists()).toBe(false)
+  })
+
   it('moves focus into the frame when it loads', async () => {
     const iframe = frame().get('iframe')
     expect(document.activeElement).not.toBe(iframe.element)

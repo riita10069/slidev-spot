@@ -135,27 +135,29 @@ function visibilitySaved(v: Visibility) {
       {{ t('deck.back') }}
     </RouterLink>
     <template v-if="state === 'ready' && deck">
-      <div v-if="old" class="old-version">
-        <p class="old-text">{{ t('deck.version.old', { n: deck.version }) }}</p>
-        <div class="old-actions">
-          <RouterLink :to="`/decks/${encodeURIComponent(deck.id)}`" class="latest-link">
-            {{ t('deck.version.openLatest') }}
-          </RouterLink>
-          <ConfirmButton
-            v-if="deck.owner"
-            class="restore"
-            :label="t('deck.version.restoreLabel', { n: deck.version })"
-            :action="t('deck.version.restore')"
-            :confirm-text="t('deck.version.restoreConfirm')"
-            confirm-variant="primary"
-            :pending="restoringHere"
-            @confirm="restore"
-          />
-        </div>
-        <p v-if="restoringHere" class="restoring" role="status">{{ t('deck.version.restoring', { n: deck.version }) }}</p>
-        <FormError v-if="restoreError">{{ t(restoreError) }}</FormError>
-      </div>
       <DeckFrame :key="deck.frameUrl" :src="deck.frameUrl" :title="deck.title">
+        <template v-if="old" #notice>
+          <div class="old-version">
+            <p class="old-text">{{ t('deck.version.old', { n: deck.version }) }}</p>
+            <div class="old-actions">
+              <RouterLink :to="`/decks/${encodeURIComponent(deck.id)}`" class="latest-link">
+                {{ t('deck.version.openLatest') }}
+              </RouterLink>
+              <ConfirmButton
+                v-if="deck.owner"
+                class="restore"
+                :label="t('deck.version.restoreLabel', { n: deck.version })"
+                :action="t('deck.version.restore')"
+                :confirm-text="t('deck.version.restoreConfirm')"
+                confirm-variant="primary"
+                :pending="restoringHere"
+                @confirm="restore"
+              />
+            </div>
+            <p v-if="restoringHere" class="restoring" role="status">{{ t('deck.version.restoring', { n: deck.version }) }}</p>
+            <FormError v-if="restoreError">{{ t(restoreError) }}</FormError>
+          </div>
+        </template>
         <template #heading>
           <AppHeading :level="1" size="2xl" class="title">{{ deck.title }}</AppHeading>
         </template>
@@ -168,22 +170,24 @@ function visibilitySaved(v: Visibility) {
             @update:visibility="visibilitySaved"
           />
         </template>
+        <template #below>
+          <TagList :tags="deck.tags" :plain="!currentUser" class="tags" />
+          <VersionHistory
+            v-if="versionsState === 'ready' && versions.length > 0"
+            :deck-id="deck.id"
+            :versions="versions"
+            :current="deck.version"
+            class="versions"
+          />
+          <p v-else-if="versionsState === 'loading'" class="versions versions-loading" role="status">
+            {{ t('deck.versions.loading') }}
+          </p>
+          <div v-else-if="versionsState === 'failed'" class="versions versions-failed">
+            <FormError>{{ t('deck.versions.failed') }}</FormError>
+            <AppButton variant="secondary" class="retry-versions" @click="loadVersions">{{ t('deck.retry') }}</AppButton>
+          </div>
+        </template>
       </DeckFrame>
-      <TagList :tags="deck.tags" :plain="!currentUser" class="tags" />
-      <VersionHistory
-        v-if="versionsState === 'ready' && versions.length > 0"
-        :deck-id="deck.id"
-        :versions="versions"
-        :current="deck.version"
-        class="versions"
-      />
-      <p v-else-if="versionsState === 'loading'" class="versions versions-loading" role="status">
-        {{ t('deck.versions.loading') }}
-      </p>
-      <div v-else-if="versionsState === 'failed'" class="versions versions-failed">
-        <FormError>{{ t('deck.versions.failed') }}</FormError>
-        <AppButton variant="secondary" class="retry-versions" @click="loadVersions">{{ t('deck.retry') }}</AppButton>
-      </div>
     </template>
     <p v-else-if="state === 'loading'" class="loading" role="status">{{ t('deck.loading') }}</p>
     <section v-else-if="state === 'notFound'" class="missing" aria-labelledby="deck-missing-title">
@@ -240,7 +244,6 @@ function visibilitySaved(v: Visibility) {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-4);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
