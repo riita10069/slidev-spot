@@ -236,18 +236,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await res.json()) as T
 }
 
-// recordView records one opening of a deck at page from the viewKey that
-// came with its frameUrl. It is fire-and-forget: nothing waits for it, it
-// outlives the page (keepalive), and any failure, a 401 too, is dropped,
-// so a view that is not recorded never changes what the viewer sees.
-function recordView(key: string, page: number) {
+// recordView records one opening of a deck from the viewKey that came with
+// its frameUrl. It is fire-and-forget: nothing waits for it, it outlives
+// the page (keepalive), and any failure, a 401 too, is dropped, so a view
+// that is not recorded never changes what the viewer sees.
+function recordView(key: string) {
   try {
     fetch('/api/views', {
       method: 'POST',
       credentials: 'same-origin',
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, page }),
+      body: JSON.stringify({ key }),
     })
       // Reading the answer to its end finishes the request; one left unread
       // is cut off when the viewer leaves the page, and Chrome lists it as a

@@ -31,7 +31,7 @@ const shared = {
 function mock(routes: Parameters<typeof mockFetch>[0]) {
   return mockFetch({
     [`GET ${path}/versions`]: () => json(200, { versions: [] }),
-    'POST /api/views': () => json(201, { view: 'handle' }),
+    'POST /api/views': () => new Response(null, { status: 204 }),
     ...routes,
   })
 }
@@ -60,25 +60,24 @@ describe('view recording', () => {
     document.body.innerHTML = ''
   })
 
-  it('records one view of the deck at the first page, outliving the page', async () => {
+  it('records one view of the deck by its key alone, outliving the page', async () => {
     const calls = mock({ 'GET /api/me': () => json(200, aiko), [`GET ${path}`]: decks() })
     const { app } = await open(`/decks/${deck.id}`)
     expect(app.get('iframe').attributes('src')).toBe(frameUrl)
-    expect(views(calls)).toEqual([{ key: 'key-1', page: 1 }])
+    expect(views(calls)).toEqual([{ key: 'key-1' }])
     const post = calls.find((c) => c.path === '/api/views')!
+    expect(post.init.body).toBe('{"key":"key-1"}')
     expect(post.init.keepalive).toBe(true)
     expect(post.init.headers).toEqual({ 'Content-Type': 'application/json' })
   })
 
-  it('records the page the deck opens at, and a page that is none as the first', async () => {
+  it('records the deck opened at a page as one view with no page, and another page as another view', async () => {
     const calls = mock({ 'GET /api/me': () => json(200, aiko), [`GET ${path}`]: decks() })
-    const { router } = await open(`/decks/${deck.id}/3`)
+    const { router, app } = await open(`/decks/${deck.id}/3`)
+    expect(app.get('iframe').attributes('src')).toBe('http://127.0.0.1:3001/3?spot_grant=g#/3')
     await router.push(`/decks/${deck.id}/0`)
     await flushPromises()
-    expect(views(calls)).toEqual([
-      { key: 'key-1', page: 3 },
-      { key: 'key-2', page: 1 },
-    ])
+    expect(views(calls)).toEqual([{ key: 'key-1' }, { key: 'key-2' }])
   })
 
   it('counts each load as a new view, with its own key', async () => {
@@ -102,7 +101,7 @@ describe('view recording', () => {
     })
     const { app } = await open(`/decks/${deck.id}/versions/2`)
     expect(app.find('.old-version').exists()).toBe(true)
-    expect(views(calls)).toEqual([{ key: 'v2', page: 1 }])
+    expect(views(calls)).toEqual([{ key: 'v2' }])
   })
 
   it('records nothing when the deck comes without a view key, or does not open', async () => {
@@ -127,7 +126,7 @@ describe('view recording', () => {
     })
     const { router, app } = await open(`/decks/${deck.id}`)
     await flushPromises()
-    expect(views(calls)).toEqual([{ key: 'k', page: 1 }])
+    expect(views(calls)).toEqual([{ key: 'k' }])
     expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
     expect(app.get('iframe').attributes('src')).toBe(frameUrl)
   })
@@ -154,21 +153,25 @@ describe('view recording', () => {
   })
 
   it('reads the answer to its end, so leaving the page cuts no request off', async () => {
-    const answer = json(201, { view: 'v-1' })
+    // A 204 has no body, so bodyUsed stays false; the answer is read all
+    // the same.
+    const answer = new Response(null, { status: 204 })
+    const read = vi.spyOn(answer, 'arrayBuffer')
     vi.stubGlobal('fetch', vi.fn(async () => answer))
-    api.recordView('k', 1)
+    api.recordView('k')
     await flushPromises()
-    expect(answer.bodyUsed).toBe(true)
+    expect(read).toHaveBeenCalledOnce()
+    await expect(read.mock.results[0]!.value).resolves.toHaveProperty('byteLength', 0)
   })
 
   it('drops the view when there is no fetch to send it with', () => {
     vi.stubGlobal('fetch', () => {
       throw new TypeError('no fetch')
     })
-    expect(() => api.recordView('k', 1)).not.toThrow()
+    expect(() => api.recordView('k')).not.toThrow()
   })
 
-  it('records one view of a shared deck at the first page, signed out, without sending anyone to sign in', async () => {
+  it('records one view of a shared deck, signed out, without sending anyone to sign in', async () => {
     const calls = mock({
       'GET /api/shared/tok-1': () => json(200, shared),
       'POST /api/views': () => apiError(401, 'unauthenticated'),
@@ -178,7 +181,7 @@ describe('view recording', () => {
     expect(router.currentRoute.value.path).toBe('/s/tok-1')
     expect(app.get('iframe').attributes('src')).toBe(frameUrl)
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/shared/tok-1', 'POST /api/views'])
-    expect(views(calls)).toEqual([{ key: 'shared-key', page: 1 }])
+    expect(views(calls)).toEqual([{ key: 'shared-key' }])
   })
 
   it('records a new view each time the shared deck is opened again', async () => {

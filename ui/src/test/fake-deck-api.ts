@@ -330,10 +330,10 @@ export function fakeDeckFetch(
     }
     if (method === 'GET' && path === '/api/me/groups') return reply(200, { groups })
     if (method === 'POST' && path === '/api/views') {
-      const body = JSON.parse(String(init.body ?? 'null')) as { key?: unknown; page?: unknown } | null
-      if (typeof body?.key !== 'string' || typeof body.page !== 'number') return fail(400, 'invalid_request')
+      const body = JSON.parse(String(init.body ?? 'null')) as { key?: unknown } | null
+      if (typeof body?.key !== 'string') return fail(400, 'invalid_request')
       if (!viewKeys.delete(body.key)) return fail(404, 'not_found')
-      return reply(201, { view: `fake-view-${body.key}` })
+      return reply(204)
     }
     if ((m = path.match(/^\/api\/shared\/([^/]+)$/)) && method === 'GET') {
       const token = decodeURIComponent(m[1]!)

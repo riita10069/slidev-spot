@@ -40,10 +40,9 @@ const maxBody = 64 << 10
 // cannot learn which ones exist. The exceptions are GET /api/decks/{id} and
 // its version reads (see deckRead), which a signed-out client may call to
 // open a public deck; for any other deck, hidden or missing, they answer
-// that same 401. GET /api/shared/<token> (see openShared) and the two
-// POSTs that record views (see viewWrite) are answered before the
-// credential check: the share link, view key or view handle is the
-// credential.
+// that same 401. GET /api/shared/<token> (see openShared) and the POST
+// that records views (see viewWrite) are answered before the credential
+// check: the share link or the view key is the credential.
 type api struct {
 	users     *auth.Service
 	decks     *decks.Service
@@ -127,7 +126,7 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if viewWrite(r) {
-		// The view key or handle is the credential, so a signed-out
+		// The view key is the credential, so a signed-out
 		// viewer records too; any session or token is ignored.
 		a.serveViews(w, r)
 		return

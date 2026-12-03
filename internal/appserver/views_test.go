@@ -37,21 +37,14 @@ func viewKeyOf(t *testing.T, r reply) string {
 }
 
 // openView posts the key as the app's page does, signed in with session
-// when it is not "", and returns the view handle.
-func (f *apiFixture) openView(key string, page any, session string) string {
+// when it is not "".
+func (f *apiFixture) openView(key string, session string) {
 	f.t.Helper()
-	r := f.send("POST", "/api/views", map[string]any{"key": key, "page": page}, session)
-	want(f.t, r, http.StatusCreated, "")
-	var out map[string]string
-	if err := json.Unmarshal([]byte(r.body), &out); err != nil || len(out) != 1 || out["view"] == "" {
-		f.t.Fatalf("POST /api/views = %s", r.body)
-	}
-	return out["view"]
+	want(f.t, f.send("POST", "/api/views", map[string]any{"key": key}, session), http.StatusNoContent, "")
 }
 
 type storedView struct {
-	userID       sql.NullInt64
-	furthestPage int64
+	userID sql.NullInt64
 }
 
 // storedViews reads every recorded view, the first first.
@@ -62,7 +55,7 @@ func (f *apiFixture) storedViews() []storedView {
 		f.t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT user_id, furthest_page FROM deck_views ORDER BY id`)
+	rows, err := db.Query(`SELECT user_id FROM deck_views ORDER BY id`)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -70,7 +63,7 @@ func (f *apiFixture) storedViews() []storedView {
 	var out []storedView
 	for rows.Next() {
 		var v storedView
-		if err := rows.Scan(&v.userID, &v.furthestPage); err != nil {
+		if err := rows.Scan(&v.userID); err != nil {
 			f.t.Fatal(err)
 		}
 		out = append(out, v)
@@ -118,7 +111,7 @@ func decodeStats(t *testing.T, r reply) statsReply {
 }
 
 // A signed-out viewer of a public deck and a share link's holder open a
-// view and raise its page without a session, and are anonymous; a
+// view without a session, and are anonymous; a
 // signed-in viewer is recorded as themselves. The owner reads the stats.
 func TestRecordViews(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
@@ -130,31 +123,27 @@ func TestRecordViews(t *testing.T) {
 
 	// Signed out, on a public deck: the key is the credential.
 	key := viewKeyOf(t, f.sendWith("GET", "/api/decks/"+d.ID, nil, "", nil))
-	view := f.openView(key, 1, "")
-	want(t, f.send("POST", "/api/views/page", map[string]any{"view": view, "page": 3}, ""), http.StatusNoContent, "")
-	// It never goes down, and a page past the end is the last one.
-	want(t, f.send("POST", "/api/views/page", map[string]any{"view": view, "page": 2}, ""), http.StatusNoContent, "")
+	f.openView(key, "")
 	// One opening counts once.
-	want(t, f.send("POST", "/api/views", map[string]any{"key": key, "page": 1}, ""), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("POST", "/api/views", map[string]any{"key": key}, ""), http.StatusNotFound, errBody("not_found"))
+	// No page is recorded or taken: there is nothing to raise.
+	want(t, f.send("POST", "/api/views/page", map[string]any{"view": key, "page": 3}, ""), http.StatusUnauthorized, errBody("unauthenticated"))
 
 	// A share link's holder, even with a session or a bad token, is
 	// anonymous.
 	token := linkToken(t, f.link(alice, d.ID, nil))
 	key = viewKeyOf(t, f.sendWith("GET", "/api/shared/"+token, nil, "", nil))
-	view = f.openView(key, 2, bobSession)
-	r := f.sendWith("POST", "/api/views/page", map[string]any{"view": view, "page": 99}, "",
+	r := f.sendWith("POST", "/api/views", map[string]any{"key": key}, bobSession,
 		map[string]string{"Authorization": "Bearer not-a-token"})
 	want(t, r, http.StatusNoContent, "")
 
 	// A signed-in viewer, on a version's page, is themselves.
 	key = viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID+"/versions/1", nil, bobSession))
-	f.openView(key, 1.0, bobSession)
+	f.openView(key, bobSession)
 
 	got := f.storedViews()
-	if len(got) != 3 || got[0].userID.Valid || got[0].furthestPage != 3 ||
-		got[1].userID.Valid || got[1].furthestPage != 3 ||
-		got[2].userID.Int64 != bob.ID || got[2].furthestPage != 1 {
-		t.Fatalf("views = %+v, want anonymous at 3, anonymous at 3, bob at 1", got)
+	if len(got) != 3 || got[0].userID.Valid || got[1].userID.Valid || got[2].userID.Int64 != bob.ID {
+		t.Fatalf("views = %+v, want anonymous, anonymous, bob", got)
 	}
 
 	s := decodeStats(t, f.send("GET", "/api/decks/"+d.ID+"/stats?version=1&tz=540", nil, aliceSession))
@@ -172,7 +161,7 @@ func TestRecordViews(t *testing.T) {
 		t.Error("stats still answer pages")
 	}
 	// The owner's own views are left out with excludeOwn.
-	f.openView(viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession)), 1, aliceSession)
+	f.openView(viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession)), aliceSession)
 	if s := decodeStats(t, f.bearer("GET", "/api/decks/"+d.ID+"/stats?excludeOwn=1", nil, alice)); s.Total != 3 || !slices.Equal(s.by(), []string{"bob", "-", "-"}) {
 		t.Errorf("stats without the owner's = %+v, want 3", s)
 	}
@@ -181,7 +170,7 @@ func TestRecordViews(t *testing.T) {
 	}
 }
 
-// Keys and handles that are not, or no longer, valid are the one 404, and
+// Keys that are not, or no longer, valid are the one 404, and
 // a malformed body is 400, signed in or not.
 func TestViewRefusals(t *testing.T) {
 	f := newAPIFixture(t, appURL, nil)
@@ -189,31 +178,22 @@ func TestViewRefusals(t *testing.T) {
 	bobSession := f.signIn("bob", "bob-password")
 	d := decodeDeck(t, f.publish(alice, deckForm(t, "talk", pagesOfThree)...))
 	key := viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession))
-	view := f.openView(key, 1, aliceSession)
+	f.openView(key, aliceSession)
 
 	for _, session := range []string{"", bobSession} {
 		for _, r := range []reply{
-			f.send("POST", "/api/views", map[string]any{"key": "", "page": 1}, session),
-			f.send("POST", "/api/views", map[string]any{"key": "not-a-key", "page": 1}, session),
-			f.send("POST", "/api/views", map[string]any{"key": view, "page": 1}, session),
-			f.send("POST", "/api/views/page", map[string]any{"view": "not-a-view", "page": 1}, session),
-			f.send("POST", "/api/views/page", map[string]any{"view": key, "page": 1}, session),
+			f.send("POST", "/api/views", map[string]any{"key": ""}, session),
+			f.send("POST", "/api/views", map[string]any{"key": "not-a-key"}, session),
+			f.send("POST", "/api/views", map[string]any{"key": key}, session),
 		} {
 			want(t, r, http.StatusNotFound, errBody("not_found"))
 		}
 		// nil sends no body at all.
 		for _, in := range []any{
-			nil, json.RawMessage("null"), []int{1}, "key", map[string]any{"page": 1}, map[string]any{"key": key},
-			map[string]any{"key": key, "page": "1"}, map[string]any{"key": key, "page": 1.5},
-			map[string]any{"key": 1, "page": 1},
+			nil, json.RawMessage("null"), []int{1}, "key", map[string]any{}, map[string]any{"page": 1},
+			map[string]any{"key": 1}, map[string]any{"key": nil},
 		} {
 			want(t, f.send("POST", "/api/views", in, session), http.StatusBadRequest, errBody("invalid_request"))
-		}
-		for _, in := range []any{
-			nil, json.RawMessage("null"), map[string]any{"page": 1}, map[string]any{"view": view},
-			map[string]any{"view": view, "page": 2.5},
-		} {
-			want(t, f.send("POST", "/api/views/page", in, session), http.StatusBadRequest, errBody("invalid_request"))
 		}
 	}
 	// A key whose viewer may no longer see the deck records nothing: bob's
@@ -221,7 +201,7 @@ func TestViewRefusals(t *testing.T) {
 	want(t, f.bearer("PUT", "/api/decks/"+d.ID+"/visibility", map[string]any{"level": "signed_in"}, alice), http.StatusOK, "")
 	bobKey := viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, bobSession))
 	want(t, f.bearer("PUT", "/api/decks/"+d.ID+"/visibility", map[string]any{"level": "private"}, alice), http.StatusOK, "")
-	want(t, f.send("POST", "/api/views", map[string]any{"key": bobKey, "page": 1}, bobSession), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("POST", "/api/views", map[string]any{"key": bobKey}, bobSession), http.StatusNotFound, errBody("not_found"))
 	if got := f.storedViews(); len(got) != 1 {
 		t.Errorf("views = %+v, want alice's one", got)
 	}
@@ -234,9 +214,8 @@ func TestViewsRefuseCrossOrigin(t *testing.T) {
 	alice, _, aliceSession := f.usersWithTokens()
 	d := decodeDeck(t, f.publish(alice, deckForm(t, "talk", pagesOfThree)...))
 	key := viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession))
-	view := f.openView(viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession)), 1, aliceSession)
-	views := `{"key":"` + key + `","page":1}`
-	pages := `{"view":"` + view + `","page":3}`
+	f.openView(viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession)), aliceSession)
+	views := `{"key":"` + key + `"}`
 
 	for _, h := range []map[string]string{
 		{"Origin": decksURL, "Content-Type": "application/json"},
@@ -251,17 +230,14 @@ func TestViewsRefuseCrossOrigin(t *testing.T) {
 			if r := f.raw("POST", "/api/views", []byte(views), h, session); r.status != http.StatusForbidden {
 				t.Errorf("POST /api/views with %v: status %d %s, want 403", h, r.status, r.body)
 			}
-			if r := f.raw("POST", "/api/views/page", []byte(pages), h, session); r.status != http.StatusForbidden {
-				t.Errorf("POST /api/views/page with %v: status %d %s, want 403", h, r.status, r.body)
-			}
 		}
 	}
-	if got := f.storedViews(); len(got) != 1 || got[0].furthestPage != 1 {
-		t.Fatalf("views = %+v, want the one at page 1", got)
+	if got := f.storedViews(); len(got) != 1 {
+		t.Fatalf("views = %+v, want the one", got)
 	}
 	// A client outside a browser (no Origin, Referer or fetch metadata)
 	// records with a JSON body.
-	want(t, f.raw("POST", "/api/views", []byte(views), map[string]string{"Content-Type": "application/json"}, ""), http.StatusCreated, "")
+	want(t, f.raw("POST", "/api/views", []byte(views), map[string]string{"Content-Type": "application/json"}, ""), http.StatusNoContent, "")
 }
 
 // The stats of a deck are its owner's only: a missing deck, another user's

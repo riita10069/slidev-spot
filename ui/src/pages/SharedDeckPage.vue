@@ -48,8 +48,8 @@ async function load() {
 
 watch(() => props.token, load, { immediate: true })
 
-// Each load that shows the deck is one view, from the first page.
-useViewRecording(() => (state.value === 'ready' && deck.value ? { key: deck.value.viewKey, page: 1 } : undefined))
+// Each load that shows the deck is one view.
+useViewRecording(() => (state.value === 'ready' && deck.value ? deck.value.viewKey : undefined))
 </script>
 
 <template>

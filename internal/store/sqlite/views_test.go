@@ -30,7 +30,7 @@ func TestDeckViewsColumns(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "deck_id", "version", "viewed_at", "furthest_page", "user_id"}
+	want := []string{"id", "deck_id", "version", "viewed_at", "user_id"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("deck_views columns = %v, want exactly %v", got, want)
 	}
@@ -61,8 +61,8 @@ func scanView(t *testing.T, s *Store, id int64) (decks.View, error) {
 		at     int64
 		userID *int64
 	)
-	err := s.db.QueryRowContext(t.Context(), `SELECT id, deck_id, version, viewed_at, furthest_page, user_id FROM deck_views WHERE id = ?`, id).
-		Scan(&v.ID, &v.DeckID, &v.Version, &at, &v.FurthestPage, &userID)
+	err := s.db.QueryRowContext(t.Context(), `SELECT id, deck_id, version, viewed_at, user_id FROM deck_views WHERE id = ?`, id).
+		Scan(&v.ID, &v.DeckID, &v.Version, &at, &userID)
 	v.ViewedAt = fromMillis(at)
 	if userID != nil {
 		v.UserID = *userID
@@ -77,58 +77,30 @@ func TestAddView(t *testing.T) {
 	at := time.UnixMilli(1_780_000_000_123).UTC()
 	putDeck(t, s, ctx, alice, "pitch", at)
 
-	signedIn := mustView(t, s, decks.View{ID: 99, DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 1, UserID: bob.ID})
-	anonymous := mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 3})
+	signedIn := mustView(t, s, decks.View{ID: 99, DeckID: "pitch", Version: 1, ViewedAt: at, UserID: bob.ID})
+	anonymous := mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: at})
 	if signedIn == 99 || anonymous == signedIn {
 		t.Errorf("AddView ids = %d, %d; want fresh distinct ids", signedIn, anonymous)
 	}
-	want := decks.View{ID: signedIn, DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 1, UserID: bob.ID}
+	want := decks.View{ID: signedIn, DeckID: "pitch", Version: 1, ViewedAt: at, UserID: bob.ID}
 	if got := getView(t, s, signedIn); got != want {
 		t.Errorf("signed-in view = %+v, want %+v", got, want)
 	}
 	// A NULL user_id reads back as 0.
-	want = decks.View{ID: anonymous, DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 3}
+	want = decks.View{ID: anonymous, DeckID: "pitch", Version: 1, ViewedAt: at}
 	if got := getView(t, s, anonymous); got != want {
 		t.Errorf("anonymous view = %+v, want %+v", got, want)
 	}
 
 	for _, v := range []decks.View{
-		{DeckID: "pitch", Version: 2, ViewedAt: at, FurthestPage: 1},
-		{DeckID: "pitch", Version: 0, ViewedAt: at, FurthestPage: 1},
-		{DeckID: "missing", Version: 1, ViewedAt: at, FurthestPage: 1},
-		{DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 1, UserID: bob.ID + 100},
+		{DeckID: "pitch", Version: 2, ViewedAt: at},
+		{DeckID: "pitch", Version: 0, ViewedAt: at},
+		{DeckID: "missing", Version: 1, ViewedAt: at},
+		{DeckID: "pitch", Version: 1, ViewedAt: at, UserID: bob.ID + 100},
 	} {
 		if _, err := s.AddView(ctx, v); !errors.Is(err, decks.ErrNotFound) {
 			t.Errorf("AddView(%+v) error = %v, want ErrNotFound", v, err)
 		}
-	}
-	if _, err := s.AddView(ctx, decks.View{DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 0}); err == nil {
-		t.Error("AddView() with furthest page 0 succeeded")
-	}
-}
-
-// The furthest page only goes up.
-func TestRaiseViewPage(t *testing.T) {
-	s, ctx := openTest(t)
-	alice := mustUser(t, s, ctx, "alice", identity.RoleUser)
-	at := time.UnixMilli(1_780_000_000_000).UTC()
-	putDeck(t, s, ctx, alice, "pitch", at)
-	id := mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 1})
-	other := mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 1})
-
-	for _, step := range []struct{ page, want int64 }{{4, 4}, {2, 4}, {4, 4}, {7, 7}, {0, 7}, {-3, 7}} {
-		if err := s.RaiseViewPage(ctx, id, step.page); err != nil {
-			t.Fatalf("RaiseViewPage(%d) error = %v", step.page, err)
-		}
-		if got := getView(t, s, id).FurthestPage; got != step.want {
-			t.Errorf("after RaiseViewPage(%d) furthest page = %d, want %d", step.page, got, step.want)
-		}
-	}
-	if got := getView(t, s, other).FurthestPage; got != 1 {
-		t.Errorf("the other view's furthest page = %d, want 1", got)
-	}
-	if err := s.RaiseViewPage(ctx, other+100, 2); !errors.Is(err, decks.ErrNotFound) {
-		t.Errorf("RaiseViewPage(missing) error = %v, want ErrNotFound", err)
 	}
 }
 
@@ -141,13 +113,13 @@ func TestViewsOutliveTheirViewer(t *testing.T) {
 	at := time.UnixMilli(1_780_000_000_000).UTC()
 	putDeck(t, s, ctx, alice, "pitch", at)
 	putDeck(t, s, ctx, alice, "other", at)
-	byBob := mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 2, UserID: bob.ID})
-	onOther := mustView(t, s, decks.View{DeckID: "other", Version: 1, ViewedAt: at, FurthestPage: 1, UserID: bob.ID})
+	byBob := mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: at, UserID: bob.ID})
+	onOther := mustView(t, s, decks.View{DeckID: "other", Version: 1, ViewedAt: at, UserID: bob.ID})
 
 	if err := s.DeleteUser(ctx, bob.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := decks.View{ID: byBob, DeckID: "pitch", Version: 1, ViewedAt: at, FurthestPage: 2}
+	want := decks.View{ID: byBob, DeckID: "pitch", Version: 1, ViewedAt: at}
 	if got := getView(t, s, byBob); got != want {
 		t.Errorf("view after its viewer was deleted = %+v, want %+v", got, want)
 	}
@@ -182,16 +154,16 @@ func TestViewStats(t *testing.T) {
 	putDeck(t, s, ctx, bob, "elsewhere", t0)
 
 	for _, v := range []decks.View{
-		{Version: 1, ViewedAt: t0.Add(-48 * time.Hour), FurthestPage: 5},                 // Apr 29 local, before since
-		{Version: 1, ViewedAt: t0, FurthestPage: 2, UserID: bob.ID},                      // May 1 local
-		{Version: 2, ViewedAt: t0.Add(time.Hour), FurthestPage: 2},                       // May 2 local
-		{Version: 2, ViewedAt: t0.Add(2 * time.Hour), FurthestPage: 5, UserID: alice.ID}, // May 2 local, the owner
-		{Version: 2, ViewedAt: t0.Add(25 * time.Hour), FurthestPage: 1, UserID: bob.ID},  // May 3 local
+		{Version: 1, ViewedAt: t0.Add(-48 * time.Hour)},                 // Apr 29 local, before since
+		{Version: 1, ViewedAt: t0, UserID: bob.ID},                      // May 1 local
+		{Version: 2, ViewedAt: t0.Add(time.Hour)},                       // May 2 local
+		{Version: 2, ViewedAt: t0.Add(2 * time.Hour), UserID: alice.ID}, // May 2 local, the owner
+		{Version: 2, ViewedAt: t0.Add(25 * time.Hour), UserID: bob.ID},  // May 3 local
 	} {
 		v.DeckID = "pitch"
 		mustView(t, s, v)
 	}
-	mustView(t, s, decks.View{DeckID: "elsewhere", Version: 1, ViewedAt: t0, FurthestPage: 9})
+	mustView(t, s, decks.View{DeckID: "elsewhere", Version: 1, ViewedAt: t0})
 
 	// The latest views, the newest first.
 	var (
@@ -270,12 +242,12 @@ func TestViewStatsRecent(t *testing.T) {
 	t0 := time.UnixMilli(1_780_000_000_000).UTC()
 	putDeck(t, s, ctx, alice, "pitch", t0)
 	for i := range decks.StatsRecent + 5 {
-		mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: t0.Add(time.Duration(i) * time.Minute), FurthestPage: 1, UserID: bob.ID})
+		mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: t0.Add(time.Duration(i) * time.Minute), UserID: bob.ID})
 	}
 	// Two views at the same instant: the later stored comes first.
 	last := t0.Add(time.Hour)
-	mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: last, FurthestPage: 1, UserID: alice.ID})
-	mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: last, FurthestPage: 1, UserID: bob.ID})
+	mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: last, UserID: alice.ID})
+	mustView(t, s, decks.View{DeckID: "pitch", Version: 1, ViewedAt: last, UserID: bob.ID})
 	if err := s.DeleteUser(ctx, bob.ID); err != nil {
 		t.Fatal(err)
 	}

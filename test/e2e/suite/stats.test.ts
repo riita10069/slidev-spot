@@ -201,7 +201,7 @@ before(async () => {
   const started = Date.now()
   const panelsForA = await inNewContext(async (page, context) => {
     await signInBrowser(context, a.username, a.password)
-    assert.equal(await openDeck(page, `/decks/${id}`, viewerA.start), 201, "viewer A's opening is recorded")
+    assert.equal(await openDeck(page, `/decks/${id}`, viewerA.start), 204, "viewer A's opening is recorded")
     await turnTo(page, viewerA.start, viewerA.turnTo)
     // The whole page is there: its version history comes after the frame.
     await page.getByRole('heading', { name: 'Versions' }).waitFor()
@@ -209,11 +209,11 @@ before(async () => {
   })
   await inNewContext(async (page, context) => {
     await signInBrowser(context, b.username, b.password)
-    assert.equal(await openDeck(page, `/decks/${id}/${viewerB.start}`, viewerB.start), 201, "viewer B's opening is recorded")
+    assert.equal(await openDeck(page, `/decks/${id}/${viewerB.start}`, viewerB.start), 204, "viewer B's opening is recorded")
     await turnTo(page, viewerB.start, viewerB.turnTo)
   })
   await inNewContext(async (page) => {
-    assert.equal(await openDeck(page, new URL(link.body.url).pathname, 1), 201, 'the share-link opening is recorded')
+    assert.equal(await openDeck(page, new URL(link.body.url).pathname, 1), 204, 'the share-link opening is recorded')
   })
 
   const ended = Date.now()
@@ -244,7 +244,7 @@ test('the share-link view is stored without a user, the signed-in ones with thei
 browserTest("the owner's deck page shows the views, and leaves out the owner's own on request (SC-001)", async (page, context) => {
   const { owner, a, b, id, started, stats: before } = w()
   await signInBrowser(context, owner.username, owner.password)
-  assert.equal(await openDeck(page, `/decks/${id}`, 1), 201, "the owner's own opening is recorded too")
+  assert.equal(await openDeck(page, `/decks/${id}`, 1), 204, "the owner's own opening is recorded too")
   const ownOpened = Date.now()
   const panel = page.locator('section.deck-stats')
   const total = panel.locator('.total-number')

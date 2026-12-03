@@ -14,17 +14,12 @@ import (
 func (s *Store) AddView(ctx context.Context, v decks.View) (int64, error) {
 	var id int64
 	err := s.db.QueryRowContext(ctx,
-		`INSERT INTO deck_views (deck_id, version, viewed_at, furthest_page, user_id) VALUES (?, ?, ?, ?, ?) RETURNING id`,
-		v.DeckID, v.Version, millis(v.ViewedAt), v.FurthestPage, sql.NullInt64{Int64: v.UserID, Valid: v.UserID > 0}).Scan(&id)
+		`INSERT INTO deck_views (deck_id, version, viewed_at, user_id) VALUES (?, ?, ?, ?) RETURNING id`,
+		v.DeckID, v.Version, millis(v.ViewedAt), sql.NullInt64{Int64: v.UserID, Valid: v.UserID > 0}).Scan(&id)
 	if errorCode(err) == sqlitelib.SQLITE_CONSTRAINT_FOREIGNKEY {
 		return 0, decks.ErrNotFound
 	}
 	return id, err
-}
-
-// RaiseViewPage implements decks.Repository.
-func (s *Store) RaiseViewPage(ctx context.Context, id int64, page int64) error {
-	return s.execOne(ctx, `UPDATE deck_views SET furthest_page = MAX(furthest_page, ?) WHERE id = ?`, page, id)
 }
 
 // ViewStats implements decks.Repository.

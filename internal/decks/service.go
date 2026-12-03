@@ -102,9 +102,6 @@ type Repository interface {
 	// deck, a version the deck does not have, or a UserID of no user
 	// returns ErrNotFound.
 	AddView(ctx context.Context, v View) (id int64, err error)
-	// RaiseViewPage sets the view's FurthestPage to page when page is
-	// higher, so it never goes down. A missing view returns ErrNotFound.
-	RaiseViewPage(ctx context.Context, id int64, page int64) error
 	// ViewStats counts the deck's views that pass filter: all of them, and
 	// by local day (ViewedAt plus offset, as a date) those viewed at or
 	// after since; and lists the latest StatsRecent of them with their

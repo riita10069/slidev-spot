@@ -2,8 +2,6 @@ package decks
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -13,19 +11,15 @@ import (
 
 // View is one opening of one version of a deck. It keeps nothing of the
 // viewer but who it was, if signed in: no address, user agent, session,
-// link or token. FurthestPage is the furthest page the viewer reached, 1 or
-// more, and only ever goes up; the deck's page never reports the pages
-// turned inside the frame, so it is normally the page the view opened at,
-// and no statistic shows it.
-// UserID is the signed-in viewer, 0 for an anonymous one (signed out, or a
+// link or token, and no page: the pages turned inside the frame are not
+// seen. UserID is the signed-in viewer, 0 for an anonymous one (signed out, or a
 // user deleted since).
 type View struct {
-	ID           int64
-	DeckID       string
-	Version      int64
-	ViewedAt     time.Time
-	FurthestPage int64
-	UserID       int64
+	ID       int64
+	DeckID   string
+	Version  int64
+	ViewedAt time.Time
+	UserID   int64
 }
 
 // ViewFilter narrows the views a statistic counts. Version 0 counts every
@@ -63,17 +57,10 @@ type RecentView struct {
 }
 
 const (
-	// ViewHandleTTL is how long the handle OpenView returns can raise the
-	// view's furthest page.
-	ViewHandleTTL = 12 * time.Hour
 	// StatsDays is how many local days Stats counts views by, today last.
 	StatsDays = 30
 	// StatsRecent is how many of the latest views Stats lists.
 	StatsRecent = 20
-
-	// purposeView keeps a view handle from being taken for a grant or a
-	// decks cookie, and back.
-	purposeView = "view1"
 )
 
 // Views records the openings of decks from frame grants and gives their
@@ -93,70 +80,40 @@ func NewViews(svc *Service, grants *Grants) *Views {
 	return &Views{svc: svc, grants: grants, used: map[string]int64{}}
 }
 
-// viewHandle is what a handle signs: the view, the page count of its
-// version and when the handle expires (Unix ms). Nothing of it is stored.
-type viewHandle struct {
-	ViewID  int64 `json:"i"`
-	Pages   int64 `json:"p"`
-	Expires int64 `json:"e"`
-}
-
 // OpenView records one opening of the deck version that grant (as issued
-// for a frame, still live) opens, at page clamped to the version's pages,
-// and returns a handle for ReportPage. It checks again with ForGrant that
+// for a frame, still live) opens. It checks again with ForGrant that
 // the grant's viewer may still see the deck, so no view is recorded for
 // anyone who may not. A share-link holder and a signed-out viewer are
 // recorded as anonymous. A grant already recorded is refused, so each
 // opening counts once. Every refusal is ErrNotFound.
-func (vs *Views) OpenView(ctx context.Context, grant string, page int) (string, error) {
+func (vs *Views) OpenView(ctx context.Context, grant string) error {
 	g, ok := vs.grants.Parse(grant)
 	if !ok || !vs.grants.Live(g) {
-		return "", ErrNotFound
+		return ErrNotFound
 	}
 	d, v, err := vs.svc.ForGrant(ctx, g)
 	if err != nil {
-		return "", err
-	}
-	count, err := vs.svc.pageCount(d.ID, v.ContentID)
-	if err != nil {
-		return "", err
+		return err
 	}
 	if !vs.claim(g) {
-		return "", ErrNotFound
+		return ErrNotFound
 	}
 	userID := g.UserID
 	if g.LinkID != 0 {
 		userID = 0
 	}
-	id, err := vs.svc.repo.AddView(ctx, View{
-		DeckID:       d.ID,
-		Version:      int64(v.Number),
-		ViewedAt:     vs.svc.now(),
-		FurthestPage: clampPage(int64(page), count),
-		UserID:       userID,
+	_, err = vs.svc.repo.AddView(ctx, View{
+		DeckID:   d.ID,
+		Version:  int64(v.Number),
+		ViewedAt: vs.svc.now(),
+		UserID:   userID,
 	})
 	if err != nil {
 		// Nothing was recorded, so the opening may still be.
 		vs.release(g)
-		return "", err
+		return err
 	}
-	return vs.grants.sign(purposeView, viewHandle{
-		ViewID:  id,
-		Pages:   count,
-		Expires: vs.grants.now().Add(ViewHandleTTL).UnixMilli(),
-	}), nil
-}
-
-// ReportPage raises the furthest page of the handle's view to page,
-// clamped to the version's pages; it never goes down. A handle that is not
-// one OpenView made, or has expired, is ErrNotFound.
-func (vs *Views) ReportPage(ctx context.Context, handle string, page int) error {
-	var h viewHandle
-	if !vs.grants.verify(purposeView, handle, &h) || h.ViewID <= 0 || h.Pages <= 0 ||
-		vs.grants.now().UnixMilli() >= h.Expires {
-		return ErrNotFound
-	}
-	return vs.svc.repo.RaiseViewPage(ctx, h.ViewID, clampPage(int64(page), h.Pages))
+	return nil
 }
 
 // claim marks g's nonce used until g expires, and reports whether it was
@@ -186,21 +143,6 @@ func (vs *Views) release(g Grant) {
 	vs.mu.Lock()
 	defer vs.mu.Unlock()
 	delete(vs.used, string(g.Nonce))
-}
-
-// clampPage keeps page within 1..count.
-func clampPage(page, count int64) int64 {
-	return max(1, min(page, count))
-}
-
-// pageCount is the number of pages (see Pages) of the stored slides.md of
-// the deck's content, at least 1. It never reads the built SPA.
-func (s *Service) pageCount(deckID, contentID string) (int64, error) {
-	md, err := os.ReadFile(filepath.Join(s.storage.ContentDir(deckID, contentID), "slides.md"))
-	if err != nil {
-		return 0, err
-	}
-	return max(1, int64(len(Pages(md)))), nil
 }
 
 // Stats are the views of a deck for its owner. Pages turned inside the

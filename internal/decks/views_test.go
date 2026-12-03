@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -48,20 +47,18 @@ func (f *viewsFixture) grant(d decks.Deck, userID, linkID int64) string {
 	return f.grants.Issue(decks.Grant{DeckID: d.ID, Version: int64(d.Version), OwnerID: d.OwnerID, UserID: userID, LinkID: linkID})
 }
 
-func (f *viewsFixture) open(t *testing.T, grant string, page int) string {
+func (f *viewsFixture) open(t *testing.T, grant string) {
 	t.Helper()
-	h, err := f.views.OpenView(f.ctx, grant, page)
-	if err != nil {
-		t.Fatalf("OpenView(page %d) = %v", page, err)
+	if err := f.views.OpenView(f.ctx, grant); err != nil {
+		t.Fatalf("OpenView() = %v", err)
 	}
-	return h
 }
 
 // storedView is a row of deck_views.
 type storedView struct {
-	Version, Page int64
-	UserID        sql.NullInt64
-	ViewedAt      int64
+	Version  int64
+	UserID   sql.NullInt64
+	ViewedAt int64
 }
 
 // stored reads every view of every deck from the database, in order.
@@ -72,7 +69,7 @@ func (f *viewsFixture) stored(t *testing.T) []storedView {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT version, furthest_page, user_id, viewed_at FROM deck_views ORDER BY id`)
+	rows, err := db.Query(`SELECT version, user_id, viewed_at FROM deck_views ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +77,7 @@ func (f *viewsFixture) stored(t *testing.T) []storedView {
 	var got []storedView
 	for rows.Next() {
 		var v storedView
-		if err := rows.Scan(&v.Version, &v.Page, &v.UserID, &v.ViewedAt); err != nil {
+		if err := rows.Scan(&v.Version, &v.UserID, &v.ViewedAt); err != nil {
 			t.Fatal(err)
 		}
 		got = append(got, v)
@@ -100,19 +97,17 @@ func TestOpenViewRecordsOnce(t *testing.T) {
 	}
 
 	g := f.grant(d, bob.ID, 0)
-	if h := f.open(t, g, 2); h == "" {
-		t.Fatal("OpenView gave no handle")
-	}
+	f.open(t, g)
 	// The same opening, replayed, does not count again.
-	if _, err := f.views.OpenView(f.ctx, g, 2); !errors.Is(err, decks.ErrNotFound) {
+	if err := f.views.OpenView(f.ctx, g); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("OpenView(replayed grant) = %v, want ErrNotFound", err)
 	}
 	// A new grant of the same viewer is a new opening.
-	f.open(t, f.grant(d, bob.ID, 0), 1)
+	f.open(t, f.grant(d, bob.ID, 0))
 
 	want := []storedView{
-		{Version: 1, Page: 2, UserID: sql.NullInt64{Int64: bob.ID, Valid: true}, ViewedAt: f.now.UnixMilli()},
-		{Version: 1, Page: 1, UserID: sql.NullInt64{Int64: bob.ID, Valid: true}, ViewedAt: f.now.UnixMilli()},
+		{Version: 1, UserID: sql.NullInt64{Int64: bob.ID, Valid: true}, ViewedAt: f.now.UnixMilli()},
+		{Version: 1, UserID: sql.NullInt64{Int64: bob.ID, Valid: true}, ViewedAt: f.now.UnixMilli()},
 	}
 	if got := f.stored(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("views = %+v, want %+v", got, want)
@@ -121,8 +116,8 @@ func TestOpenViewRecordsOnce(t *testing.T) {
 	// A replay stays refused until the grant expires, and then it is
 	// refused as expired: the nonces may be forgotten.
 	f.now = f.now.Add(decks.GrantTTL + time.Second)
-	f.open(t, f.grant(d, bob.ID, 0), 1) // sweeps the expired nonces
-	if _, err := f.views.OpenView(f.ctx, g, 2); !errors.Is(err, decks.ErrNotFound) {
+	f.open(t, f.grant(d, bob.ID, 0)) // sweeps the expired nonces
+	if err := f.views.OpenView(f.ctx, g); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("OpenView(replayed expired grant) = %v, want ErrNotFound", err)
 	}
 	if got := len(f.stored(t)); got != 3 {
@@ -159,7 +154,7 @@ func TestOpenViewRefuses(t *testing.T) {
 		"other owner":      f.grants.Issue(decks.Grant{DeckID: d.ID, Version: 1, OwnerID: bob.ID, UserID: bob.ID}),
 		"missing deck":     f.grants.Issue(decks.Grant{DeckID: "nope", Version: 1, OwnerID: alice.ID, UserID: alice.ID}),
 	} {
-		if _, err := f.views.OpenView(f.ctx, grant, 1); !errors.Is(err, decks.ErrNotFound) {
+		if err := f.views.OpenView(f.ctx, grant); !errors.Is(err, decks.ErrNotFound) {
 			t.Errorf("OpenView(%s) = %v, want ErrNotFound", name, err)
 		}
 	}
@@ -169,18 +164,18 @@ func TestOpenViewRefuses(t *testing.T) {
 	if err := f.svc.SetVisibility(f.ctx, alice, d.ID, decks.VisibilityPrivate, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.views.OpenView(f.ctx, lost, 1); !errors.Is(err, decks.ErrNotFound) {
+	if err := f.views.OpenView(f.ctx, lost); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("OpenView(viewer lost access) = %v, want ErrNotFound", err)
 	}
 	// A signed-out viewer of a deck that is no longer public.
-	if _, err := f.views.OpenView(f.ctx, f.grant(d, 0, 0), 1); !errors.Is(err, decks.ErrNotFound) {
+	if err := f.views.OpenView(f.ctx, f.grant(d, 0, 0)); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("OpenView(signed out, private deck) = %v, want ErrNotFound", err)
 	}
 	if got := f.stored(t); len(got) != 0 {
 		t.Errorf("refused openings recorded views %+v", got)
 	}
 	// The owner still may.
-	f.open(t, f.grant(d, alice.ID, 0), 1)
+	f.open(t, f.grant(d, alice.ID, 0))
 	if got := len(f.stored(t)); got != 1 {
 		t.Errorf("%d views, want 1", got)
 	}
@@ -192,19 +187,19 @@ func TestOpenViewAnonymous(t *testing.T) {
 	d, _ := f.publish(t, alice, "talk", slides(3))
 
 	l, _ := f.link(t, alice, d.ID, decks.DefaultLinkTTL)
-	f.open(t, f.grant(d, 0, l.ID), 1)
+	f.open(t, f.grant(d, 0, l.ID))
 	// A revoked link opens nothing, so records nothing.
 	revoked := f.grant(d, 0, l.ID)
 	if err := f.svc.RevokeLink(f.ctx, alice, d.ID, l.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.views.OpenView(f.ctx, revoked, 1); !errors.Is(err, decks.ErrNotFound) {
+	if err := f.views.OpenView(f.ctx, revoked); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("OpenView(revoked link) = %v, want ErrNotFound", err)
 	}
 	if err := f.svc.SetVisibility(f.ctx, alice, d.ID, decks.VisibilityPublic, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.open(t, f.grant(d, 0, 0), 1)
+	f.open(t, f.grant(d, 0, 0))
 
 	got := f.stored(t)
 	if len(got) != 2 || got[0].UserID.Valid || got[1].UserID.Valid {
@@ -214,98 +209,6 @@ func TestOpenViewAnonymous(t *testing.T) {
 	st, err := f.views.Stats(f.ctx, alice, d.ID, 0, false, 0)
 	if err != nil || len(st.Recent) != 2 || st.Recent[0].Username != "" || st.Recent[1].Username != "" {
 		t.Errorf("Stats() recent = %+v, %v; want two views by no one", st.Recent, err)
-	}
-}
-
-func TestViewPages(t *testing.T) {
-	f := setupViews(t)
-	alice := f.user(t, "alice")
-	// Five pages, the third hidden: four pages to Slidev.
-	md := "# One\n\n---\n\n# Two\n\n---\nhide: true\n---\n\n# Hidden\n\n---\n\n# Three\n\n---\n\n# Four"
-	d, _ := f.publish(t, alice, "talk", md)
-
-	pages := func() []int64 {
-		var ps []int64
-		for _, v := range f.stored(t) {
-			ps = append(ps, v.Page)
-		}
-		return ps
-	}
-	f.open(t, f.grant(d, alice.ID, 0), 0)
-	f.open(t, f.grant(d, alice.ID, 0), -3)
-	f.open(t, f.grant(d, alice.ID, 0), 4)
-	f.open(t, f.grant(d, alice.ID, 0), 99)
-	if got, want := pages(), []int64{1, 1, 4, 4}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("opened at pages %v, want %v", got, want)
-	}
-
-	h := f.open(t, f.grant(d, alice.ID, 0), 2)
-	for _, p := range []int{3, 1, 2, 99} {
-		if err := f.views.ReportPage(f.ctx, h, p); err != nil {
-			t.Fatalf("ReportPage(%d) = %v", p, err)
-		}
-	}
-	got := pages()
-	if last := got[len(got)-1]; last != 4 {
-		t.Errorf("after pages 3, 1, 2 and 99 the furthest page is %d, want 4 (clamped, never down)", last)
-	}
-
-	// The page count is read from slides.md alone: without the built SPA
-	// it is the same.
-	if err := os.RemoveAll(filepath.Join(f.storage.ContentDir(d.ID, d.ContentID), "dist")); err != nil {
-		t.Fatal(err)
-	}
-	f.open(t, f.grant(d, alice.ID, 0), 99)
-	if got := pages(); got[len(got)-1] != 4 {
-		t.Errorf("without dist opened at page %d, want 4", got[len(got)-1])
-	}
-}
-
-func TestViewHandles(t *testing.T) {
-	f := setupViews(t)
-	alice := f.user(t, "alice")
-	d, _ := f.publish(t, alice, "talk", slides(5))
-
-	g := f.grant(d, alice.ID, 0)
-	h := f.open(t, g, 1)
-	if strings.Count(h, ".") != 1 {
-		t.Fatalf("handle %q is not payload.mac", h)
-	}
-	// A handle is neither a grant nor a decks cookie, and a grant or a
-	// cookie is no handle.
-	if _, ok := f.grants.Parse(h); ok {
-		t.Error("a handle parses as a grant")
-	}
-	if got := f.grants.ParseCookie(h); len(got) != 0 {
-		t.Errorf("a handle parses as a cookie: %+v", got)
-	}
-	if _, err := f.views.OpenView(f.ctx, h, 1); !errors.Is(err, decks.ErrNotFound) {
-		t.Errorf("OpenView(handle) = %v, want ErrNotFound", err)
-	}
-	cookie := f.grants.Cookie([]decks.Grant{f.grants.Exchange(mustParse(t, f.grants, g))})
-	payload, _, _ := strings.Cut(h, ".")
-	for name, bad := range map[string]string{
-		"grant":        f.grant(d, alice.ID, 0),
-		"cookie":       cookie,
-		"forged":       payload + ".AAAA",
-		"no signature": payload,
-		"empty":        "",
-	} {
-		if err := f.views.ReportPage(f.ctx, bad, 3); !errors.Is(err, decks.ErrNotFound) {
-			t.Errorf("ReportPage(%s) = %v, want ErrNotFound", name, err)
-		}
-	}
-
-	f.now = f.now.Add(decks.ViewHandleTTL - time.Millisecond)
-	if err := f.views.ReportPage(f.ctx, h, 2); err != nil {
-		t.Errorf("ReportPage just before the handle expires = %v", err)
-	}
-	f.now = f.now.Add(time.Millisecond)
-	if err := f.views.ReportPage(f.ctx, h, 3); !errors.Is(err, decks.ErrNotFound) {
-		t.Errorf("ReportPage(expired handle) = %v, want ErrNotFound", err)
-	}
-	if got := f.stored(t); len(got) != 1 || got[0].Page != 2 {
-		t.Errorf("views = %+v, want one at page 2", got)
 	}
 }
 
@@ -320,7 +223,7 @@ func TestStatsOwnerOnly(t *testing.T) {
 	if err := f.svc.SetVisibility(f.ctx, alice, d.ID, decks.VisibilityPublic, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.open(t, f.grant(d, bob.ID, 0), 1)
+	f.open(t, f.grant(d, bob.ID, 0))
 
 	for name, u := range map[string]identity.User{"viewer": bob, "admin": admin, "signed out": {}} {
 		if _, err := f.views.Stats(f.ctx, u, d.ID, 0, false, 0); !errors.Is(err, decks.ErrNotFound) {
@@ -361,18 +264,18 @@ func TestStats(t *testing.T) {
 	if err := f.svc.SetVisibility(f.ctx, alice, v1.ID, decks.VisibilitySignedIn, nil); err != nil {
 		t.Fatal(err)
 	}
-	// A view of the deck at version d, at time at, by u, reaching page.
-	view := func(d decks.Deck, at time.Time, u identity.User, page int) {
+	// A view of the deck at version d, at time at, by u.
+	view := func(d decks.Deck, at time.Time, u identity.User) {
 		t.Helper()
 		f.now = at
-		f.open(t, f.grant(d, u.ID, 0), page)
+		f.open(t, f.grant(d, u.ID, 0))
 	}
-	view(v1, t0.Add(-35*24*time.Hour), bob, 3) // before the 30 days
-	view(v1, t0.Add(-29*24*time.Hour), bob, 2) // Apr 2 local, a day before the window
-	view(v2, t0.Add(-time.Hour), bob, 5)       // May 1 local
-	view(v2, t0, alice, 4)                     // May 1 local, the owner
-	view(v2, t0.Add(time.Hour), bob, 1)        // May 2 local
-	f.now = t0.Add(time.Hour)                  // 00:30 on May 2 in UTC+9
+	view(v1, t0.Add(-35*24*time.Hour), bob) // before the 30 days
+	view(v1, t0.Add(-29*24*time.Hour), bob) // Apr 2 local, a day before the window
+	view(v2, t0.Add(-time.Hour), bob)       // May 1 local
+	view(v2, t0, alice)                     // May 1 local, the owner
+	view(v2, t0.Add(time.Hour), bob)        // May 2 local
+	f.now = t0.Add(time.Hour)               // 00:30 on May 2 in UTC+9
 	_ = v3
 
 	jst := 9 * time.Hour
@@ -453,7 +356,7 @@ func TestStatsWithoutViews(t *testing.T) {
 	f := setupViews(t)
 	alice := f.user(t, "alice")
 	d, _ := f.publish(t, alice, "talk", slides(4))
-	f.open(t, f.grant(d, alice.ID, 0), 3)
+	f.open(t, f.grant(d, alice.ID, 0))
 
 	// Only the owner's own view, left out: nothing.
 	st, err := f.views.Stats(f.ctx, alice, d.ID, 0, true, 0)
@@ -491,15 +394,15 @@ func TestOpenViewRetriesAfterFailure(t *testing.T) {
 	d, _ := f.publish(t, alice, "talk", slides(2))
 
 	g := f.grant(d, alice.ID, 0)
-	if _, err := f.views.OpenView(f.ctx, g, 1); err == nil || errors.Is(err, decks.ErrNotFound) {
+	if err := f.views.OpenView(f.ctx, g); err == nil || errors.Is(err, decks.ErrNotFound) {
 		t.Fatalf("OpenView(failing store) = %v, want the store's error", err)
 	}
 	if got := f.stored(t); len(got) != 0 {
 		t.Fatalf("views = %+v, want none", got)
 	}
 	repo.fail = false
-	f.open(t, g, 1)
-	if _, err := f.views.OpenView(f.ctx, g, 1); !errors.Is(err, decks.ErrNotFound) {
+	f.open(t, g)
+	if err := f.views.OpenView(f.ctx, g); !errors.Is(err, decks.ErrNotFound) {
 		t.Errorf("OpenView(replayed grant) = %v, want ErrNotFound", err)
 	}
 	if got := f.stored(t); len(got) != 1 {

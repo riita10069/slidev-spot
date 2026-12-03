@@ -246,7 +246,7 @@ var migrations = []string{
 
 	// 11: deck views, for the owner's statistics. A row is one opening of
 	// one version and keeps nothing else about the viewer: no address,
-	// user agent, session, link or token. furthest_page only goes up.
+	// user agent, session, link or token, and no page.
 	// user_id is the signed-in viewer, NULL for an anonymous one; a deleted
 	// user's views stay as anonymous ones. A version that goes, also with
 	// its deck, takes its views with it. The index on user_id serves the
@@ -256,7 +256,6 @@ var migrations = []string{
 		deck_id       TEXT NOT NULL,
 		version       INTEGER NOT NULL,
 		viewed_at     INTEGER NOT NULL,
-		furthest_page INTEGER NOT NULL CHECK (furthest_page > 0),
 		user_id       INTEGER REFERENCES users (id) ON DELETE SET NULL,
 		FOREIGN KEY (deck_id, version) REFERENCES deck_versions (deck_id, version) ON DELETE CASCADE
 	);

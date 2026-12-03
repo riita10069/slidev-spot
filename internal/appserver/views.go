@@ -2,7 +2,6 @@ package appserver
 
 import (
 	"errors"
-	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -10,12 +9,9 @@ import (
 	"github.com/riita10069/slidev-spot/internal/decks"
 )
 
-// The paths that record views. Both are answered before any credential
-// check (see viewWrite): the view key or the handle is the credential.
-const (
-	viewsPath     = "/api/views"
-	viewsPagePath = "/api/views/page"
-)
+// viewsPath records views. It is answered before any credential check
+// (see viewWrite): the view key is the credential.
+const viewsPath = "/api/views"
 
 // Bounds of the tz parameter of the stats, in minutes east of UTC: every
 // offset in use, from UTC-12:00 to UTC+14:00.
@@ -24,17 +20,22 @@ const (
 	maxTZOffset = 840
 )
 
-// viewWrite reports whether r is POST /api/views or POST /api/views/page,
-// which the API answers before it looks at any credential, so a signed-out
-// viewer of a public deck and a share link's holder can record too.
+// viewWrite reports whether r is POST /api/views, which the API answers
+// before it looks at any credential, so a signed-out viewer of a public
+// deck and a share link's holder can record too.
 func viewWrite(r *http.Request) bool {
-	return r.Method == http.MethodPost && (r.URL.Path == viewsPath || r.URL.Path == viewsPagePath)
+	return r.Method == http.MethodPost && r.URL.Path == viewsPath
 }
 
-// serveViews answers a viewWrite request. It still passes the write check,
-// so only the app's own page (or a client outside a browser) records: a
-// script on the decks origin cannot. It reads nothing of the request but
-// its body and the headers of that check; no address or user agent.
+// serveViews records one opening from a {"key": viewKey} body, viewKey
+// being what getDeck, getVersion or openShared answered with the frame
+// URL, and answers 204. It still passes the write check, so only the app's
+// own page (or a client outside a browser) records: a script on the decks
+// origin cannot. It reads nothing of the request but its body and the
+// headers of that check; no address or user agent. A key that is not one,
+// has expired, was already recorded, or whose viewer may no longer see the
+// deck is the one 404 not_found; a body that is not such an object is 400
+// invalid_request.
 func (a *api) serveViews(w http.ResponseWriter, r *http.Request) {
 	if !a.writeAllowed(r) {
 		writeError(w, http.StatusForbidden, "forbidden")
@@ -44,32 +45,8 @@ func (a *api) serveViews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
-	if r.URL.Path == viewsPath {
-		a.openView(w, r)
-	} else {
-		a.reportPage(w, r)
-	}
-}
-
-// viewPage reads the page of a views body: a whole number, kept within
-// 1..MaxInt32 (the service clamps it to the version's pages).
-func viewPage(p *float64) (int, bool) {
-	if p == nil || *p != math.Trunc(*p) {
-		return 0, false
-	}
-	return int(max(1, min(*p, math.MaxInt32))), true
-}
-
-// openView records one opening from a {"key": viewKey, "page": n} body,
-// viewKey being what getDeck, getVersion or openShared answered with the
-// frame URL, and answers 201 {"view": handle} for reportPage. A key that
-// is not one, has expired, was already recorded, or whose viewer may no
-// longer see the deck is the one 404 not_found; a body that is not such an
-// object is 400 invalid_request.
-func (a *api) openView(w http.ResponseWriter, r *http.Request) {
 	var in *struct {
-		Key  *string  `json:"key"`
-		Page *float64 `json:"page"`
+		Key *string `json:"key"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -78,41 +55,7 @@ func (a *api) openView(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	page, ok := viewPage(in.Page)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	handle, err := a.views.OpenView(r.Context(), *in.Key, page)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]string{"view": handle})
-}
-
-// reportPage raises the furthest page of a view from a {"view": handle,
-// "page": n} body and answers 204. A handle that is not one openView gave,
-// or has expired, is the one 404 not_found; a body that is not such an
-// object is 400 invalid_request.
-func (a *api) reportPage(w http.ResponseWriter, r *http.Request) {
-	var in *struct {
-		View *string  `json:"view"`
-		Page *float64 `json:"page"`
-	}
-	if !decode(w, r, &in) {
-		return
-	}
-	if in == nil || in.View == nil {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	page, ok := viewPage(in.Page)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	a.noContent(w, r, a.views.ReportPage(r.Context(), *in.View, page))
+	a.noContent(w, r, a.views.OpenView(r.Context(), *in.Key))
 }
 
 // statsJSON is the answer of GET /api/decks/{id}/stats.

@@ -29,16 +29,11 @@ type deckStats struct {
 }
 
 // openView records one opening with the view key, as the deck's page does
-// with the app's Origin, and answers the view handle.
-func (p *product) openView(t *testing.T, c *client, key string, page int) (string, answer) {
+// with the app's Origin.
+func (p *product) openView(t *testing.T, c *client, key string) answer {
 	t.Helper()
-	a := p.do(t, c, "POST", p.app+"/api/views", []byte(`{"key":`+strconv.Quote(key)+`,"page":`+strconv.Itoa(page)+`}`),
+	return p.do(t, c, "POST", p.app+"/api/views", []byte(`{"key":`+strconv.Quote(key)+`}`),
 		map[string]string{"Origin": p.app, "Content-Type": "application/json"})
-	var v struct{ View string }
-	if a.status == http.StatusCreated && json.Unmarshal([]byte(a.body), &v) == nil && v.View != "" {
-		return v.View, a
-	}
-	return "", a
 }
 
 func viewKey(t *testing.T, what string, a answer) string {
@@ -75,28 +70,22 @@ func TestViews(t *testing.T) {
 	p.setVisibility(t, aiko, id, "signed_in")
 	l := p.createLink(t, aiko, id)
 
-	// Signed out, through the share link: the key opens one view, which
-	// the handle raises to page 3; the same key a second time is refused.
+	// Signed out, through the share link: the key opens one view; the same
+	// key a second time is refused.
 	visitor := newClient(t, "signed out")
 	key := viewKey(t, "GET /api/shared/<token>", p.getAs(t, visitor, p.app+"/api/shared/"+l.token, nil))
-	handle, a := p.openView(t, visitor, key, 1)
-	if handle == "" {
-		t.Fatalf("POST /api/views with the share link's key = %d %s, want 201 with a view", a.status, a.body)
+	if a := p.openView(t, visitor, key); a.status != http.StatusNoContent || a.body != "" {
+		t.Fatalf("POST /api/views with the share link's key = %d %s, want 204", a.status, a.body)
 	}
-	if _, again := p.openView(t, visitor, key, 1); again.status != http.StatusNotFound {
+	if again := p.openView(t, visitor, key); again.status != http.StatusNotFound {
 		t.Errorf("POST /api/views with a used key = %d %s, want 404", again.status, again.body)
 	}
-	raised := p.do(t, visitor, "POST", p.app+"/api/views/page", []byte(`{"view":`+strconv.Quote(handle)+`,"page":3}`),
-		map[string]string{"Origin": p.app, "Content-Type": "application/json"})
-	if raised.status != http.StatusNoContent {
-		t.Fatalf("POST /api/views/page = %d %s, want 204", raised.status, raised.body)
-	}
 
-	// Ben, signed in, who may see the deck, opens it at page 2.
+	// Ben, signed in, who may see the deck, opens it.
 	benBrowser := p.signIn(t, "ben", "ben-password-1")
 	benKey := viewKey(t, "ben: GET /api/decks/{id}", p.getAs(t, benBrowser, p.app+"/api/decks/"+id, nil))
-	if h, a := p.openView(t, benBrowser, benKey, 2); h == "" {
-		t.Fatalf("ben: POST /api/views = %d %s, want 201", a.status, a.body)
+	if a := p.openView(t, benBrowser, benKey); a.status != http.StatusNoContent {
+		t.Fatalf("ben: POST /api/views = %d %s, want 204", a.status, a.body)
 	}
 
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(p.dataDir, "slidev-spot.db")+"?_pragma=busy_timeout(5000)")
@@ -104,18 +93,17 @@ func TestViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT user_id, furthest_page FROM deck_views WHERE deck_id = ? ORDER BY id`, id)
+	rows, err := db.Query(`SELECT user_id FROM deck_views WHERE deck_id = ? ORDER BY id`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	type stored struct {
 		user sql.NullInt64
-		page int64
 	}
 	var views []stored
 	for rows.Next() {
 		var v stored
-		if err := rows.Scan(&v.user, &v.page); err != nil {
+		if err := rows.Scan(&v.user); err != nil {
 			t.Fatal(err)
 		}
 		views = append(views, v)
@@ -123,9 +111,9 @@ func TestViews(t *testing.T) {
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	want := []stored{{page: 3}, {user: sql.NullInt64{Int64: ids["ben"], Valid: true}, page: 2}}
+	want := []stored{{}, {user: sql.NullInt64{Int64: ids["ben"], Valid: true}}}
 	if !slices.Equal(views, want) {
-		t.Errorf("stored views = %+v, want the share link's without a user at page 3 and ben's at page 2", views)
+		t.Errorf("stored views = %+v, want the share link's without a user and ben's", views)
 	}
 
 	var st deckStats

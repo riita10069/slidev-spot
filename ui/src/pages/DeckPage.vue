@@ -135,10 +135,8 @@ const frameSrc = computed(() => {
   return url.toString()
 })
 
-// Each load that shows the deck is one view, at the route's page or 1.
-useViewRecording(() =>
-  state.value === 'ready' && deck.value ? { key: deck.value.viewKey, page: page.value ?? 1 } : undefined,
-)
+// Each load that shows the deck is one view.
+useViewRecording(() => (state.value === 'ready' && deck.value ? deck.value.viewKey : undefined))
 
 function visibilitySaved(v: Visibility) {
   if (deck.value) deck.value = { ...deck.value, visibility: v }
