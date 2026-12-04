@@ -1,0 +1,48 @@
+npm --prefix ui run build
+
+> slidev-spot-ui@0.0.0 build
+> vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 162 modules transformed.
+rendering chunks...
+computing gzip size...
+../internal/web/dist/.gitkeep                              0.00 kB
+../internal/web/dist/index.html                            0.51 kB │ gzip:  0.31 kB
+../internal/web/dist/assets/SharedDeckPage-zgWLSvlS.css    0.47 kB │ gzip:  0.24 kB
+../internal/web/dist/assets/SettingsPage-D9xvUIKL.css      6.11 kB │ gzip:  1.27 kB
+../internal/web/dist/assets/AdminPage-V7vqP0M_.css         8.30 kB │ gzip:  1.75 kB
+../internal/web/dist/assets/index-txl72PgU.css            40.45 kB │ gzip:  6.97 kB
+../internal/web/dist/assets/SharedDeckPage-BDQkricL.js     1.86 kB │ gzip:  0.94 kB
+../internal/web/dist/assets/SettingsPage-BxgkW9h6.js      10.03 kB │ gzip:  3.17 kB
+../internal/web/dist/assets/AdminPage-Cg948yPO.js         13.99 kB │ gzip:  4.50 kB
+../internal/web/dist/assets/index-Cr25KIQV.js            185.06 kB │ gzip: 64.18 kB
+
+✓ built in 474ms
+npm --prefix cli run build
+
+> slidev-spot@0.1.0 build
+> rm -rf dist && tsc -p tsconfig.build.json
+
+cd cli && tgz=$(npm pack --silent --pack-destination ../internal/web/cli) && \
+	mv "../internal/web/cli/$tgz" ../internal/web/cli/slidev-spot.tgz
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
+== integration sqlite/volume: env INTEGRATION_DB=sqlite INTEGRATION_FILES=volume go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	11.175s
+== integration sqlite/volume: 12 s
+== integration postgres/volume: env INTEGRATION_DB=postgres INTEGRATION_FILES=volume go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	11.553s
+== integration postgres/volume: 12 s
+== integration sqlite/s3: env INTEGRATION_DB=sqlite INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	11.294s
+== integration sqlite/s3: 11 s
+== integration postgres/s3: env INTEGRATION_DB=postgres INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	11.597s
+== integration postgres/s3: 12 s
+== PostgreSQL store: go test -count=1 -tags integration ./internal/store/postgres/...
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	8.507s
+== PostgreSQL store: 9 s
+== S3 deck files: go test -count=1 -tags integration ./internal/store/s3/...
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.033s
+== S3 deck files: 0 s
