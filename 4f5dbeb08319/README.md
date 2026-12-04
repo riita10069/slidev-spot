@@ -1,0 +1,42 @@
+# Evidence for 4f5dbeb08319ad660e238e6539e3dc2ab00b836a
+
+- [charter ai-agent 1](8-charter-ai-agent-1.png) (image)
+- [charter ai-agent 2](8-charter-ai-agent-2.png) (image)
+- [charter ai-agent 3](8-charter-ai-agent-3.png) (image)
+- [charter ai-agent 4](8-charter-ai-agent-4.png) (image)
+- [charter ai-agent 5](8-charter-ai-agent-5.png) (image)
+- [charter first-visit 1](8-charter-first-visit-1.png) (image)
+- [charter first-visit 2](8-charter-first-visit-2.png) (image)
+- [charter first-visit 3](8-charter-first-visit-3.png) (image)
+- [charter first-visit 4](8-charter-first-visit-4.png) (image)
+- [charter first-visit 5](8-charter-first-visit-5.png) (image)
+- [charter first-visit 6](8-charter-first-visit-6.png) (image)
+- [charter first-visit 7](8-charter-first-visit-7.png) (image)
+- [charter first-visit 8](8-charter-first-visit-8.png) (image)
+- [charter first-visit 9](8-charter-first-visit-9.png) (image)
+- [charter first-visit 10](8-charter-first-visit-10.png) (image)
+- [charter first-visit 11](8-charter-first-visit-11.png) (image)
+- [charter first-visit 12](8-charter-first-visit-12.png) (image)
+- [charter first-visit 13](8-charter-first-visit-13.png) (image)
+- [charter first-visit 14](8-charter-first-visit-14.png) (image)
+- [charter first-visit 15](8-charter-first-visit-15.png) (image)
+- [product log](product.log) (log)
+- [service-oidc log](service-oidc.log) (log)
+- [service-postgres log](service-postgres.log) (log)
+- [service-s3 log](service-s3.log) (log)
+- [check unit](check-unit.log) (log)
+- [check storybook](check-storybook.log) (log)
+- [check backends](check-backends.log) (log)
+
+Left out:
+- charter first-visit 16: over the 20 screenshot limit
+- charter first-visit 17: over the 20 screenshot limit
+- charter share-link 1: over the 20 screenshot limit
+- charter share-link 2: over the 20 screenshot limit
+- charter share-link 3: over the 20 screenshot limit
+- charter share-link 4: over the 20 screenshot limit
+- charter share-link 5: over the 20 screenshot limit
+- charter share-link 6: over the 20 screenshot limit
+- charter share-link 7: over the 20 screenshot limit
+- charter share-link 8: over the 20 screenshot limit
+- charter share-link 9: over the 20 screenshot limit
