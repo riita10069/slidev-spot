@@ -39,6 +39,10 @@ The results are in `test/e2e/out/` (`summary.md`, `measurements.json`, `product.
 - Unit tests use no network, no docker, no sleeps and no waits on the real clock. Use fakes, `httptest`, temporary directories and fake timers. Anything that needs a running product belongs in `test/integration` or `test/e2e`. A test that needs time to pass uses a clock it controls: the decks service and the OIDC provider take a `now` function, and the UI tests use `vi.useFakeTimers()`.
 - Never skip, loosen or retry a test to make CI green. When a test fails, fix the code or the test's real mistake. A slow test is fixed, not moved out of the budget. The e2e harness never retries, and end-to-end tests wait by polling with a deadline, never by sleeping.
 
+### Releases
+
+`.github/workflows/release.yml` publishes a release from a `v*` tag on `main` that a maintainer pushes; it never creates the tag or a GitHub release. Its `build` job builds the `linux/amd64` image without pushing it and runs the CLI's build, tests and `npm publish --dry-run`; it also runs on every pull request that touches the workflow, the `Dockerfile` or `cli/`, as a dry run. On a tag it first checks that the tag is `v` + the `version` in `cli/package.json`. Then `publish-image` (`ghcr.io/riita10069/slidev-spot:<version>` and `:latest`) and `publish-npm` (the `slidev-spot` package, with npm trusted publishing, else the `NPM_TOKEN` secret) wait in the `release` environment for its required reviewers' approval. That gate is a repository setting, not code: the `release` environment must have required reviewers (with self-review prevented) and a deployment rule that allows only `v*` tags, and `NPM_TOKEN`, if set at all, must be a secret of that environment, not of the repository. A release is published only by this workflow: `cli/package.json` asks npm for provenance, which a publish from a laptop cannot give. The notes of each release are in `docs/releases/`.
+
 ## 日本語
 
 pull request と `main` への push のたびに `.github/workflows/ci.yml` が動きます。ジョブは三つで、どれも手元で一つの make ターゲットで先に動かせます。
@@ -75,3 +79,7 @@ image で動かすときは docker が動いていて（無ければ `make e2e` 
 - 新しい入り口（画面、API の経路、MCP のツール、CLI のコマンド、資料の origin のパス）を足したら、`test/e2e/suite/permissions.test.ts` の権限の表に行を足します。行はデータ（入り口、呼ぶ人、確かめ方）なので、足すのはテストではなく行です。
 - 単体テストは、ネットワーク、docker、sleep、実時間の待ちを使いません。fake、`httptest`、一時ディレクトリ、fake timer を使います。動いている製品が要るものは `test/integration` か `test/e2e` に置きます。時間が進む必要のあるテストは、自分で動かせる時計を使います。資料のサービスと OIDC のプロバイダは `now` の関数を受け取り、UI のテストは `vi.useFakeTimers()` を使います。
 - CI を緑にするために、テストを飛ばしたり、緩めたり、やり直したりしません。テストが落ちたら、コードか、テストの本当の誤りを直します。遅いテストは予算の外に出さずに速くします。e2e の harness はやり直さず、end-to-end のテストは sleep ではなく期限つきの polling で待ちます。
+
+### リリース
+
+`.github/workflows/release.yml` は、メンテナが `main` に push した `v*` の tag から版を出します。tag も GitHub の release も作りません。`build` ジョブは `linux/amd64` の image を push せずに build し、CLI の build、テスト、`npm publish --dry-run` を動かします。workflow、`Dockerfile`、`cli/` に触れる pull request でも、dry run としてこのジョブだけが動きます。tag では、先に tag が `v` + `cli/package.json` の `version` であることを確かめます。そのあと `publish-image`（`ghcr.io/riita10069/slidev-spot:<version>` と `:latest`）と `publish-npm`（パッケージ `slidev-spot`。npm の trusted publishing で、無ければ secret の `NPM_TOKEN` で）が、`release` environment の必須レビュアーの承認を待ってから出します。この関門はコードではなくリポジトリの設定です。`release` environment には必須レビュアー（自分の承認は不可）と、`v*` の tag だけを通す deployment の決まりを置き、`NPM_TOKEN` を置くならリポジトリではなくその environment の secret にします。版はこの workflow からだけ出します。`cli/package.json` が npm に provenance を求めるので、手元の機械からは publish できません。版ごとのリリースノートは `docs/releases/` にあります。

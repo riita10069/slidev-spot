@@ -1,9 +1,25 @@
 {
   "name": "slidev-spot",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Publish Slidev decks to a slidev-spot server and search them from the command line",
   "license": "Apache-2.0",
+  "keywords": [
+    "slidev",
+    "slides",
+    "presentation",
+    "markdown",
+    "cli",
+    "mcp"
+  ],
+  "homepage": "https://github.com/riita10069/slidev-spot#readme",
+  "bugs": {
+    "url": "https://github.com/riita10069/slidev-spot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/riita10069/slidev-spot.git",
+    "directory": "cli"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -14,6 +30,10 @@
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
