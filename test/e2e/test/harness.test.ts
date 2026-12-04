@@ -253,3 +253,27 @@ test('a sweep stops a process still running its binary, spares other processes a
   assert.equal(existsSync(stopped), false)
   await sweep(join(dir, 'none.jsonl'))
 })
+
+test('product.ts imports without the run environment and reads it on first use of p', () => {
+  // A child node, so this process's environment and module cache stay as
+  // they are.
+  const script = [
+    "const m = await import('./harness/product.ts')",
+    "if (typeof m.helpersFor !== 'function' || typeof m.slidevDeck !== 'function') throw new Error('missing exports')",
+    'let failed = ""',
+    'try { m.p.appUrl } catch (err) { failed = err.message }',
+    'process.stdout.write(failed)',
+  ].join('\n')
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('E2E_')))
+  const bare = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: join(repo, 'test/e2e'), env: clean, encoding: 'utf8' })
+  assert.equal(bare.status, 0, bare.stderr)
+  assert.match(bare.stdout, /^E2E_TARGET is not set: run the end-to-end tests with make e2e/)
+  const env = { ...clean, ...contextEnv(binary) }
+  const set = spawnSync(process.execPath, ['--input-type=module', '-e', "const { p } = await import('./harness/product.ts'); process.stdout.write(p.appUrl)"], {
+    cwd: join(repo, 'test/e2e'),
+    env,
+    encoding: 'utf8',
+  })
+  assert.equal(set.status, 0, set.stderr)
+  assert.equal(set.stdout, binary.appUrl)
+})

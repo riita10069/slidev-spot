@@ -1,10 +1,11 @@
 // Helpers the feature tests in suite/ share: unique names, calls to the
 // product's API with a token or a session cookie, users and tokens made
 // through the API, publishing a deck, the test decks (fixtures/ and the
-// committed Slidev build of the sales-pitch deck), the CLI served by the
-// product, and polling with a deadline instead of sleeping. The helpers that
-// talk to the product are bound to the product of the run; helpersFor gives
-// the same ones for another product a test launched itself.
+// committed Slidev builds, such as the sales-pitch deck), the CLI served by
+// the product, and polling with a deadline instead of sleeping. The helpers
+// that talk to the product are bound to the product of the run; helpersFor
+// gives the same ones for another product a test launched itself, or a tool
+// such as tools/readme-assets/capture.ts that started its own.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -13,9 +14,14 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { BrowserContext, Page } from 'playwright-core'
 
-import { product, type Running } from './context.ts'
+import { product, type Product, type Running } from './context.ts'
 
-export const p = product()
+// The product of the run, read from the environment run.ts set when it is
+// first used, so that a script that only uses helpersFor can import this
+// file without that environment.
+export const p: Product = new Proxy({} as Product, {
+  get: (_, key) => Reflect.get(product(), key),
+})
 
 const e2eDir = fileURLToPath(new URL('..', import.meta.url))
 const repo = resolve(e2eDir, '../..')
@@ -68,23 +74,30 @@ export function fixture(name: 'onboarding' | 'roadmap' | 'probe'): DeckFiles {
   return deckFiles(join(e2eDir, 'fixtures', name))
 }
 
-let salesPitchDir: string | undefined
+const slidevDecks = new Map<string, string>()
 
-// The real Slidev build of the sales-pitch deck: the base64 gzip tar that
-// is committed in the repository, found with git ls-files and decoded into
-// a new temporary directory (removed when the process ends). The committed
-// file is only read.
-export function salesPitch(): DeckFiles {
-  if (salesPitchDir === undefined) {
-    const files = execFileSync('git', ['ls-files', '*sales-pitch.tgz.b64'], { cwd: repo, encoding: 'utf8' }).split('\n').filter(Boolean)
+// One of the real Slidev builds committed in the repository
+// (sales-pitch, design-review, team-theme): its base64 gzip tar, found with
+// git ls-files and decoded into a new temporary directory (removed when
+// the process ends). The committed file is only read.
+export function slidevDeck(name: string): DeckFiles {
+  let dir = slidevDecks.get(name)
+  if (dir === undefined) {
+    const files = execFileSync('git', ['ls-files', `*${name}.tgz.b64`], { cwd: repo, encoding: 'utf8' }).split('\n').filter(Boolean)
     const file = files[0]
-    if (file === undefined) throw new Error('git ls-files finds no sales-pitch.tgz.b64 in the repository')
+    if (file === undefined) throw new Error(`git ls-files finds no ${name}.tgz.b64 in the repository`)
     const tmp = mkdtempSync(join(tmpdir(), 'slidev-spot-e2e-deck-'))
     process.on('exit', () => rmSync(tmp, { recursive: true, force: true }))
     execFileSync('tar', ['-xzf', '-', '-C', tmp], { input: Buffer.from(readFileSync(join(repo, file), 'utf8'), 'base64') })
-    salesPitchDir = join(tmp, 'sales-pitch')
+    dir = join(tmp, name)
+    slidevDecks.set(name, dir)
   }
-  return deckFiles(salesPitchDir)
+  return deckFiles(dir)
+}
+
+// The real Slidev build of the sales-pitch deck.
+export function salesPitch(): DeckFiles {
+  return slidevDeck('sales-pitch')
 }
 
 export interface CliRun {
