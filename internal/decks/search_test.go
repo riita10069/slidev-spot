@@ -74,9 +74,12 @@ func TestTags(t *testing.T) {
 }
 
 func TestTagsInvalidUTF8(t *testing.T) {
-	got := Tags([]byte("---\ntags: [a\xff, b]\n---\n"))
-	if !reflect.DeepEqual(got, []string{"a\uFFFD", "b"}) {
+	got := Tags([]byte("---\ntags: [a\xff, b\x00]\n---\n"))
+	if !reflect.DeepEqual(got, []string{"a\uFFFD", "b\uFFFD"}) {
 		t.Errorf("Tags = %q", got)
+	}
+	if got := normalizeTag(" B\x00\xff "); got != "b\uFFFD\uFFFD" {
+		t.Errorf("normalizeTag = %q", got)
 	}
 }
 
@@ -90,6 +93,7 @@ func TestIndexBody(t *testing.T) {
 		{"unclosed headmatter kept", "---\ntitle: x\n# Pitch\n", "---\ntitle: x\n# Pitch\n"},
 		{"bom and crlf", "\uFEFF---\r\ntitle: x\r\n---\r\n# A\r\nB\r\n", "# A\nB\n"},
 		{"invalid utf-8", "# A\xff\xfeB\n", "# A\uFFFDB\n"},
+		{"nul", "# A\x00\x00B\n", "# A\uFFFD\uFFFDB\n"},
 		{"empty", "", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,6 +126,7 @@ func TestParseQuery(t *testing.T) {
 		{"long term cut", strings.Repeat("長", 250), []string{strings.Repeat("長", 200)}},
 		{"total length capped", strings.Repeat("a", 150) + " " + strings.Repeat("b", 100) + " c", []string{strings.Repeat("a", 150), strings.Repeat("b", 50)}},
 		{"invalid utf-8", "a\xffb", []string{"a\uFFFDb"}},
+		{"nul", "a\x00b \x00", []string{"a\uFFFDb", "\uFFFD"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := ParseQuery(tt.q)

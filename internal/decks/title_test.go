@@ -37,6 +37,7 @@ func TestTitle(t *testing.T) {
 		{"nothing", "Just text\n", "deck-name"},
 		{"empty", "", "deck-name"},
 		{"only an empty heading", "#\n# \n", "deck-name"},
+		{"nul", "# A\x00B\n", "A\uFFFDB"},
 		{"long title cut", "# " + long + "\n", strings.Repeat("長", 200)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

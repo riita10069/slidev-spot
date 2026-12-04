@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -59,14 +58,14 @@ func TestProduct(t *testing.T) {
 	}
 	// Not created yet: the product must create it.
 	dataDir := filepath.Join(t.TempDir(), "data")
+	keptFiles, env := newDeckFiles(t, dataDir)
 
 	var logs syncBuffer
 	cmd := exec.Command(bin)
 	// SSO off (SC-005): the rig sets OIDC_* for every command.
-	cmd.Env = append(envWithoutOIDC(),
+	cmd.Env = append(env,
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
-		"DATA_DIR="+dataDir,
 		"PUBLIC_URL=http://127.0.0.1:"+strconv.Itoa(appPort),
 		"DECKS_URL=http://127.0.0.1:"+strconv.Itoa(decksPort),
 		"ADMIN_USERNAME=admin",
@@ -85,8 +84,9 @@ func TestProduct(t *testing.T) {
 	t.Cleanup(func() {
 		cmd.Process.Kill() // fails harmlessly once it has exited
 		<-exited
+		checkNoSecrets(t, logs.String(), dataDir)
 		if t.Failed() {
-			t.Logf("product output:\n%s", logs.String())
+			t.Logf("product output:\n%s", hideSecrets(logs.String()))
 		}
 	})
 
@@ -99,19 +99,32 @@ func TestProduct(t *testing.T) {
 	t.Run("first admin created", func(t *testing.T) {
 		out := logs.String()
 		if !strings.Contains(out, "created the first admin") || !strings.Contains(out, "username=admin") {
-			t.Errorf("no log line for the first admin:\n%s", out)
+			t.Errorf("no log line for the first admin:\n%s", hideSecrets(out))
 		}
 		if strings.Contains(out, adminPassword) || strings.Contains(out, "$2a$") {
-			t.Errorf("the log shows the admin password or its hash:\n%s", out)
+			t.Errorf("the log shows the admin password or its hash:\n%s", hideSecrets(out))
 		}
 	})
 
-	t.Run("data dir and SQLite file", func(t *testing.T) {
-		if fi, err := os.Stat(dataDir); err != nil || !fi.IsDir() {
-			t.Fatalf("DATA_DIR %s not created: %v", dataDir, err)
+	// The data is in the SQLite file in DATA_DIR, or in PostgreSQL only,
+	// where DATA_DIR holds no more than the deck files.
+	t.Run("data dir and database", func(t *testing.T) {
+		fi, err := os.Stat(filepath.Join(dataDir, "slidev-spot.db"))
+		if databaseURL(dataDir) == "" {
+			if dir, err := os.Stat(dataDir); err != nil || !dir.IsDir() {
+				t.Fatalf("DATA_DIR %s not created: %v", dataDir, err)
+			}
+			if err != nil || !fi.Mode().IsRegular() {
+				t.Fatalf("SQLite file not created: %v", err)
+			}
+			return
 		}
-		if fi, err := os.Stat(filepath.Join(dataDir, "slidev-spot.db")); err != nil || !fi.Mode().IsRegular() {
-			t.Fatalf("SQLite file not created: %v", err)
+		if !os.IsNotExist(err) {
+			t.Errorf("DATA_DIR has slidev-spot.db (%v); with DATABASE_URL the data is in PostgreSQL only", err)
+		}
+		var applied int
+		if err := openProductDB(t, dataDir).db.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&applied); err != nil || applied == 0 {
+			t.Fatalf("schema_migrations in the product's database: %d rows, %v; want the applied migrations", applied, err)
 		}
 	})
 
@@ -302,10 +315,10 @@ func TestProduct(t *testing.T) {
 		}
 		out := logs.String()
 		if !strings.Contains(out, "path=/api/session") {
-			t.Errorf("no request log line for /api/session:\n%s", out)
+			t.Errorf("no request log line for /api/session:\n%s", hideSecrets(out))
 		}
 		if strings.Contains(out, adminPassword) || strings.Contains(out, token) || strings.Contains(out, apiToken.Token) {
-			t.Errorf("the log shows the password, the session token or the API token:\n%s", out)
+			t.Errorf("the log shows the password, the session token or the API token:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -314,8 +327,9 @@ func TestProduct(t *testing.T) {
 		token := func(args ...string) (code int, stdout, stderr string) {
 			t.Helper()
 			cmd := exec.Command(bin, append([]string{"token", "create"}, args...)...)
-			// A PORT the server would refuse: the command reads only DATA_DIR.
-			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir, "PORT=not-a-port")
+			// A PORT the server would refuse: the command reads only DATA_DIR
+			// and DATABASE_URL.
+			cmd.Env = append(productEnv(dataDir), "PORT=not-a-port")
 			var out, errOut bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &errOut
 			err := cmd.Run()
@@ -404,15 +418,15 @@ func TestProduct(t *testing.T) {
 			}
 		}
 		if out := logs.String(); strings.Contains(out, raw) {
-			t.Errorf("the server log shows the command's token:\n%s", out)
+			t.Errorf("the server log shows the command's token:\n%s", hideSecrets(out))
 		}
 	})
 
 	// SC-004: a deck published with a token from the operator's command
-	// is kept under DATA_DIR byte for byte.
+	// is kept byte for byte, under DATA_DIR or in the bucket.
 	t.Run("publish a deck", func(t *testing.T) {
 		cmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "publish")
-		cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		cmd.Env = productEnv(dataDir)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("token create: %v", err)
@@ -472,17 +486,18 @@ func TestProduct(t *testing.T) {
 
 		// SC-005: two content directories, one per version, and version 1
 		// is still byte for byte what was uploaded.
-		contents, err := filepath.Glob(filepath.Join(dataDir, "decks", d.ID, "*"))
-		if err != nil || len(contents) != 2 {
-			t.Fatalf("content dirs of the deck = %v, %v; want two", contents, err)
+		kept := map[string][]string{} // content id -> its files
+		for _, name := range keptFiles.list(t, "decks/"+d.ID) {
+			c, rest, _ := strings.Cut(name, "/")
+			kept[c] = append(kept[c], rest)
+		}
+		if len(kept) != 2 {
+			t.Fatalf("content dirs of the deck = %q; want two", kept)
 		}
 		var dir string
 		var seen [][]byte
-		for _, c := range contents {
-			got, err := os.ReadFile(filepath.Join(c, "slides.md"))
-			if err != nil {
-				t.Fatal(err)
-			}
+		for c := range kept {
+			got := keptFiles.read(t, "decks/"+d.ID+"/"+c+"/slides.md")
 			seen = append(seen, got)
 			if bytes.Equal(got, slides) {
 				dir = c
@@ -492,19 +507,19 @@ func TestProduct(t *testing.T) {
 			t.Fatalf("slides.md of the versions = %q, want version 1's and version 2's", seen)
 		}
 		var stored []string
-		filepath.WalkDir(filepath.Join(dir, "dist"), func(p string, e fs.DirEntry, err error) error {
-			if err == nil && e.Type().IsRegular() {
-				rel, _ := filepath.Rel(filepath.Join(dir, "dist"), p)
-				stored = append(stored, filepath.ToSlash(rel))
+		for _, name := range kept[dir] {
+			if rest, ok := strings.CutPrefix(name, "dist/"); ok {
+				stored = append(stored, rest)
 			}
-			return nil
-		})
+		}
 		if len(stored) != len(files) {
 			t.Errorf("stored files = %q, want %d", stored, len(files))
 		}
 		for name, want := range files {
-			if got, err := os.ReadFile(filepath.Join(dir, "dist", filepath.FromSlash(name))); err != nil || !bytes.Equal(got, want) {
-				t.Errorf("dist/%s differs: %v", name, err)
+			if !slices.Contains(stored, name) {
+				t.Errorf("dist/%s is missing", name)
+			} else if got := keptFiles.read(t, "decks/"+d.ID+"/"+dir+"/dist/"+name); !bytes.Equal(got, want) {
+				t.Errorf("dist/%s differs", name)
 			}
 		}
 	})
@@ -515,7 +530,7 @@ func TestProduct(t *testing.T) {
 		tokenFor := func(user string) map[string]string {
 			t.Helper()
 			cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "frames")
-			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+			cmd.Env = productEnv(dataDir)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("token create --user %s: %v", user, err)
@@ -663,7 +678,7 @@ func TestProduct(t *testing.T) {
 			t.Errorf("app GET /api/me with the session cookie = %d, want 200", res.StatusCode)
 		}
 		if out := logs.String(); strings.Contains(out, "spot_grant") {
-			t.Errorf("the log shows a grant:\n%s", out)
+			t.Errorf("the log shows a grant:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -673,7 +688,7 @@ func TestProduct(t *testing.T) {
 		tokenFor := func(user string) map[string]string {
 			t.Helper()
 			cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "search")
-			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+			cmd.Env = productEnv(dataDir)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("token create --user %s: %v", user, err)
@@ -831,7 +846,7 @@ func TestProduct(t *testing.T) {
 			t.Fatalf("node is not on PATH (%v); this test needs Node.js 22 or later", err)
 		}
 		cmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "npx")
-		cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		cmd.Env = productEnv(dataDir)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("token create: %v", err)
@@ -1005,7 +1020,7 @@ func TestProduct(t *testing.T) {
 			t.Errorf("GET /api/decks with the revoked token = %d %s, want 401", res.StatusCode, body)
 		}
 		if out := logs.String(); strings.Contains(out, token) {
-			t.Errorf("the server log shows the npx token:\n%s", out)
+			t.Errorf("the server log shows the npx token:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -1033,11 +1048,12 @@ func TestStartWithoutAdminPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := freePort(t)
+	dataDir := filepath.Join(t.TempDir(), "data")
+	_, env := newDeckFiles(t, dataDir)
 	cmd := exec.Command(bin)
-	cmd.Env = append(envWithoutOIDC(),
+	cmd.Env = append(env,
 		"PORT="+strconv.Itoa(port),
 		"DECKS_PORT="+strconv.Itoa(freePort(t)),
-		"DATA_DIR="+filepath.Join(t.TempDir(), "data"),
 		"ADMIN_USERNAME=admin",
 		"ADMIN_PASSWORD=",
 	)
@@ -1049,28 +1065,17 @@ func TestStartWithoutAdminPassword(t *testing.T) {
 	case <-time.After(startTimeout):
 		cmd.Process.Kill()
 		<-done
-		t.Fatalf("still running %s without ADMIN_PASSWORD; output:\n%s", startTimeout, out)
+		t.Fatalf("still running %s without ADMIN_PASSWORD; output:\n%s", startTimeout, hideSecrets(string(out)))
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
-		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, out)
+		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, hideSecrets(string(out)))
 	}
+	checkNoSecrets(t, string(out), dataDir)
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], "ADMIN_PASSWORD is not set; it is required to create the first admin") {
-		t.Fatalf("output is not one line naming ADMIN_PASSWORD:\n%s", out)
+		t.Fatalf("output is not one line naming ADMIN_PASSWORD:\n%s", hideSecrets(string(out)))
 	}
-}
-
-// envWithoutOIDC is this process's environment without the OIDC_*
-// variables, so the product starts with single sign-on off.
-func envWithoutOIDC() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "OIDC_") {
-			env = append(env, kv)
-		}
-	}
-	return env
 }
 
 // syncBuffer collects the product's output while the test reads it.

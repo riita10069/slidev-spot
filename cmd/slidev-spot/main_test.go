@@ -17,6 +17,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/appserver"
 	"github.com/riita10069/slidev-spot/internal/auth"
+	"github.com/riita10069/slidev-spot/internal/config"
 	"github.com/riita10069/slidev-spot/internal/decksorigin"
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
@@ -237,6 +238,7 @@ func TestTokenCreateAmbiguous(t *testing.T) {
 func TestTokenCreateFailures(t *testing.T) {
 	f := newTokenFixture(t)
 	missing := filepath.Join(t.TempDir(), "nowhere")
+	const dbPassword = "token-db-pw"
 	for _, c := range []struct {
 		name string
 		env  map[string]string
@@ -249,6 +251,9 @@ func TestTokenCreateFailures(t *testing.T) {
 		{"invalid name", nil, []string{"create", "--user", "admin", "--local", "--name", "  "}, 1, "--name must be"},
 		{"long name", nil, []string{"create", "--user", "admin", "--local", "--name", strings.Repeat("x", 65)}, 1, "--name must be"},
 		{"no database", map[string]string{"DATA_DIR": missing}, []string{"create", "--user", "admin", "--name", "cli"}, 1, "no database at"},
+		{"bad DATABASE_URL", map[string]string{"DATABASE_URL": "mysql://u:" + dbPassword + "@127.0.0.1/x"}, []string{"create", "--user", "admin", "--name", "cli"}, 1, "DATABASE_URL must be a postgres:// or postgresql:// URL"},
+		// With DATABASE_URL, DATA_DIR holds no database to look for.
+		{"unreachable PostgreSQL", map[string]string{"DATABASE_URL": "postgres://u:" + dbPassword + "@127.0.0.1:1/x", "DATA_DIR": missing}, []string{"create", "--user", "admin", "--name", "cli"}, 1, "cannot reach PostgreSQL at postgres://u:xxxxx@127.0.0.1:1/x: "},
 		{"no --user", nil, []string{"create", "--name", "cli"}, 2, "--user is required"},
 		{"no --name", nil, []string{"create", "--user", "admin"}, 2, "--name is required"},
 		{"no flags", nil, []string{"create"}, 2, "--user is required"},
@@ -262,6 +267,9 @@ func TestTokenCreateFailures(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			code, out, errOut := f.run(t, c.env, c.args...)
 			oneLine(t, code, c.code, out, errOut, c.want)
+			if strings.Contains(errOut, dbPassword) {
+				t.Errorf("stderr %q has the database password", errOut)
+			}
 			if c.code == 2 && !strings.Contains(errOut, "usage:") {
 				t.Errorf("usage error %q does not show the usage", errOut)
 			}
@@ -274,5 +282,54 @@ func TestTokenCreateFailures(t *testing.T) {
 		if tokens, err := f.users.ListTokens(context.Background(), u); err != nil || len(tokens) != 0 {
 			t.Errorf("%s has tokens %+v, %v after failures only", u.Username, tokens, err)
 		}
+	}
+}
+
+// run refuses a DATABASE_URL it cannot use in one line without the
+// password, before it writes anything to DATA_DIR.
+func TestRunRefusesDatabase(t *testing.T) {
+	const pw = "run-db-pw"
+	for _, c := range []struct{ name, url, want string }{
+		{"not postgres", "mysql://u:" + pw + "@127.0.0.1/x", "DATABASE_URL must be a postgres:// or postgresql:// URL"},
+		{"unreachable", "postgres://u:" + pw + "@127.0.0.1:1/x", "cannot reach PostgreSQL at postgres://u:xxxxx@127.0.0.1:1/x: "},
+		{"unreachable, password in the query", "postgres://u@127.0.0.1:1/x?password=" + pw, "cannot reach PostgreSQL at postgres://u@127.0.0.1:1/x: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, k := range []string{"PORT", "DECKS_PORT", "PUBLIC_URL", "DECKS_URL", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET",
+				"S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_REGION"} {
+				t.Setenv(k, "")
+			}
+			dataDir := filepath.Join(t.TempDir(), "data")
+			t.Setenv("DATA_DIR", dataDir)
+			t.Setenv("DATABASE_URL", c.url)
+			var logged bytes.Buffer
+			err := run(time.Now(), slog.New(slog.NewTextHandler(&logged, nil)))
+			if err == nil {
+				t.Fatal("run() = nil, want an error")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, c.want) || strings.Contains(msg, "\n") || strings.Contains(msg, pw) || strings.Contains(logged.String(), pw) {
+				t.Errorf("run() = %q (logged %q), want one line with %q and no password", msg, logged.String(), c.want)
+			}
+			if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+				t.Errorf("DATA_DIR was written: %v", err)
+			}
+		})
+	}
+}
+
+// Without DATABASE_URL the store is the SQLite file in DATA_DIR, as before.
+func TestOpenStoreDefaultsToSQLite(t *testing.T) {
+	dir := t.TempDir()
+	s, err := openStore(context.Background(), config.DB{}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, ok := s.(*sqlite.Store); !ok {
+		t.Errorf("openStore() = %T, want *sqlite.Store", s)
+	}
+	if _, err := os.Stat(filepath.Join(dir, sqlite.FileName)); err != nil {
+		t.Errorf("no %s in DATA_DIR: %v", sqlite.FileName, err)
 	}
 }

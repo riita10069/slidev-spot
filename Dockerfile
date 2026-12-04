@@ -5,6 +5,15 @@
 #     -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=... slidev-spot
 # ADMIN_USERNAME and ADMIN_PASSWORD are required on the first start (an empty
 # /data) to create the first admin, and ignored once an admin exists.
+# That volume is all it needs: SQLite and the deck files live in /data.
+# Optionally, and independently of each other:
+#   -e DATABASE_URL=postgres://user:password@host:5432/db keeps the data in
+#     PostgreSQL instead (its one extension is pg_trgm, for search);
+#   -e S3_ENDPOINT=https://host -e S3_BUCKET=... -e S3_ACCESS_KEY_ID=...
+#     -e S3_SECRET_ACCESS_KEY=... [-e S3_REGION=...] keeps the deck files in
+#     an existing S3-compatible bucket (path-style addressing, chosen
+#     automatically, for endpoints other than Amazon S3, Google Cloud
+#     Storage and Alibaba OSS). /data then only stages uploads.
 
 # The UI, built into internal/web/dist (vite's outDir), which the binary embeds.
 FROM node:26-alpine AS ui

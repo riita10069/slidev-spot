@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -88,12 +87,7 @@ func TestViews(t *testing.T) {
 		t.Fatalf("ben: POST /api/views = %d %s, want 204", a.status, a.body)
 	}
 
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(p.dataDir, "slidev-spot.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	rows, err := db.Query(`SELECT user_id FROM deck_views WHERE deck_id = ? ORDER BY id`, id)
+	rows, err := openProductDB(t, p.dataDir).Query(`SELECT user_id FROM deck_views WHERE deck_id = ? ORDER BY id`, id)
 	if err != nil {
 		t.Fatal(err)
 	}

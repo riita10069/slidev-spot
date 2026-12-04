@@ -39,8 +39,9 @@ jobs:
 
   integration:
     runs-on: ubuntu-24.04
-    # The Postgres and S3-compatible backends are started here but not used
-    # yet: the integration tests use them once #10 lands.
+    # Postgres holds the data and the S3-compatible server the deck files of
+    # the integration tests' runs on INTEGRATION_DB=postgres and
+    # INTEGRATION_FILES=s3, in a fresh database and bucket per product start.
     env:
       TEST_DATABASE_URL: "postgres://spot:spot@127.0.0.1:5432/spot?sslmode=disable"
       TEST_S3_ENDPOINT: "http://127.0.0.1:9000"
