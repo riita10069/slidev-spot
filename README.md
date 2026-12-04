@@ -19,7 +19,9 @@ Without them it logs which variable is missing and exits. Once an admin exists t
 Open http://localhost:3000 and sign in as that admin. `GET /healthz` answers `200 ok` once the server accepts requests.
 
 The image is one process on `gcr.io/distroless/static-debian12:nonroot` (uid 65532): no shell and no Node at runtime.
-Everything it keeps (the SQLite database and the deck files) lives in the `/data` volume.
+By default everything it keeps (the SQLite database and the deck files) lives in the `/data` volume, and nothing else is needed: no database server,
+no object storage. `DATABASE_URL` moves the data to PostgreSQL and the `S3_*` variables move the deck files to an S3-compatible bucket
+(see [PostgreSQL and S3-compatible storage](#postgresql-and-s3-compatible-storage)); both are optional and independent of each other.
 
 ## Signing in
 
@@ -76,8 +78,13 @@ Everything is set with environment variables.
 |---|---|---|
 | `PORT` | `3000` | Port of the app origin: the UI and the API. |
 | `DECKS_PORT` | `3001` | Port of the decks origin, which serves the deck SPAs. Must differ from `PORT`. |
-| `DATA_DIR` | `/data` in the image, `./data` for the bare binary | Directory for the SQLite database and the deck files. |
-| `DATABASE_URL` | none (SQLite in `DATA_DIR`) | A `postgres://` or `postgresql://` URL of a PostgreSQL database to keep the data in instead of the SQLite file in `DATA_DIR`, which then holds only the deck files. slidev-spot applies its migrations at start, and exits with one line when the database cannot be reached. Logged with the password hidden and without the query. |
+| `DATA_DIR` | `/data` in the image, `./data` for the bare binary | Directory for the SQLite database and the deck files. With `DATABASE_URL` it holds no database, and with the `S3_*` variables only the uploads being written (`decks/.staging`). |
+| `DATABASE_URL` | none (SQLite in `DATA_DIR`) | A `postgres://` or `postgresql://` URL of a PostgreSQL database to keep the data in instead of the SQLite file in `DATA_DIR`. slidev-spot applies its migrations at start, and exits with one line when the database cannot be reached. Logged with the password hidden and without the query. |
+| `S3_ENDPOINT` | none (deck files in `DATA_DIR`) | `scheme://host[:port]` of an S3-compatible server to keep the deck files in, such as `https://s3.eu-west-1.amazonaws.com` or `http://minio:9000` (`http` means no TLS). No path, query or user part. |
+| `S3_BUCKET` | none | The bucket for the deck files. It must exist already; slidev-spot does not create it. |
+| `S3_ACCESS_KEY_ID` | none | Access key for that bucket. Never logged. |
+| `S3_SECRET_ACCESS_KEY` | none | Its secret. Never logged. |
+| `S3_REGION` | none (asked of the server) | Region of the bucket, for servers that need it to sign requests. Optional: when empty, the client asks the server for the bucket's location. |
 | `PUBLIC_URL` | `http://localhost:$PORT` | URL of the app origin as browsers reach it (an absolute `http` or `https` URL). |
 | `DECKS_URL` | `http://localhost:$DECKS_PORT` | URL of the decks origin as browsers reach it. Must be a different origin from `PUBLIC_URL`. |
 | `ADMIN_USERNAME` | none; required on the first start | Username of the first admin: 1 to 64 of `a-z`, `0-9`, `.`, `_`, `-` (uppercase letters are lowercased). Used only while there is no admin. |
@@ -107,6 +114,33 @@ the deck's frame is then not a third party, so browsers that block third-party c
 the decks origin's cookie (see [How the decks origin serves a deck](#how-the-decks-origin-serves-a-deck)). Decks on another site work only in browsers
 that allow partitioned cookies in frames. The decks cookie has been tested only with both origins on one site.
 The proxy must pass the browser's `Host` header through unchanged (for nginx, `proxy_set_header Host $host;`): the app compares it with `Origin` to tell its own pages from others.
+
+### PostgreSQL and S3-compatible storage
+
+With none of these variables set, slidev-spot keeps the SQLite database and the deck files in `DATA_DIR`, and that is the whole setup:
+`docker run` with one volume, as in [Run it](#run-it). For several replicas or managed backups, two switches move the data out of the volume.
+They are independent: set either one, both or neither.
+
+- `DATABASE_URL` keeps users, groups, sessions, tokens, decks, versions, share links, views and the search index in PostgreSQL instead of
+  `DATA_DIR/slidev-spot.db`, as well as every other table: OAuth clients and tokens, and the key that signs the decks origin's grants.
+  The one extension it uses is `pg_trgm`, for the search index; the first start runs `CREATE EXTENSION IF NOT EXISTS pg_trgm`,
+  which PostgreSQL 13 and later let the database's owner run (CI tests PostgreSQL 17.6). Its user needs to create tables and that extension in
+  the database, as the database's owner can.
+- `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` keep the deck files (each version's `slides.md` and build) in that bucket
+  instead of `DATA_DIR/decks`. Set all four or none: with only some, slidev-spot logs one line naming the missing ones and exits.
+  The keys need to list, read, write and delete objects in the bucket. Path-style addressing (`http://host/bucket/key`) is chosen automatically
+  for MinIO, `rclone serve s3` and every other endpoint except Amazon S3, Google Cloud Storage and Alibaba OSS, which get virtual-host style
+  (unless the bucket's name has a dot and the endpoint is `https`), so nothing has to be set for it.
+  Uploads are still unpacked in `DATA_DIR/decks/.staging` first, and the decks origin reads every file from the bucket itself:
+  a browser never gets a redirect, a presigned URL or the bucket's address, so the same rules decide who sees a deck.
+
+At start, before it listens, slidev-spot checks that it can reach the database and the bucket, and exits with one line naming what it could not reach
+(the database URL without its password, the bucket and the endpoint, never a key). Afterwards `GET /healthz` answers `503` while either cannot be reached.
+The `ready` log line says which ones are in use (`database=sqlite` or `postgres`, `files=volume` or `s3`).
+slidev-spot does not move existing data between them: a new `DATABASE_URL` or bucket starts empty. Take care when switching only one of them:
+on start, before it listens, slidev-spot deletes the deck files that the database in use does not name (see [Where the data lives](#where-the-data-lives)),
+so an existing `DATA_DIR/decks` started with a new, empty `DATABASE_URL`, or an existing bucket started with another database, loses its deck files.
+Keep the old database and deck files until the data has been copied over, and start a new database with a new `DATA_DIR` or bucket.
 
 ## Why decks are on a separate origin
 
@@ -494,14 +528,14 @@ Each tag is trimmed, its ASCII letters are lower-cased (`Proposal` becomes `prop
 A deck's tags show on its card and on its page; a tag opens `/?tag=<tag>`, the decks with that tag, and can be combined with the search box.
 Publishing a deck again replaces its text and tags in the index at once.
 
-The index is a table in the same SQLite database (an FTS5 table with the trigram tokenizer, built into the binary); no external search engine
-runs and nothing leaves the container. A search reads only the decks you can see, so another user's deck leaves no trace in the results:
+The index is a table in the same database: in SQLite an FTS5 table with the trigram tokenizer, built into the binary, and in PostgreSQL a table with
+`pg_trgm` GIN indexes. No external search engine runs, and both give the same results. A search reads only the decks you can see, so another user's deck leaves no trace in the results:
 a word that only their deck contains gives the same empty answer as a word no deck contains. Decks published before search existed are indexed
 from their stored `slides.md` when the server starts after the upgrade (the log says `indexed decks`); nothing has to be published again.
 
 ### Where the data lives
 
-Everything slidev-spot keeps is in `DATA_DIR`, so that one directory (the `/data` volume in the image) is the whole backup:
+By default, everything slidev-spot keeps is in `DATA_DIR`, so that one directory (the `/data` volume in the image) is the whole backup:
 
 ```text
 DATA_DIR/
@@ -519,6 +553,11 @@ stays beside it, so a deck being published again serves its previous files until
 become their version 1 when the server starts after the upgrade. On start, before it listens, the server removes whatever
 is left in `.staging` and any content no version in the database names (from a crash in the middle of a publish), and logs `removed leftover deck files` when there was some.
 
+With `DATABASE_URL`, the tables of `slidev-spot.db` are in that PostgreSQL database instead (a `schema_migrations` table records which migrations ran).
+With the `S3_*` variables, each version's files are the objects `decks/<deck id>/<content id>/slides.md` and `decks/<deck id>/<content id>/dist/...`
+in the bucket, and only `.staging` stays in `DATA_DIR`. The cleanup on start then removes the leftover objects in the bucket.
+The backup is then the database and the bucket.
+
 ## Development
 
 Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and vitest accept (22.22.2+ also works). The image builds the UI with Node 26 LTS.
@@ -532,7 +571,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
 | `make test-timed` | Runs `make test` with reports in `.cache/unit-report`, prints its 10 slowest tests (fewer when fewer ran) and `make test took Ns (budget Bs)` (both also appended to `$GITHUB_STEP_SUMMARY` when set), and fails when a test failed, the report could not be made, or `make test` took longer than `UNIT_BUDGET_SECONDS` (default 120). |
 | `make build` | Builds the UI into `internal/web/dist`, the CLI into `cli/dist` and packs it with `npm pack` into `internal/web/cli/slidev-spot.tgz`, then the binary `bin/slidev-spot` with both embedded, with the same flags as the image (`CGO_ENABLED=0 -trimpath -ldflags='-s -w'`). |
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
-| `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP, once per combination of store and deck files: SQLite and the data directory always; PostgreSQL, each start in a fresh database, when `TEST_DATABASE_URL` is set; a fresh S3 bucket per start when `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY` are set; and PostgreSQL with S3 when both are. With them it also runs the PostgreSQL store's and the S3 deck files' own tests. Each run is labelled and timed; any failure fails the target. |
+| `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP, once per combination of store and deck files: SQLite and the data directory always; PostgreSQL, each start in a fresh database, when `TEST_DATABASE_URL` is set; a fresh S3 bucket per start when `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY` are set; and PostgreSQL with S3 when both are. With them it also runs the PostgreSQL store's and the S3 deck files' own tests. Each run is labelled and timed; any failure fails the target. The variables select the backends: leave one out to skip its combinations. To run a single combination, build once and pick it with `INTEGRATION_DB` (`sqlite` or `postgres`) and `INTEGRATION_FILES` (`volume` or `s3`): `make build && INTEGRATION_DB=postgres INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...`. See [CONTRIBUTING.md](CONTRIBUTING.md#run-them-locally) for what the servers need. |
 | `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. `E2E_SKIP_BUILD=1` uses the image or binary already built instead of building it. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |
 | `make image-size` | Prints one line: `<N>MB image` (the image size) when docker can build the Dockerfile, otherwise `<N>MB contents` (the size of `bin/slidev-spot`, about everything the image adds to its base). With `E2E_SKIP_BUILD=1` it measures the existing `slidev-spot:local` without building it (and fails without docker or that image). MB is 10^6 bytes. |
@@ -617,6 +656,26 @@ Every dependency below is under a license that is compatible with it.
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
 | golang.org/x/crypto | v0.59.0 | BSD-3-Clause (bcrypt, for the password hashes) |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| github.com/jackc/pgx/v5 | v5.13.0 | MIT (the PostgreSQL driver, used with `DATABASE_URL`) |
+| github.com/jackc/pgpassfile | v1.0.0 | MIT |
+| github.com/jackc/pgservicefile | v0.0.0-20240606120523-5a60cdf6a761 | MIT |
+| github.com/jackc/puddle/v2 | v2.2.3 | MIT |
+| github.com/minio/minio-go/v7 | v7.4.1 | Apache-2.0 (the S3 client, used with `S3_ENDPOINT`) |
+| github.com/minio/crc64nvme | v1.1.1 | Apache-2.0 |
+| github.com/minio/md5-simd | v1.1.2 | Apache-2.0 |
+| github.com/cespare/xxhash/v2 | v2.3.0 | MIT |
+| github.com/klauspost/compress | v1.19.2 | BSD-3-Clause and Apache-2.0 |
+| github.com/klauspost/cpuid/v2 | v2.4.0 | MIT |
+| github.com/klauspost/crc32 | v1.3.0 | BSD-3-Clause |
+| github.com/philhofer/fwd | v1.2.0 | MIT |
+| github.com/rs/xid | v1.6.0 | MIT |
+| github.com/tinylib/msgp | v1.6.4 | MIT |
+| github.com/zeebo/xxh3 | v1.1.0 | BSD-2-Clause |
+| go.yaml.in/yaml/v3 | v3.0.5 | MIT and Apache-2.0 |
+| golang.org/x/net | v0.62.0 | BSD-3-Clause |
+| golang.org/x/sync | v0.25.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
+| gopkg.in/ini.v1 | v1.67.3 | Apache-2.0 |
 
 Single sign-on added no module: the OIDC client (discovery, PKCE, the code exchange and RS256 ID token verification) uses only the Go standard library,
 and the SSO screens use no new npm package.
