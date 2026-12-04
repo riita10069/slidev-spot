@@ -1,6 +1,7 @@
 {
   "name": "slidev-spot",
   "version": "0.1.0",
+  "private": true,
   "description": "Publish Slidev decks to a slidev-spot server and search them from the command line",
   "license": "Apache-2.0",
   "keywords": [
@@ -30,10 +31,6 @@
   "files": [
     "dist"
   ],
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
