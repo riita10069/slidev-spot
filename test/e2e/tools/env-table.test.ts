@@ -161,8 +161,22 @@ test('a README in the list that does not exist is a problem', (t) => {
   assert.deepEqual(problems(root, [fixtureReadme], fixtureImplicit), ['README.md is missing'])
 })
 
+test('a Japanese table is read by its own heading and columns, with server と CLI as both readers', (t) => {
+  const root = fixture(t, sources)
+  const reads = collect(root, fixtureImplicit)
+  const ja: Readme = { path: 'README.ja.md', heading: '## 設定', columns: ['変数', '読むもの', '用途', '既定', '必須'] }
+  const table = goodTable
+    .replace('## Configuration', '## 設定')
+    .replace('| Variable | Read by | Purpose | Default | Required |', '| 変数 | 読むもの | 用途 | 既定 | 必須 |')
+    .replace('server and CLI', 'server と CLI')
+  assert.deepEqual(tableProblems(ja, table, reads), [])
+  assert.deepEqual(tableProblems(ja, table.replace('server と CLI', 'CLI'), reads), [
+    'README.ja.md:14: TMPDIR is read by server and CLI, but its row says CLI',
+  ])
+})
+
 test('the READMEs of this repository document every variable the code reads', () => {
-  assert.deepEqual(readmes.map((r) => r.path), ['README.md'])
+  assert.deepEqual(readmes.map((r) => r.path), ['README.md', 'README.ja.md'])
   assert.deepEqual(problems(repoRoot), [])
   // The scan itself still finds the known reads, so an empty result above is
   // not an empty scan.

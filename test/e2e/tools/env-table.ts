@@ -38,6 +38,11 @@ export const readmes: Readme[] = [
     heading: '## Configuration',
     columns: ['Variable', 'Read by', 'Purpose', 'Default', 'Required'],
   },
+  {
+    path: 'README.ja.md',
+    heading: '## 設定',
+    columns: ['変数', '読むもの', '用途', '既定', '必須'],
+  },
 ]
 
 // Variables read without a getenv or env.NAME in our code. code is a piece of

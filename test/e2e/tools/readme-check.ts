@@ -17,17 +17,36 @@
 //           a relative path (or a link to this repository on GitHub) that
 //           exists, and an anchor that is a heading or an id of its .md file;
 //           other URLs are not followed;
-//   UI      the links to this repository on GitHub in the sources of ui/src.
-// Fenced code blocks, inline code spans and HTML comments are not looked at.
+//   UI      the links to this repository on GitHub in the sources of ui/src;
+//   parity  each pair of `translations`, when both are in the list: the same
+//           heading levels in the same order; the same fenced code blocks,
+//           byte for byte but for the label text of Mermaid diagrams; the
+//           same images, -en- ones as -ja- ones, with Japanese alt text but
+//           on the badge-*.svg; the same variables in the configuration
+//           table, with the same code in its Default and Required columns.
+// The image and link checks do not look at fenced code blocks, inline code
+// spans or HTML comments; the parity check compares the fenced blocks.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, posix, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { parseTable } from './env-table.ts'
 import { demoBudgetBytes, stillBudgetBytes } from './readme-assets/matrix.ts'
 
 export const docs: string[] = ['README.md', 'README.ja.md', 'docs/reference.md', 'CONTRIBUTING.md', 'cli/README.md', 'docs/releases/v0.1.0.md']
 
 export const uiSources = 'ui/src'
+
+// A document and its Japanese translation, with the headings their
+// configuration tables follow.
+export interface Translation {
+  en: string
+  ja: string
+  enTable: string
+  jaTable: string
+}
+
+export const translations: Translation[] = [{ en: 'README.md', ja: 'README.ja.md', enTable: '## Configuration', jaTable: '## 設定' }]
 
 export const repoUrl = 'https://github.com/riita10069/slidev-spot'
 
@@ -268,9 +287,205 @@ function uiLinks(root: string): { file: string; line: number; url: string }[] {
   })
 }
 
+export interface Heading {
+  level: number
+  line: number
+  text: string
+}
+
+// The ATX headings of the document, not those in fenced code.
+export function headings(markdown: string): Heading[] {
+  const found: Heading[] = []
+  unfenced(markdown)
+    .split('\n')
+    .forEach((line, k) => {
+      const m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/.exec(line)
+      if (m !== null) found.push({ level: m[1]!.length, line: k + 1, text: (m[2] ?? '').replace(/(?:^|[ \t]+)#+$/, '') })
+    })
+  return found
+}
+
+// A fenced code block: its info string, its lines as they are (an indented
+// block keeps its indent) and the line of its opening fence.
+export interface Fence {
+  info: string
+  body: string
+  line: number
+}
+
+// The fenced code blocks of the document, as unfenced() finds them.
+export function fences(markdown: string): Fence[] {
+  const found: Fence[] = []
+  let open: { marker: string; info: string; line: number; lines: string[] } | undefined
+  markdown
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .forEach((line, k) => {
+      const m = fence.exec(line)
+      if (open === undefined) {
+        if (m === null || (m[1]!.startsWith('`') && m[2]!.includes('`'))) return
+        open = { marker: m[1]!, info: m[2]!.trim(), line: k + 1, lines: [] }
+        return
+      }
+      if (m !== null && m[1]![0] === open.marker[0] && m[1]!.length >= open.marker.length && m[2]!.trim() === '') {
+        found.push({ info: open.info, body: open.lines.join('\n'), line: open.line })
+        open = undefined
+        return
+      }
+      open.lines.push(line)
+    })
+  // An unclosed fence runs to the end of the document.
+  if (open !== undefined) found.push({ info: open.info, body: open.lines.join('\n'), line: open.line })
+  return found
+}
+
+// A line of a Mermaid diagram without its label text: the ids, shapes,
+// arrows and keywords that are left.
+function structureOf(line: string, sequence: boolean): string {
+  if (sequence) {
+    const participant = /^(participant|actor)\s+(\S+)/.exec(line)
+    if (participant !== null) return `${participant[1]} ${participant[2]}`
+    const block = /^(loop|alt|else|opt|par|and|critical|option|break|rect|box|title)\b/.exec(line)
+    if (block !== null) return block[1]!
+    // A message or a note: A->>B: text, Note over A: text.
+    const colon = line.indexOf(':')
+    return (colon < 0 ? line : line.slice(0, colon)).trim().replace(/\s+/g, ' ')
+  }
+  const unlabelled = line.replace(/"[^"]*"/g, '""').replace(/\|[^|]*\|/g, '||')
+  // The text inside a shape goes; its brackets and quotes stay.
+  let out = ''
+  let depth = 0
+  for (const c of unlabelled) {
+    if ('[({'.includes(c)) depth++
+    else if ('])}'.includes(c)) depth = Math.max(0, depth - 1)
+    else if (depth > 0 && c !== '"') continue
+    out += c
+  }
+  return out.replace(/\s+/g, ' ')
+}
+
+// The structure of each line of a Mermaid diagram, with the index of its
+// line in body; blank lines and %% comments are left out.
+function structure(body: string): { k: number; text: string }[] {
+  const lines = body
+    .split('\n')
+    .map((line, k) => ({ k, line: line.trim() }))
+    .filter(({ line }) => line !== '' && !line.startsWith('%%'))
+  const sequence = lines[0]?.line.startsWith('sequenceDiagram') ?? false
+  return lines.map(({ k, line }) => ({ k, text: structureOf(line, sequence) }))
+}
+
+// The Mermaid diagram body with its label text removed, one string per
+// non-empty line: a translated diagram has the same structure.
+export function mermaidStructure(body: string): string[] {
+  return structure(body).map(({ text }) => text)
+}
+
+// The image the Japanese document shows for src: -en- is -ja-.
+export function jaImage(src: string): string {
+  return src.replace(/-en-/g, '-ja-').replace(/-en\.(?=[^./]*$)/, '-ja.')
+}
+
+const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u
+
+const isBadge = (src: string) => /^badge-.*\.svg$/.test(posix.basename(split(src).path))
+
+const codeSpans = (cell: string) => [...cell.matchAll(/(`+)(.+?)\1/g)].map((m) => m[2]!.trim())
+
+const variableOf = (cell: string) => cell.replace(/^`(.*)`$/, '$1').trim()
+
+const show = (s: string | undefined) => (s === undefined ? 'nothing' : JSON.stringify(s))
+
+// What the Japanese document of pair is missing or has otherwise than the
+// English one, other than its words.
+export function parityProblems(pair: Translation, enMarkdown: string, jaMarkdown: string): string[] {
+  const { en, ja } = pair
+  const found: string[] = []
+
+  const enHeadings = headings(enMarkdown)
+  const jaHeadings = headings(jaMarkdown)
+  if (enHeadings.length !== jaHeadings.length) found.push(`${ja}: ${jaHeadings.length} headings, but ${en} has ${enHeadings.length}`)
+  const h = enHeadings.findIndex((e, i) => i < jaHeadings.length && jaHeadings[i]!.level !== e.level)
+  if (h >= 0) {
+    const [e, j] = [enHeadings[h]!, jaHeadings[h]!]
+    found.push(`${ja}:${j.line}: heading ${h + 1} is level ${j.level} (${j.text}), but ${en}:${e.line} has level ${e.level} (${e.text})`)
+  }
+
+  const enFences = fences(enMarkdown)
+  const jaFences = fences(jaMarkdown)
+  if (enFences.length !== jaFences.length) found.push(`${ja}: ${jaFences.length} code blocks, but ${en} has ${enFences.length}`)
+  for (let i = 0; i < Math.min(enFences.length, jaFences.length); i++) {
+    const [e, j] = [enFences[i]!, jaFences[i]!]
+    const what = `code block ${i + 1}`
+    if (e.info !== j.info) {
+      found.push(`${ja}:${j.line}: ${what} is \`\`\`${j.info}, but ${en}:${e.line} has \`\`\`${e.info}`)
+      continue
+    }
+    if (e.info === 'mermaid') {
+      const [es, js] = [structure(e.body), structure(j.body)]
+      let k = 0
+      while (k < Math.max(es.length, js.length) && es[k]?.text === js[k]?.text) k++
+      if (k === Math.max(es.length, js.length)) continue
+      const at = (f: Fence, s: { k: number }[]) => f.line + 1 + (s[k]?.k ?? f.body.split('\n').length)
+      found.push(
+        `${ja}:${at(j, js)}: ${what}, a Mermaid diagram, has ${show(js[k]?.text)} where ${en}:${at(e, es)} has ${show(es[k]?.text)}`,
+      )
+      continue
+    }
+    if (e.body === j.body) continue
+    const [el, jl] = [e.body.split('\n'), j.body.split('\n')]
+    let k = 0
+    while (el[k] === jl[k]) k++
+    found.push(`${ja}:${j.line + 1 + k}: ${what} has ${show(jl[k])} where ${en}:${e.line + 1 + k} has ${show(el[k])}: code is not translated`)
+  }
+
+  const enImages = images(enMarkdown).map((image) => ({ ...image, src: jaImage(image.src) }))
+  const jaImages = images(jaMarkdown)
+  const unmatched = [...jaImages]
+  for (const image of enImages) {
+    const n = unmatched.findIndex((j) => j.src === image.src)
+    if (n >= 0) unmatched.splice(n, 1)
+    else found.push(`${ja}: no image ${image.src}, which ${en}:${image.line} has`)
+  }
+  for (const image of unmatched) found.push(`${ja}:${image.line}: image ${image.src} is not in ${en}`)
+  if (unmatched.length === 0 && enImages.length === jaImages.length) {
+    const i = enImages.findIndex((e, n) => jaImages[n]!.src !== e.src)
+    if (i >= 0) found.push(`${ja}:${jaImages[i]!.line}: image ${jaImages[i]!.src} is where ${en}:${enImages[i]!.line} has ${enImages[i]!.src}`)
+  }
+  for (const image of jaImages) {
+    if (image.alt === undefined || image.alt.trim() === '' || isBadge(image.src) || japanese.test(image.alt)) continue
+    found.push(`${ja}:${image.line}: image ${image.src} has alt text without Japanese: ${show(image.alt)}`)
+  }
+
+  const enTable = parseTable(enMarkdown.replace(/\r\n?/g, '\n'), pair.enTable)
+  if (enTable === undefined) return found
+  const jaTable = parseTable(jaMarkdown.replace(/\r\n?/g, '\n'), pair.jaTable)
+  if (jaTable === undefined) return [...found, `${ja}: no table under ${pair.jaTable}, as ${en} has under ${pair.enTable}`]
+  const [er, jr] = [enTable.rows, jaTable.rows]
+  if (er.length !== jr.length) found.push(`${ja}, ${pair.jaTable}: ${jr.length} rows, but ${en} has ${er.length}`)
+  const r = er.findIndex((e, n) => n < jr.length && variableOf(jr[n]!.cells[0] ?? '') !== variableOf(e.cells[0] ?? ''))
+  if (r >= 0) {
+    const [e, j] = [er[r]!, jr[r]!]
+    found.push(`${ja}:${j.line}: row ${r + 1} is ${variableOf(j.cells[0] ?? '')}, but ${en}:${e.line} has ${variableOf(e.cells[0] ?? '')}`)
+  }
+  for (let n = 0; n < Math.min(er.length, jr.length); n++) {
+    const [e, j] = [er[n]!, jr[n]!]
+    const name = variableOf(e.cells[0] ?? '')
+    if (variableOf(j.cells[0] ?? '') !== name) continue
+    for (const c of [3, 4]) {
+      const [ec, jc] = [codeSpans(e.cells[c] ?? ''), codeSpans(j.cells[c] ?? '')]
+      if (ec.join('\n') === jc.join('\n')) continue
+      const list = (codes: string[]) => (codes.length === 0 ? 'no code' : codes.map((s) => `\`${s}\``).join(', '))
+      found.push(`${ja}:${j.line}: ${name}'s ${enTable.header[c] ?? `column ${c + 1}`} has ${list(jc)}, but ${en}:${e.line} has ${list(ec)}`)
+    }
+  }
+  return found
+}
+
 // Everything wrong with the documents of the repository at root.
 export function problems(root: string, docList: string[] = docs): string[] {
   const found: string[] = []
+  const read = new Map<string, string>()
   for (const doc of docList) {
     let markdown: string
     try {
@@ -279,6 +494,7 @@ export function problems(root: string, docList: string[] = docs): string[] {
       found.push(`${doc} is missing`)
       continue
     }
+    read.set(doc, markdown)
     for (const image of images(markdown)) {
       for (const p of imageProblems(root, doc, image)) found.push(`${doc}:${image.line}: ${p}`)
     }
@@ -286,6 +502,10 @@ export function problems(root: string, docList: string[] = docs): string[] {
       const p = linkProblem(root, doc, link.target)
       if (p !== undefined) found.push(`${doc}:${link.line}: ${p}`)
     }
+  }
+  for (const pair of translations) {
+    const [en, ja] = [read.get(pair.en), read.get(pair.ja)]
+    if (en !== undefined && ja !== undefined) found.push(...parityProblems(pair, en, ja))
   }
   for (const { file, line, url } of uiLinks(root)) {
     const p = linkProblem(root, file, url)
