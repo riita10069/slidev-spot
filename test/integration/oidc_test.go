@@ -203,9 +203,9 @@ func startProduct(t *testing.T, issuer string) *product {
 	t.Cleanup(func() {
 		cmd.Process.Kill()
 		<-exited
-		checkNoS3Keys(t, logs.String(), dataDir)
+		checkNoSecrets(t, logs.String(), dataDir)
 		if t.Failed() {
-			t.Logf("product output:\n%s", logs.String())
+			t.Logf("product output:\n%s", hideSecrets(logs.String()))
 		}
 	})
 	waitHealthy(t, &http.Client{Timeout: 5 * time.Second}, app+"/healthz", exited, &waitErr)
@@ -311,7 +311,7 @@ func TestOIDC(t *testing.T) {
 	t.Run("ready log names the issuer, not the secret", func(t *testing.T) {
 		out := p.logs.String()
 		if !strings.Contains(out, "oidc_issuer="+idp.srv.URL) {
-			t.Errorf("the ready line does not name the issuer:\n%s", out)
+			t.Errorf("the ready line does not name the issuer:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -404,7 +404,7 @@ func TestOIDC(t *testing.T) {
 			}
 		}
 		if !strings.Contains(out, "path=/auth/oidc/callback") {
-			t.Errorf("no request log line for the callback:\n%s", out)
+			t.Errorf("no request log line for the callback:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -450,16 +450,16 @@ func TestStartWithPartialOIDC(t *testing.T) {
 	case <-time.After(startTimeout):
 		cmd.Process.Kill()
 		<-done
-		t.Fatalf("still running %s with only OIDC_ISSUER; output:\n%s", startTimeout, out)
+		t.Fatalf("still running %s with only OIDC_ISSUER; output:\n%s", startTimeout, hideSecrets(string(out)))
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
-		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, out)
+		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, hideSecrets(string(out)))
 	}
-	checkNoS3Keys(t, string(out), dataDir)
+	checkNoSecrets(t, string(out), dataDir)
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], "OIDC_CLIENT_ID") || !strings.Contains(lines[0], "OIDC_CLIENT_SECRET") {
-		t.Fatalf("output is not one line naming OIDC_CLIENT_ID and OIDC_CLIENT_SECRET:\n%s", out)
+		t.Fatalf("output is not one line naming OIDC_CLIENT_ID and OIDC_CLIENT_SECRET:\n%s", hideSecrets(string(out)))
 	}
 }
 

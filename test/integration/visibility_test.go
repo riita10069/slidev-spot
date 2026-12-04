@@ -4,12 +4,10 @@ package integration
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -17,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 // missingID is a deck ID in the product's format that no deck has.
@@ -129,7 +125,7 @@ func (p *product) token(t *testing.T, user string) map[string]string {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "visibility-"+randomHex(4))
-	cmd.Env = append(os.Environ(), "DATA_DIR="+p.dataDir)
+	cmd.Env = productEnv(p.dataDir)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("token create --user %s: %v", user, err)
@@ -602,12 +598,7 @@ func TestVisibility(t *testing.T) {
 		// expiry into the past in the product's own database.
 		t.Run("an expired link", func(t *testing.T) {
 			_, l, holder, frame := openLink(t, "jabuticaba")
-			db, err := sql.Open("sqlite", "file:"+filepath.Join(p.dataDir, "slidev-spot.db")+"?_pragma=busy_timeout(5000)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			res, err := db.Exec(`UPDATE share_links SET expires_at = ? WHERE id = ?`, time.Now().Add(-time.Second).UnixMilli(), l.ID)
+			res, err := openProductDB(t, p.dataDir).Exec(`UPDATE share_links SET expires_at = ? WHERE id = ?`, time.Now().Add(-time.Second).UnixMilli(), l.ID)
 			if err != nil {
 				t.Fatalf("expiring link %d: %v", l.ID, err)
 			}
@@ -670,7 +661,7 @@ func TestVisibility(t *testing.T) {
 		}
 		for _, want := range []string{"path=/s/{token}", "path=/api/shared/{token}"} {
 			if !strings.Contains(out, want) {
-				t.Errorf("no request log line with %s:\n%s", want, out)
+				t.Errorf("no request log line with %s:\n%s", want, hideSecrets(out))
 			}
 		}
 		if strings.Contains(out, "spot_grant") {

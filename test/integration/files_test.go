@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -23,6 +24,8 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/riita10069/slidev-spot/internal/config"
 )
 
 // filesVar selects where every product the tests start keeps its deck
@@ -57,15 +60,17 @@ type deckFiles struct {
 	bucket  string        // s3Files only
 }
 
-// newDeckFiles chooses the deck files of a product that will run on
-// dataDir and returns them with the product's environment: productEnv
-// (the rig sets OIDC_* for every command) and, on s3Files, S3_* naming a fresh bucket on
+// newDeckFiles chooses the deck files and the database (newDatabase) of a
+// product that will run on dataDir and returns the files with the
+// product's environment: productEnv (the rig sets OIDC_* for every
+// command) and, on s3Files, S3_* naming a fresh bucket on
 // TEST_S3_ENDPOINT. The bucket is fresh because the product's startup sweep
 // deletes every object it does not know of; it is removed, with its
 // objects, when the test ends. Start the product after this call, so it
 // has stopped before the bucket goes.
 func newDeckFiles(t *testing.T, dataDir string) (*deckFiles, []string) {
 	t.Helper()
+	newDatabase(t, dataDir)
 	env := productEnv(dataDir)
 	f := &deckFiles{backend: filesBackend(t), dataDir: dataDir}
 	if f.backend == volumeFiles {
@@ -133,7 +138,9 @@ func newDeckFiles(t *testing.T, dataDir string) (*deckFiles, []string) {
 
 // productEnv is this process's environment without OIDC_*, S3_*,
 // DATABASE_URL and DATA_DIR, so the product starts with SSO off and its
-// data and deck files in DATA_DIR, plus DATA_DIR=dataDir.
+// data and deck files in DATA_DIR, plus DATA_DIR=dataDir and, when
+// newDatabase gave the product on dataDir a PostgreSQL database, its
+// DATABASE_URL. The token command takes the same environment.
 func productEnv(dataDir string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -142,7 +149,11 @@ func productEnv(dataDir string) []string {
 			env = append(env, kv)
 		}
 	}
-	return append(env, "DATA_DIR="+dataDir)
+	env = append(env, "DATA_DIR="+dataDir)
+	if u := databaseURL(dataDir); u != "" {
+		env = append(env, "DATABASE_URL="+u)
+	}
+	return env
 }
 
 // list returns the names, relative to dir and slash-separated, of every
@@ -208,18 +219,40 @@ func (f *deckFiles) read(t *testing.T, name string) []byte {
 	return b
 }
 
-// checkNoS3Keys fails t when out, the output of the product on dataDir,
-// has the S3 access key or secret of the test environment. The product
-// logs dataDir, a path that may contain the access key by chance, so it is
+// checkNoSecrets fails t when out, the output of the product on dataDir,
+// has the S3 access key or secret of the test environment, or the password
+// of TEST_DATABASE_URL (checkNoDatabasePassword). The product logs
+// dataDir, a path that may contain the access key by chance, so it is
 // left out of the check.
-func checkNoS3Keys(t *testing.T, out, dataDir string) {
+func checkNoSecrets(t *testing.T, out, dataDir string) {
 	t.Helper()
+	checkNoDatabasePassword(t, out, dataDir)
 	out = strings.ReplaceAll(out, dataDir, "<DATA_DIR>")
 	for _, v := range []string{"TEST_S3_ACCESS_KEY_ID", "TEST_S3_SECRET_ACCESS_KEY"} {
 		if s := os.Getenv(v); s != "" && strings.Contains(out, s) {
-			t.Errorf("the product's output has %s:\n%s", v, out)
+			t.Errorf("the product's output has %s:\n%s", v, hideSecrets(out))
 		}
 	}
+}
+
+// hideSecrets returns out, the output of a product or a message about it,
+// with every secret of the test environment replaced by <secret>: the S3
+// access key and secret and the password of TEST_DATABASE_URL. Messages
+// show the output through it, so a failing run does not print them. A
+// weak password is replaced inside other words too (slidev-<secret>).
+func hideSecrets(out string) string {
+	secrets := config.DB{URL: os.Getenv("TEST_DATABASE_URL")}.Secrets()
+	for _, v := range []string{"TEST_S3_ACCESS_KEY_ID", "TEST_S3_SECRET_ACCESS_KEY"} {
+		if s := os.Getenv(v); s != "" {
+			secrets = append(secrets, s)
+		}
+	}
+	// Longest first, so no secret is left in part.
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	for _, s := range secrets {
+		out = strings.ReplaceAll(out, s, "<secret>")
+	}
+	return out
 }
 
 // s3Keys are the access key and secret the refusal tests give the product:
@@ -235,7 +268,8 @@ func s3Keys() (key, secret string) {
 // refusedStart runs the binary on a fresh DATA_DIR with SSO off, no
 // deck-files variables but vars, and the local admin; it must exit
 // non-zero before startTimeout with exactly one line of output, which has
-// neither key of s3Keys nor of the test environment. It returns that line.
+// neither key of s3Keys nor any secret of the test environment
+// (checkNoSecrets). It returns that line.
 func refusedStart(t *testing.T, vars ...string) string {
 	t.Helper()
 	bin, err := filepath.Abs(binary)
@@ -259,20 +293,20 @@ func refusedStart(t *testing.T, vars ...string) string {
 	case <-time.After(startTimeout):
 		cmd.Process.Kill()
 		<-done
-		t.Fatalf("still running %s with %q; output:\n%s", startTimeout, vars, out)
+		t.Fatalf("still running %s with %s; output:\n%s", startTimeout, hideSecrets(fmt.Sprintf("%q", vars)), hideSecrets(string(out)))
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
-		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, out)
+		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, hideSecrets(string(out)))
 	}
 	key, secret := s3Keys()
 	if strings.Contains(string(out), key) || strings.Contains(string(out), secret) {
-		t.Errorf("the output has the S3 access key or secret:\n%s", out)
+		t.Errorf("the output has the S3 access key or secret:\n%s", hideSecrets(string(out)))
 	}
-	checkNoS3Keys(t, string(out), dataDir)
+	checkNoSecrets(t, string(out), dataDir)
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) != 1 {
-		t.Fatalf("output has %d lines, want one:\n%s", len(lines), out)
+		t.Fatalf("output has %d lines, want one:\n%s", len(lines), hideSecrets(string(out)))
 	}
 	return lines[0]
 }

@@ -4,12 +4,10 @@ package integration
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -500,12 +498,7 @@ func TestMCP(t *testing.T) {
 		if r := server.call(t, exp.Access, "search_decks", map[string]any{"query": "kiwano"}, nil); r.isError {
 			t.Fatalf("the fresh token = %s", r.text)
 		}
-		db, err := sql.Open("sqlite", "file:"+filepath.Join(p.dataDir, "slidev-spot.db")+"?_pragma=busy_timeout(5000)")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer db.Close()
-		res, err := db.Exec(`UPDATE oauth_tokens SET expires_at = ? WHERE client_id = ? AND kind = 'access'`, time.Now().Add(-time.Second).UnixMilli(), expiring.clientID)
+		res, err := openProductDB(t, p.dataDir).Exec(`UPDATE oauth_tokens SET expires_at = ? WHERE client_id = ? AND kind = 'access'`, time.Now().Add(-time.Second).UnixMilli(), expiring.clientID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -563,7 +556,7 @@ func TestMCP(t *testing.T) {
 		}
 		for _, want := range []string{"msg=\"mcp tool call\" tool=search_decks", "tool=read_deck", "tool=set_visibility", "msg=\"oauth request refused\" endpoint=token category=invalid_grant"} {
 			if !strings.Contains(out, want) {
-				t.Errorf("no log line with %s:\n%s", want, out)
+				t.Errorf("no log line with %s:\n%s", want, hideSecrets(out))
 			}
 		}
 	})

@@ -84,9 +84,9 @@ func TestProduct(t *testing.T) {
 	t.Cleanup(func() {
 		cmd.Process.Kill() // fails harmlessly once it has exited
 		<-exited
-		checkNoS3Keys(t, logs.String(), dataDir)
+		checkNoSecrets(t, logs.String(), dataDir)
 		if t.Failed() {
-			t.Logf("product output:\n%s", logs.String())
+			t.Logf("product output:\n%s", hideSecrets(logs.String()))
 		}
 	})
 
@@ -99,19 +99,32 @@ func TestProduct(t *testing.T) {
 	t.Run("first admin created", func(t *testing.T) {
 		out := logs.String()
 		if !strings.Contains(out, "created the first admin") || !strings.Contains(out, "username=admin") {
-			t.Errorf("no log line for the first admin:\n%s", out)
+			t.Errorf("no log line for the first admin:\n%s", hideSecrets(out))
 		}
 		if strings.Contains(out, adminPassword) || strings.Contains(out, "$2a$") {
-			t.Errorf("the log shows the admin password or its hash:\n%s", out)
+			t.Errorf("the log shows the admin password or its hash:\n%s", hideSecrets(out))
 		}
 	})
 
-	t.Run("data dir and SQLite file", func(t *testing.T) {
-		if fi, err := os.Stat(dataDir); err != nil || !fi.IsDir() {
-			t.Fatalf("DATA_DIR %s not created: %v", dataDir, err)
+	// The data is in the SQLite file in DATA_DIR, or in PostgreSQL only,
+	// where DATA_DIR holds no more than the deck files.
+	t.Run("data dir and database", func(t *testing.T) {
+		fi, err := os.Stat(filepath.Join(dataDir, "slidev-spot.db"))
+		if databaseURL(dataDir) == "" {
+			if dir, err := os.Stat(dataDir); err != nil || !dir.IsDir() {
+				t.Fatalf("DATA_DIR %s not created: %v", dataDir, err)
+			}
+			if err != nil || !fi.Mode().IsRegular() {
+				t.Fatalf("SQLite file not created: %v", err)
+			}
+			return
 		}
-		if fi, err := os.Stat(filepath.Join(dataDir, "slidev-spot.db")); err != nil || !fi.Mode().IsRegular() {
-			t.Fatalf("SQLite file not created: %v", err)
+		if !os.IsNotExist(err) {
+			t.Errorf("DATA_DIR has slidev-spot.db (%v); with DATABASE_URL the data is in PostgreSQL only", err)
+		}
+		var applied int
+		if err := openProductDB(t, dataDir).db.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&applied); err != nil || applied == 0 {
+			t.Fatalf("schema_migrations in the product's database: %d rows, %v; want the applied migrations", applied, err)
 		}
 	})
 
@@ -302,10 +315,10 @@ func TestProduct(t *testing.T) {
 		}
 		out := logs.String()
 		if !strings.Contains(out, "path=/api/session") {
-			t.Errorf("no request log line for /api/session:\n%s", out)
+			t.Errorf("no request log line for /api/session:\n%s", hideSecrets(out))
 		}
 		if strings.Contains(out, adminPassword) || strings.Contains(out, token) || strings.Contains(out, apiToken.Token) {
-			t.Errorf("the log shows the password, the session token or the API token:\n%s", out)
+			t.Errorf("the log shows the password, the session token or the API token:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -314,8 +327,9 @@ func TestProduct(t *testing.T) {
 		token := func(args ...string) (code int, stdout, stderr string) {
 			t.Helper()
 			cmd := exec.Command(bin, append([]string{"token", "create"}, args...)...)
-			// A PORT the server would refuse: the command reads only DATA_DIR.
-			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir, "PORT=not-a-port")
+			// A PORT the server would refuse: the command reads only DATA_DIR
+			// and DATABASE_URL.
+			cmd.Env = append(productEnv(dataDir), "PORT=not-a-port")
 			var out, errOut bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &errOut
 			err := cmd.Run()
@@ -404,7 +418,7 @@ func TestProduct(t *testing.T) {
 			}
 		}
 		if out := logs.String(); strings.Contains(out, raw) {
-			t.Errorf("the server log shows the command's token:\n%s", out)
+			t.Errorf("the server log shows the command's token:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -412,7 +426,7 @@ func TestProduct(t *testing.T) {
 	// is kept byte for byte, under DATA_DIR or in the bucket.
 	t.Run("publish a deck", func(t *testing.T) {
 		cmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "publish")
-		cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		cmd.Env = productEnv(dataDir)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("token create: %v", err)
@@ -516,7 +530,7 @@ func TestProduct(t *testing.T) {
 		tokenFor := func(user string) map[string]string {
 			t.Helper()
 			cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "frames")
-			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+			cmd.Env = productEnv(dataDir)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("token create --user %s: %v", user, err)
@@ -664,7 +678,7 @@ func TestProduct(t *testing.T) {
 			t.Errorf("app GET /api/me with the session cookie = %d, want 200", res.StatusCode)
 		}
 		if out := logs.String(); strings.Contains(out, "spot_grant") {
-			t.Errorf("the log shows a grant:\n%s", out)
+			t.Errorf("the log shows a grant:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -674,7 +688,7 @@ func TestProduct(t *testing.T) {
 		tokenFor := func(user string) map[string]string {
 			t.Helper()
 			cmd := exec.Command(bin, "token", "create", "--user", user, "--name", "search")
-			cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+			cmd.Env = productEnv(dataDir)
 			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("token create --user %s: %v", user, err)
@@ -832,7 +846,7 @@ func TestProduct(t *testing.T) {
 			t.Fatalf("node is not on PATH (%v); this test needs Node.js 22 or later", err)
 		}
 		cmd := exec.Command(bin, "token", "create", "--user", "admin", "--name", "npx")
-		cmd.Env = append(os.Environ(), "DATA_DIR="+dataDir)
+		cmd.Env = productEnv(dataDir)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("token create: %v", err)
@@ -1006,7 +1020,7 @@ func TestProduct(t *testing.T) {
 			t.Errorf("GET /api/decks with the revoked token = %d %s, want 401", res.StatusCode, body)
 		}
 		if out := logs.String(); strings.Contains(out, token) {
-			t.Errorf("the server log shows the npx token:\n%s", out)
+			t.Errorf("the server log shows the npx token:\n%s", hideSecrets(out))
 		}
 	})
 
@@ -1051,16 +1065,16 @@ func TestStartWithoutAdminPassword(t *testing.T) {
 	case <-time.After(startTimeout):
 		cmd.Process.Kill()
 		<-done
-		t.Fatalf("still running %s without ADMIN_PASSWORD; output:\n%s", startTimeout, out)
+		t.Fatalf("still running %s without ADMIN_PASSWORD; output:\n%s", startTimeout, hideSecrets(string(out)))
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
-		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, out)
+		t.Fatalf("exit = %v, want a non-zero exit code; output:\n%s", err, hideSecrets(string(out)))
 	}
-	checkNoS3Keys(t, string(out), dataDir)
+	checkNoSecrets(t, string(out), dataDir)
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], "ADMIN_PASSWORD is not set; it is required to create the first admin") {
-		t.Fatalf("output is not one line naming ADMIN_PASSWORD:\n%s", out)
+		t.Fatalf("output is not one line naming ADMIN_PASSWORD:\n%s", hideSecrets(string(out)))
 	}
 }
 

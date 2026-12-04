@@ -77,33 +77,36 @@ test-timed:
 	case "$$line" in *"over the budget") exit 1;; esac
 
 # Starts the built bin/slidev-spot on free ports with a fresh DATA_DIR and
-# checks it over HTTP, once per deck-files backend (INTEGRATION_FILES):
-# volume always, and s3 when TEST_S3_ENDPOINT is set (with
-# TEST_S3_ACCESS_KEY_ID, TEST_S3_SECRET_ACCESS_KEY, optionally
-# TEST_S3_REGION), each product start in a fresh bucket on that
-# S3-compatible server. Every run is labelled and all of them run; it fails
-# when any did. With TEST_S3_ENDPOINT it also runs the deck files contract
-# on that server, in a fresh bucket per test. With TEST_DATABASE_URL (a
-# PostgreSQL 15 or later with ICU and pg_trgm, whose user may create
-# databases) it also runs the PostgreSQL store's tests, the store contract
-# (internal/store/storetest) among them, each in a fresh database
-# spot_test_<random> dropped at its end. -count=1: the result depends on the binary and the
-# servers, which the test cache does not track.
-integration_files := volume $(if $(TEST_S3_ENDPOINT),s3)
+# checks it over HTTP, once per combination of store (INTEGRATION_DB) and
+# deck files (INTEGRATION_FILES): sqlite/volume always, postgres/volume
+# when TEST_DATABASE_URL is set (a PostgreSQL 15 or later with ICU and
+# pg_trgm, whose user may create databases; each product start in a fresh
+# database spot_it_<random>, dropped at its end), sqlite/s3 when
+# TEST_S3_ENDPOINT is set (with TEST_S3_ACCESS_KEY_ID,
+# TEST_S3_SECRET_ACCESS_KEY, optionally TEST_S3_REGION; each product start
+# in a fresh bucket on that S3-compatible server), and postgres/s3 when
+# both are. With TEST_DATABASE_URL it also runs the PostgreSQL store's
+# tests, the store contract (internal/store/storetest) among them, each in
+# a fresh database spot_test_<random>; with TEST_S3_ENDPOINT the deck files
+# contract on that server, in a fresh bucket per test. Every run is
+# labelled and timed and all of them run; it fails when any did. -count=1:
+# the result depends on the binary and the servers, which the test cache
+# does not track.
+integration_combinations := sqlite/volume \
+	$(if $(TEST_DATABASE_URL),postgres/volume) \
+	$(if $(TEST_S3_ENDPOINT),sqlite/s3) \
+	$(if $(and $(TEST_DATABASE_URL),$(TEST_S3_ENDPOINT)),postgres/s3)
 test-integration: build
-	@failed=; for files in $(integration_files); do \
-		echo "== integration tests, deck files on $$files (INTEGRATION_FILES=$$files)"; \
-		start=$$(date +%s); \
-		INTEGRATION_FILES=$$files go test -count=1 -tags integration ./test/integration/... || failed="$$failed $$files"; \
-		echo "== deck files on $$files: $$(( $$(date +%s) - start )) s"; \
+	@failed=; \
+	run() { name=$$1; shift; echo "== $$name: $$*"; start=$$(date +%s); \
+		"$$@" || failed="$$failed, $$name"; \
+		echo "== $$name: $$(( $$(date +%s) - start )) s"; }; \
+	for c in $(integration_combinations); do \
+		run "integration $$c" env INTEGRATION_DB=$${c%/*} INTEGRATION_FILES=$${c#*/} go test -count=1 -tags integration ./test/integration/...; \
 	done; \
-	if [ -n "$$failed" ]; then echo "== integration tests failed with deck files on:$$failed"; exit 1; fi
-ifdef TEST_S3_ENDPOINT
-	go test -count=1 -tags integration ./internal/store/s3/...
-endif
-ifdef TEST_DATABASE_URL
-	go test -count=1 -tags integration ./internal/store/postgres/...
-endif
+	$(if $(TEST_DATABASE_URL),run "PostgreSQL store" go test -count=1 -tags integration ./internal/store/postgres/...;) \
+	$(if $(TEST_S3_ENDPOINT),run "S3 deck files" go test -count=1 -tags integration ./internal/store/s3/...;) \
+	if [ -n "$$failed" ]; then echo "== integration tests failed: $${failed#, }"; exit 1; fi
 
 # The end-to-end tests (test/e2e/harness/run.ts): builds the product, starts
 # the test IdP and the product with SSO pointed at it, and runs
