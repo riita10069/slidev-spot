@@ -72,26 +72,45 @@ and creates no session; when the provider cannot be reached the message says so 
 
 ## Configuration
 
-Everything is set with environment variables.
+Everything is set with environment variables. **Read by** says which program reads each one: the server (the `slidev-spot` binary and image,
+`slidev-spot token create` included) or the CLI (`slidev-spot publish` and `search`). The rows from `HTTPS_PROXY` down are read by the libraries
+slidev-spot uses, not by its own code, and need setting only on networks or hosts that call for them.
+`make test` checks this table against the code (`test/e2e/tools/env-table.ts`): a variable the code reads without a row here, or a row for one it does not read, fails it.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `PORT` | `3000` | Port of the app origin: the UI and the API. |
-| `DECKS_PORT` | `3001` | Port of the decks origin, which serves the deck SPAs. Must differ from `PORT`. |
-| `DATA_DIR` | `/data` in the image, `./data` for the bare binary | Directory for the SQLite database and the deck files. With `DATABASE_URL` it holds no database, and with the `S3_*` variables only the uploads being written (`decks/.staging`). |
-| `DATABASE_URL` | none (SQLite in `DATA_DIR`) | A `postgres://` or `postgresql://` URL of a PostgreSQL database to keep the data in instead of the SQLite file in `DATA_DIR`. slidev-spot applies its migrations at start, and exits with one line when the database cannot be reached. Logged with the password hidden and without the query. |
-| `S3_ENDPOINT` | none (deck files in `DATA_DIR`) | `scheme://host[:port]` of an S3-compatible server to keep the deck files in, such as `https://s3.eu-west-1.amazonaws.com` or `http://minio:9000` (`http` means no TLS). No path, query or user part. |
-| `S3_BUCKET` | none | The bucket for the deck files. It must exist already; slidev-spot does not create it. |
-| `S3_ACCESS_KEY_ID` | none | Access key for that bucket. Never logged. |
-| `S3_SECRET_ACCESS_KEY` | none | Its secret. Never logged. |
-| `S3_REGION` | none (asked of the server) | Region of the bucket, for servers that need it to sign requests. Optional: when empty, the client asks the server for the bucket's location. |
-| `PUBLIC_URL` | `http://localhost:$PORT` | URL of the app origin as browsers reach it (an absolute `http` or `https` URL). |
-| `DECKS_URL` | `http://localhost:$DECKS_PORT` | URL of the decks origin as browsers reach it. Must be a different origin from `PUBLIC_URL`. |
-| `ADMIN_USERNAME` | none; required on the first start | Username of the first admin: 1 to 64 of `a-z`, `0-9`, `.`, `_`, `-` (uppercase letters are lowercased). Used only while there is no admin. |
-| `ADMIN_PASSWORD` | none; required on the first start | Initial password of the first admin, 8 to 72 bytes. Used only while there is no admin, and never logged. |
-| `OIDC_ISSUER` | none (SSO off) | Issuer URL of the OpenID Connect provider (an absolute `http` or `https` URL; a trailing slash is dropped). Its discovery document is read from `$OIDC_ISSUER/.well-known/openid-configuration`. |
-| `OIDC_CLIENT_ID` | none (SSO off) | Client ID of slidev-spot at the provider. |
-| `OIDC_CLIENT_SECRET` | none (SSO off) | Client secret of that client. Never logged. |
+| Variable | Read by | Purpose | Default | Required |
+|---|---|---|---|---|
+| `PORT` | server | Port of the app origin: the UI and the API. | `3000` | no |
+| `DECKS_PORT` | server | Port of the decks origin, which serves the deck SPAs. Must differ from `PORT`. | `3001` | no |
+| `DATA_DIR` | server | Directory for the SQLite database and the deck files. With `DATABASE_URL` it holds no database, and with the `S3_*` variables only the uploads being written (`decks/.staging`). | `/data` in the image, `./data` for the bare binary | no |
+| `DATABASE_URL` | server | A `postgres://` or `postgresql://` URL of a PostgreSQL database to keep the data in instead of the SQLite file in `DATA_DIR`. slidev-spot applies its migrations at start, and exits with one line when the database cannot be reached. Logged with the password hidden and without the query. | none (SQLite in `DATA_DIR`) | no |
+| `S3_ENDPOINT` | server | `scheme://host[:port]` of an S3-compatible server to keep the deck files in, such as `https://s3.eu-west-1.amazonaws.com` or `http://minio:9000` (`http` means no TLS). No path, query or user part. | none (deck files in `DATA_DIR`) | with the other `S3_*` (all four or none) |
+| `S3_BUCKET` | server | The bucket for the deck files. It must exist already; slidev-spot does not create it. | none | with the other `S3_*` |
+| `S3_ACCESS_KEY_ID` | server | Access key for that bucket. Never logged. | none | with the other `S3_*` |
+| `S3_SECRET_ACCESS_KEY` | server | Its secret. Never logged. | none | with the other `S3_*` |
+| `S3_REGION` | server | Region of the bucket, for servers that need it to sign requests. When empty, the client asks the server for the bucket's location. | none (asked of the server) | no |
+| `PUBLIC_URL` | server | URL of the app origin as browsers reach it (an absolute `http` or `https` URL). | `http://localhost:$PORT` | no |
+| `DECKS_URL` | server | URL of the decks origin as browsers reach it. Must be a different origin from `PUBLIC_URL`. | `http://localhost:$DECKS_PORT` | no |
+| `ADMIN_USERNAME` | server | Username of the first admin: 1 to 64 of `a-z`, `0-9`, `.`, `_`, `-` (uppercase letters are lowercased). Used only while there is no admin. | none | on the first start |
+| `ADMIN_PASSWORD` | server | Initial password of the first admin, 8 to 72 bytes. Used only while there is no admin, and never logged. | none | on the first start |
+| `OIDC_ISSUER` | server | Issuer URL of the OpenID Connect provider (an absolute `http` or `https` URL; a trailing slash is dropped). Its discovery document is read from `$OIDC_ISSUER/.well-known/openid-configuration`. | none (SSO off) | with the other `OIDC_*` (all three or none) |
+| `OIDC_CLIENT_ID` | server | Client ID of slidev-spot at the provider. | none (SSO off) | with the other `OIDC_*` |
+| `OIDC_CLIENT_SECRET` | server | Client secret of that client. Never logged. | none (SSO off) | with the other `OIDC_*` |
+| `SLIDEV_SPOT_URL` | CLI | The server to publish to and search, such as `http://localhost:3000`. `--url` overrides it. | none | unless `--url` is given |
+| `SLIDEV_SPOT_TOKEN` | CLI | The API token (**Settings → API tokens**). `--token` overrides it. Left out of the environment of `slidev build`, and masked in the CLI's messages. | none | unless `--token` is given |
+| `LC_ALL` | CLI | The first non-empty of `LC_ALL`, `LC_MESSAGES` and `LANG` picks the language of the CLI's messages: Japanese when it starts with `ja`, else English. | none (the system's locale) | no |
+| `LC_MESSAGES` | CLI | See `LC_ALL`. | none | no |
+| `LANG` | CLI | See `LC_ALL`. | none | no |
+| `HTTPS_PROXY` | server and CLI | Proxy for the server's requests to the OIDC provider and the S3 server (Go's `http.ProxyFromEnvironment`; the lowercase forms work too), and for the CLI's requests when Node runs with `NODE_USE_ENV_PROXY=1`. | none (direct) | no |
+| `HTTP_PROXY` | server and CLI | The same, for `http` URLs (in the CLI, again only with `NODE_USE_ENV_PROXY=1`). | none (direct) | no |
+| `NO_PROXY` | server and CLI | Hosts to reach without the proxy (in the CLI, only with `NODE_USE_ENV_PROXY=1`). | none | no |
+| `SSL_CERT_FILE` | server | A PEM file of CA certificates to trust instead of the system's, for TLS to the OIDC provider, the S3 server and PostgreSQL, such as a private CA. | the system's CA certificates | no |
+| `SSL_CERT_DIR` | server | Directories of CA certificates to trust instead of the system's, for the same connections (separated by `:`). | the system's CA directories | no |
+| `PG*` | server | With `DATABASE_URL`, the libpq variables (`PGHOST`, `PGPASSWORD`, `PGSSLMODE`, `PGSSLROOTCERT` and the rest) fill in what the URL leaves out. | none | no |
+| `HOME` | server | With `DATABASE_URL`, where `~/.pgpass`, `~/.pg_service.conf` and the client certificates in `~/.postgresql` are looked for. | the user's home | no |
+| `SQLITE_TMPDIR` | server | Directory for SQLite's temporary files (without `DATABASE_URL`). | `TMPDIR`, else the first writable of `/var/tmp`, `/usr/tmp`, `/tmp` and the current directory | no |
+| `TMPDIR` | server and CLI | Temporary directory: for SQLite's temporary files when `SQLITE_TMPDIR` is not set, and for the archive the CLI uploads. | server: the first writable of `/var/tmp`, `/usr/tmp`, `/tmp` and the current directory; CLI: `TMP`, else `TEMP`, else `/tmp` | no |
+| `TMP` | CLI | The CLI's temporary directory when `TMPDIR` is not set. | none | no |
+| `TEMP` | CLI | The CLI's temporary directory when neither `TMPDIR` nor `TMP` is set. | none | no |
 
 The three `OIDC_*` variables turn on single sign-on together: set all three or none. When only some are set, slidev-spot logs one line naming the
 missing ones and exits without starting, and it does the same when `OIDC_ISSUER` is not an absolute `http` or `https` URL.
@@ -719,7 +738,7 @@ typescript 6.0.3 (Apache-2.0), @types/node 22.20.7 (MIT) and undici-types 6.21.0
 
 ### npm packages of the end-to-end tests
 
-`test/e2e` is a private package for the end-to-end tests (`make e2e`) and the test tools (`tools/slowest-tests.ts`, which make test-timed runs).
+`test/e2e` is a private package for the end-to-end tests (`make e2e`) and the test tools (`tools/slowest-tests.ts`, which make test-timed runs, and `tools/env-table.ts`, which checks the [configuration](#configuration) table).
 None of it is shipped: nothing in it is in the binary, the image or the CLI. `test/e2e/package-lock.json` has 4 packages, all dev-only:
 
 | Package | Version | License | Used for |
