@@ -328,7 +328,7 @@ npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
 `publish` builds the deck with the deck's own Slidev (or `@slidev/cli` from npm for a bare `slides.md`), or uploads an existing build with
 `--prebuilt dist`, and prints the deck's URL alone on standard output. `--json` prints exactly one JSON object whatever happens, and the exit code
 is `0`, `2` for a command line it cannot run, or `1`, so an agent can act on the result without parsing prose. Publishing the same name again adds a version.
-Do not run plain `npx slidev-spot` until the CLI is on npm: `npx` would fetch whatever package has that name on the registry.
+The CLI is not on npm, so do not run plain `npx slidev-spot`: `npx` would fetch whatever package has that name on the registry.
 Every option, error code and the build rules are in the [reference](docs/reference.md#the-cli).
 
 ### MCP

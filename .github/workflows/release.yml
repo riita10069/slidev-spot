@@ -1,14 +1,16 @@
 # Releases slidev-spot: the image ghcr.io/riita10069/slidev-spot:<version>
-# (and :latest) and the CLI package slidev-spot on npm, from a v* tag that a
-# maintainer pushes. Nothing here creates the tag or a GitHub release.
+# (and :latest) and a GitHub release, from a v* tag on main. Pushing that tag
+# is the human gate: nothing here creates the tag, and no environment waits
+# for an approval. The CLI is not published anywhere: every server serves its
+# own copy at /cli/slidev-spot.tgz.
 #
 # On a pull request that touches this file, the Dockerfile or cli/, only the
 # build job runs, as a dry run: it builds the image without pushing it and
-# runs `npm publish --dry-run`. On a v* tag, the build job runs the same and
+# builds and tests the CLI. On a v* tag, the build job runs the same and
 # checks that the tag is v + cli/package.json's version; then publish-image
-# and publish-npm wait in the `release` environment for its required
-# reviewers' approval before anything is published. Only those two jobs get a
-# write permission (packages: write, id-token: write).
+# pushes the image (packages: write) and, after it, github-release creates
+# the release for the tag (contents: write). Each job gets only the write
+# permission it needs.
 name: release
 on:
   push:
@@ -81,19 +83,17 @@ jobs:
           node-version: 24
           # No dependency cache in a release build.
           package-manager-cache: false
-      - name: CLI build, tests and npm publish --dry-run
+      - name: CLI build and tests
         working-directory: cli
         run: |
           npm ci
           npm run build
           npm test
-          npm publish --dry-run --access public
 
   publish-image:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-24.04
-    environment: release
     permissions:
       contents: read
       packages: write
@@ -128,46 +128,25 @@ jobs:
         if: always()
         run: docker logout ghcr.io
 
-  publish-npm:
+  github-release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, publish-image]
     runs-on: ubuntu-24.04
-    environment: release
     permissions:
-      contents: read
-      id-token: write
+      contents: write
     steps:
-      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
-      # npm trusted publishing (OIDC, https://docs.npmjs.com/trusted-publishers)
-      # needs npm 11.5.1 or later and Node.js 22.14.0 or later. npm publish
-      # tries it first and, when the exchange succeeds, uses its token instead
-      # of the configured one (npm's lib/utils/oidc.js); NODE_AUTH_TOKEN from
-      # the NPM_TOKEN secret of the release environment is only the fallback,
-      # for the first publish (a trusted publisher can only be set on a
-      # package that exists).
-      - name: Check npm's version
-        run: |
-          v=$(npm --version)
-          if ! node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$v"; then
-            echo "::error::npm $v cannot use trusted publishing; it needs 11.5.1 or later" >&2
-            exit 1
-          fi
-      # No secret and no install scripts while the dev dependencies are
-      # installed and the CLI is built (tsc needs no install script).
-      - name: Build the CLI
-        working-directory: cli
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-      - name: Publish the CLI to npm
-        working-directory: cli
+      # No checkout: gh works on GH_REPO through the API, and --verify-tag
+      # refuses to create the tag if it is not on GitHub.
+      - name: Create the GitHub release
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public --ignore-scripts
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          # --notes goes before the notes that --generate-notes writes.
+          notes=$(printf '%s\n\n%s\n%s\n%s\n' \
+            'Run it:' \
+            '```sh' \
+            "docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password $IMAGE:$VERSION" \
+            '```')
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "$notes"

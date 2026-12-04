@@ -328,7 +328,7 @@ npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
 `publish` は資料をその資料の Slidev で build し（`slides.md` だけなら npm の `@slidev/cli` で）、`--prebuilt dist` なら build 済みのものを上げて、
 資料の URL だけを標準出力に出します。`--json` なら何が起きても JSON のオブジェクトを一つだけ出し、終了コードは `0`、動かせないコマンドラインなら `2`、
 それ以外は `1` です。だからエージェントは文章を読み解かずに結果で動けます。同じ名前でもう一度置くと版が増えます。
-CLI が npm に出るまでは、ただの `npx slidev-spot` は動かさないでください。`npx` は registry でその名前のパッケージを何でも取ってきてしまいます。
+CLI は npm に出していないので、ただの `npx slidev-spot` は動かさないでください。`npx` は registry でその名前のパッケージを何でも取ってきてしまいます。
 どのオプションも、エラーのコードも、build の決まりも [reference](docs/reference.md#the-cli) にあります。
 
 ### MCP
