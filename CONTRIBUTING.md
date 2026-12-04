@@ -5,15 +5,15 @@
 ## English
 
 Every pull request and every push to `main` runs `.github/workflows/ci.yml`. It has three jobs, and each one is a single make target you can run on your machine first.
-The tools you need are in the README's [Development](README.md#development) section: Go (the version in `go.mod`) and Node.js 24.15+ or 26+; run `make deps` once.
+The tools you need are in the [Development](docs/reference.md#development) section of `docs/reference.md`: Go (the version in `go.mod`) and Node.js 24.15+ or 26+; run `make deps` once.
 
 ### What CI checks
 
 | Job | Runs | What it checks |
 |---|---|---|
-| `unit` | `make test-timed` | `make test`: `go vet` (also with `-tags integration`), the Go unit tests, the type checks of the UI, the CLI and `test/e2e`, and the UI, CLI and `test/e2e` unit tests (these check the README's configuration table against the variables the code reads, with `test/e2e/tools/env-table.ts`). It then prints a table of the 10 slowest tests and `make test took Ns (budget Bs)`, also in the job summary. The job fails when a test fails or when `make test` takes longer than the budget, `UNIT_BUDGET_SECONDS` (120 s). |
+| `unit` | `make test-timed` | `make test`: `go vet` (also with `-tags integration`), the Go unit tests, the type checks of the UI, the CLI and `test/e2e`, and the UI, CLI and `test/e2e` unit tests (these check the README's configuration table against the variables the code reads, with `test/e2e/tools/env-table.ts`, and that the documents' images and links resolve, with `test/e2e/tools/readme-check.ts`). It then prints a table of the 10 slowest tests and `make test took Ns (budget Bs)`, also in the job summary. The job fails when a test fails or when `make test` takes longer than the budget, `UNIT_BUDGET_SECONDS` (120 s). |
 | `integration` | `make test-integration` | Builds `bin/slidev-spot`, starts it on free ports with an empty data directory and checks it over HTTP. The job also starts PostgreSQL and an S3-compatible server (`rclone serve s3`) and passes them in `TEST_DATABASE_URL` and `TEST_S3_*`. The same checks run on all four combinations of store and deck files (`INTEGRATION_DB=sqlite` or `postgres`, `INTEGRATION_FILES=volume` or `s3`): on PostgreSQL each start gets a fresh database, on S3 a fresh bucket. It also runs the PostgreSQL store's and the S3 deck files' own tests. Each run is labelled and timed, about 12 s per combination. |
-| `e2e` | `make e2e` | Builds the Docker image and starts it as in the README's [Run it](README.md#run-it), with a test OpenID Connect provider for single sign-on, and drives it in Chrome, over HTTP and with the CLI it serves. It runs the feature tests (one file per shipped feature in `test/e2e/suite/`), the permission matrix (`permissions.test.ts`: another user's deck, tried every way in, never shows) and the isolation checks (`isolation.test.ts`: a deck's JavaScript cannot reach the app's API or session cookie). The artifact `measurements` (`measurements.json`: image size, startup seconds, seconds until a deck opens, the test counts) is uploaded on every run. When the job fails, `e2e-failure` has the logs (`out/*.log`) and a screenshot of each failed browser test (`out/screenshots/`). |
+| `e2e` | `make e2e` | Builds the Docker image and starts it as in the README's [Quick start](README.md#quick-start), with a test OpenID Connect provider for single sign-on, and drives it in Chrome, over HTTP and with the CLI it serves. It runs the feature tests (one file per shipped feature in `test/e2e/suite/`), the permission matrix (`permissions.test.ts`: another user's deck, tried every way in, never shows) and the isolation checks (`isolation.test.ts`: a deck's JavaScript cannot reach the app's API or session cookie). The artifact `measurements` (`measurements.json`: image size, startup seconds, seconds until a deck opens, the test counts) is uploaded on every run. When the job fails, `e2e-failure` has the logs (`out/*.log`) and a screenshot of each failed browser test (`out/screenshots/`). |
 
 ### Run them locally
 
@@ -36,7 +36,7 @@ The results are in `test/e2e/out/` (`summary.md`, `measurements.json`, `product.
 
 ### The rules
 
-- A new feature lands with its unit tests and its end-to-end regression tests: a file in `test/e2e/suite/` for a new feature, a test in the feature's file for a change, and a row in the README's [End-to-end tests](README.md#end-to-end-tests) table for a new file.
+- A new feature lands with its unit tests and its end-to-end regression tests: a file in `test/e2e/suite/` for a new feature, a test in the feature's file for a change, and a row in the [End-to-end tests](docs/reference.md#end-to-end-tests) table of `docs/reference.md` for a new file.
 - A new way in (a screen, an API route, an MCP tool, a CLI command, a path on the decks origin) adds rows to the permission matrix in `test/e2e/suite/permissions.test.ts`. The rows are data (way in, caller, check), so this is a new row, not a new test.
 - Unit tests use no network, no docker, no sleeps and no waits on the real clock. Use fakes, `httptest`, temporary directories and fake timers. Anything that needs a running product belongs in `test/integration` or `test/e2e`. A test that needs time to pass uses a clock it controls: the decks service and the OIDC provider take a `now` function, and the UI tests use `vi.useFakeTimers()`.
 - Never skip, loosen or retry a test to make CI green. When a test fails, fix the code or the test's real mistake. A slow test is fixed, not moved out of the budget. The e2e harness never retries, and end-to-end tests wait by polling with a deadline, never by sleeping.
@@ -48,15 +48,15 @@ The results are in `test/e2e/out/` (`summary.md`, `measurements.json`, `product.
 ## 日本語
 
 pull request と `main` への push のたびに `.github/workflows/ci.yml` が動きます。ジョブは三つで、どれも手元で一つの make ターゲットで先に動かせます。
-要る道具は README の [Development](README.md#development) にあります。Go（`go.mod` の版）と Node.js 24.15 以上か 26 以上です。最初に一度 `make deps` を動かします。
+要る道具は `docs/reference.md` の [Development](docs/reference.md#development) にあります。Go（`go.mod` の版）と Node.js 24.15 以上か 26 以上です。最初に一度 `make deps` を動かします。
 
 ### CI が確かめること
 
 | ジョブ | 動かすもの | 確かめること |
 |---|---|---|
-| `unit` | `make test-timed` | `make test`：`go vet`（`-tags integration` 付きでも）、Go の単体テスト、UI・CLI・`test/e2e` の型検査、UI・CLI・`test/e2e` の単体テスト（README の設定の表が、コードの読む環境変数と合っているかを `test/e2e/tools/env-table.ts` で確かめます）。続けて遅いテスト 10 件の表と `make test took Ns (budget Bs)` を出し、ジョブの summary にも書きます。テストが落ちたとき、または `make test` が予算 `UNIT_BUDGET_SECONDS`（120 秒）を超えたときにジョブが落ちます。 |
+| `unit` | `make test-timed` | `make test`：`go vet`（`-tags integration` 付きでも）、Go の単体テスト、UI・CLI・`test/e2e` の型検査、UI・CLI・`test/e2e` の単体テスト（README の設定の表が、コードの読む環境変数と合っているかを `test/e2e/tools/env-table.ts` で、文書の画像とリンクが辿れるかを `test/e2e/tools/readme-check.ts` で確かめます）。続けて遅いテスト 10 件の表と `make test took Ns (budget Bs)` を出し、ジョブの summary にも書きます。テストが落ちたとき、または `make test` が予算 `UNIT_BUDGET_SECONDS`（120 秒）を超えたときにジョブが落ちます。 |
 | `integration` | `make test-integration` | `bin/slidev-spot` を build し、空のデータディレクトリで空いているポートに起動して、HTTP で確かめます。ジョブは PostgreSQL と S3 互換のサーバー（`rclone serve s3`）も起動し、`TEST_DATABASE_URL` と `TEST_S3_*` で渡します。同じ確かめを、store と資料のファイルの置き場の四つの組み合わせ（`INTEGRATION_DB=sqlite` か `postgres`、`INTEGRATION_FILES=volume` か `s3`）すべてで走らせます。PostgreSQL では起動ごとに新しいデータベースを、S3 では起動ごとに新しい bucket を作ります。PostgreSQL の store と S3 の資料のファイルの試験も走らせます。どの回にも名前と秒数が付き、一つの組み合わせはおよそ 12 秒です。 |
-| `e2e` | `make e2e` | Docker image を build し、README の [Run it](README.md#run-it) のとおりに、シングルサインオン用のテスト OpenID Connect プロバイダと一緒に起動し、Chrome と HTTP と、製品が配る CLI から動かします。機能のテスト（出した機能ごとに `test/e2e/suite/` に一つのファイル）、権限の表（`permissions.test.ts`：ほかの人の資料を、あらゆる入り口から試しても見えないこと）、隔離の確認（`isolation.test.ts`：資料の JavaScript が本体の API にもセッション cookie にも届かないこと）を動かします。artifact `measurements`（`measurements.json`：image の大きさ、起動までの秒数、資料を開くまでの秒数、テストの数）は毎回上げます。ジョブが落ちたときは `e2e-failure` にログ（`out/*.log`）と、落ちたブラウザのテストごとのスクリーンショット（`out/screenshots/`）が入ります。 |
+| `e2e` | `make e2e` | Docker image を build し、README の [Quick start](README.md#quick-start) のとおりに、シングルサインオン用のテスト OpenID Connect プロバイダと一緒に起動し、Chrome と HTTP と、製品が配る CLI から動かします。機能のテスト（出した機能ごとに `test/e2e/suite/` に一つのファイル）、権限の表（`permissions.test.ts`：ほかの人の資料を、あらゆる入り口から試しても見えないこと）、隔離の確認（`isolation.test.ts`：資料の JavaScript が本体の API にもセッション cookie にも届かないこと）を動かします。artifact `measurements`（`measurements.json`：image の大きさ、起動までの秒数、資料を開くまでの秒数、テストの数）は毎回上げます。ジョブが落ちたときは `e2e-failure` にログ（`out/*.log`）と、落ちたブラウザのテストごとのスクリーンショット（`out/screenshots/`）が入ります。 |
 
 ### 手元で動かす
 
@@ -79,7 +79,7 @@ image で動かすときは docker が動いていて（無ければ `make e2e` 
 
 ### 決まり
 
-- 新しい機能は、単体テストと end-to-end の回帰テストと一緒に入れます。新しい機能なら `test/e2e/suite/` にファイルを足し、変更ならその機能のファイルにテストを足し、新しいファイルは README の [End-to-end tests](README.md#end-to-end-tests) の表に一行足します。
+- 新しい機能は、単体テストと end-to-end の回帰テストと一緒に入れます。新しい機能なら `test/e2e/suite/` にファイルを足し、変更ならその機能のファイルにテストを足し、新しいファイルは `docs/reference.md` の [End-to-end tests](docs/reference.md#end-to-end-tests) の表に一行足します。
 - 新しい入り口（画面、API の経路、MCP のツール、CLI のコマンド、資料の origin のパス）を足したら、`test/e2e/suite/permissions.test.ts` の権限の表に行を足します。行はデータ（入り口、呼ぶ人、確かめ方）なので、足すのはテストではなく行です。
 - 単体テストは、ネットワーク、docker、sleep、実時間の待ちを使いません。fake、`httptest`、一時ディレクトリ、fake timer を使います。動いている製品が要るものは `test/integration` か `test/e2e` に置きます。時間が進む必要のあるテストは、自分で動かせる時計を使います。資料のサービスと OIDC のプロバイダは `now` の関数を受け取り、UI のテストは `vi.useFakeTimers()` を使います。
 - CI を緑にするために、テストを飛ばしたり、緩めたり、やり直したりしません。テストが落ちたら、コードか、テストの本当の誤りを直します。遅いテストは予算の外に出さずに速くします。e2e の harness はやり直さず、end-to-end のテストは sleep ではなく期限つきの polling で待ちます。
