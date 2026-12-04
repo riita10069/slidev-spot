@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 
 import { contextEnv, recordedFile, type Context, type Target } from './context.ts'
 import { startIdp, type Idp } from './idp.ts'
-import { children, exec, image, launch, ledgerFile, must, needDocker, repo, skipBuild, sweep } from './launch.ts'
+import { children, dockerGateway, exec, image, launch, ledgerFile, must, needDocker, repo, skipBuild, sweep } from './launch.ts'
 import type { Result } from './reporter.ts'
 import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type ImageSize, type Measurements } from './report.ts'
 
@@ -96,15 +96,6 @@ async function build(target: Target, skip: boolean): Promise<ImageSize | null> {
   }
   // What make image-size prints without docker: the binary, in 10^6 bytes.
   return { mb: Number((statSync(bin).size / 1e6).toFixed(1)), of: 'contents' }
-}
-
-async function dockerGateway(): Promise<string> {
-  const out = await must('docker network inspect bridge', 'docker', ['network', 'inspect', 'bridge', '-f', '{{(index .IPAM.Config 0).Gateway}}'], {
-    stdio: ['ignore', 'pipe', 'inherit'],
-  })
-  const gateway = out.trim()
-  if (!/^[0-9.]+$/.test(gateway)) throw new Error(`the docker bridge network has no IPv4 gateway (got ${JSON.stringify(gateway)})`)
-  return gateway
 }
 
 // Runs each suite file in its own `node --test`, one after another, so a

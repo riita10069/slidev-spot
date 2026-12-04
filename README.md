@@ -592,6 +592,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
 | `make run` | Builds, then runs `bin/slidev-spot` with the current environment. |
 | `make test-integration` | Builds, then starts the binary on free ports with an empty data directory and checks it over HTTP, once per combination of store and deck files: SQLite and the data directory always; PostgreSQL, each start in a fresh database, when `TEST_DATABASE_URL` is set; a fresh S3 bucket per start when `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY` are set; and PostgreSQL with S3 when both are. With them it also runs the PostgreSQL store's and the S3 deck files' own tests. Each run is labelled and timed; any failure fails the target. The variables select the backends: leave one out to skip its combinations. To run a single combination, build once and pick it with `INTEGRATION_DB` (`sqlite` or `postgres`) and `INTEGRATION_FILES` (`volume` or `s3`): `make build && INTEGRATION_DB=postgres INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...`. See [CONTRIBUTING.md](CONTRIBUTING.md#run-them-locally) for what the servers need. |
 | `make e2e` | The end-to-end tests: builds the product, starts a test OIDC provider and the product with SSO pointed at it, and runs `test/e2e/suite/*.test.ts` in Chrome and over HTTP (see [End-to-end tests](#end-to-end-tests)). `E2E_TARGET=image` (default) uses the Docker image, `E2E_TARGET=binary` uses `bin/slidev-spot` without docker. `E2E_SKIP_BUILD=1` uses the image or binary already built instead of building it. |
+| `make readme-assets` | Captures the screenshots for the README: builds the product, starts it fresh with the test OIDC provider and sample data only (users, a group, the three committed Slidev builds published with the served CLI, versions, visibility, a share link and opens), and captures every screen in English and Japanese, light and dark, in Chrome, into `docs/assets/<screen>-<lang>-<theme>.webp`. It fails when a still would show a password, token or client secret, or is over 500 KB. `bin/slidev-spot` by default; `E2E_TARGET=image` uses the Docker image; `E2E_SKIP_BUILD=1` skips the build. |
 | `make storybook` | Builds the component catalogue into `ui/storybook-static`. |
 | `make image-size` | Prints one line: `<N>MB image` (the image size) when docker can build the Dockerfile, otherwise `<N>MB contents` (the size of `bin/slidev-spot`, about everything the image adds to its base). With `E2E_SKIP_BUILD=1` it measures the existing `slidev-spot:local` without building it (and fails without docker or that image). MB is 10^6 bytes. |
 
@@ -738,12 +739,12 @@ typescript 6.0.3 (Apache-2.0), @types/node 22.20.7 (MIT) and undici-types 6.21.0
 
 ### npm packages of the end-to-end tests
 
-`test/e2e` is a private package for the end-to-end tests (`make e2e`) and the test tools (`tools/slowest-tests.ts`, which make test-timed runs, and `tools/env-table.ts`, which checks the [configuration](#configuration) table).
+`test/e2e` is a private package for the end-to-end tests (`make e2e`) and the test tools (`tools/slowest-tests.ts`, which make test-timed runs, `tools/env-table.ts`, which checks the [configuration](#configuration) table, and `tools/readme-assets/`, which `make readme-assets` runs).
 None of it is shipped: nothing in it is in the binary, the image or the CLI. `test/e2e/package-lock.json` has 4 packages, all dev-only:
 
 | Package | Version | License | Used for |
 |---|---|---|---|
-| playwright-core | 1.65.1 | Apache-2.0 | Driving Chrome in `make e2e`. It never downloads a browser by itself. |
+| playwright-core | 1.65.1 | Apache-2.0 | Driving Chrome in `make e2e` and `make readme-assets`. It never downloads a browser by itself. |
 | typescript | 6.0.3 | Apache-2.0 | The type check. |
 | @types/node | 24.19.4 | MIT | The type check. |
 | undici-types | 7.24.6 | MIT | A dependency of @types/node. |

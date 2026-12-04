@@ -24,12 +24,14 @@ make test-timed                 # the unit job as CI runs it (slowest 10, 120 s 
 make test-integration           # the integration job
 make e2e                        # the e2e job with the Docker image
 make e2e E2E_TARGET=binary      # the e2e job with bin/slidev-spot, without docker
+make readme-assets              # the README's screenshots in docs/assets
 ```
 
 `make e2e` needs a Chrome or Chromium. It uses `CHROME_PATH` when set (for example `CHROME_PATH=/usr/bin/chromium make e2e E2E_TARGET=binary`), else one in the usual places.
 Without one, install one for playwright-core: `cd test/e2e && npx playwright-core install chromium`.
 With the image, docker must be running (without it `make e2e` stops at once and names `E2E_TARGET=binary`), and ports 3000 and 3001 must be free. With Docker Desktop, use `E2E_TARGET=binary` (the test provider is reached through the docker bridge, which Docker Desktop keeps in its VM).
 The results are in `test/e2e/out/` (`summary.md`, `measurements.json`, `product.log`, `screenshots/`).
+`make readme-assets` captures the README's screenshots from a fresh product with sample data only, with `bin/slidev-spot` unless `E2E_TARGET=image`, and needs the same Chrome. Run it when a screen changes and commit the stills in `docs/assets/`; it fails when one would show a secret or is over 500 KB.
 `make test-integration` needs no services: it checks the default SQLite and volume (`INTEGRATION_DB=sqlite INTEGRATION_FILES=volume`). With `TEST_DATABASE_URL` (PostgreSQL 15 or later built with ICU, as CI's 17.6 is, whose user may create databases, with `pg_trgm` available) it runs the same checks with the binary on PostgreSQL (`INTEGRATION_DB=postgres`), each start in a fresh database `spot_it_<random>`, and the PostgreSQL store's tests in `internal/store/postgres`, each in a fresh database `spot_test_<random>`; every database is dropped at its end. With `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY_ID` and `TEST_S3_SECRET_ACCESS_KEY` it runs them with the deck files on that S3-compatible server (`INTEGRATION_FILES=s3`), each start in a fresh bucket, and the S3 deck files' tests; with both, also on PostgreSQL and S3 together. Leave a variable out to skip its combinations. To run one combination, build once and pick it with `INTEGRATION_DB` and `INTEGRATION_FILES`, with the same `TEST_*` variables: `make build && INTEGRATION_DB=postgres INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...`.
 
 ### The rules
@@ -65,12 +67,14 @@ make test-timed                 # CI と同じ unit ジョブ（遅いテスト 
 make test-integration           # integration ジョブ
 make e2e                        # Docker image で e2e ジョブ
 make e2e E2E_TARGET=binary      # docker なしで bin/slidev-spot を使う e2e ジョブ
+make readme-assets              # docs/assets の README のスクリーンショット
 ```
 
 `make e2e` には Chrome か Chromium が要ります。`CHROME_PATH` があればそれを（たとえば `CHROME_PATH=/usr/bin/chromium make e2e E2E_TARGET=binary`）、なければよくある場所のものを使います。
 どれも無いときは playwright-core 用に入れます：`cd test/e2e && npx playwright-core install chromium`。
 image で動かすときは docker が動いていて（無ければ `make e2e` はすぐに止まり、`E2E_TARGET=binary` を案内します）、ポート 3000 と 3001 が空いている必要があります。Docker Desktop では `E2E_TARGET=binary` を使います（テストのプロバイダには docker bridge を通して届きますが、Docker Desktop ではそれが VM の中にあるためです）。
 結果は `test/e2e/out/`（`summary.md`、`measurements.json`、`product.log`、`screenshots/`）にあります。
+`make readme-assets` は、サンプルのデータだけを入れた新しい製品から README のスクリーンショットを撮ります。`E2E_TARGET=image` でなければ `bin/slidev-spot` を使い、同じ Chrome が要ります。画面が変わったら実行し、`docs/assets/` の画像を commit します。秘密が写るとき、または 500 KB を超えるときは失敗します。
 `make test-integration` にサービスは要りません。既定の SQLite と volume（`INTEGRATION_DB=sqlite INTEGRATION_FILES=volume`）で確かめます。`TEST_DATABASE_URL`（ICU 付きで build された PostgreSQL 15 以降で（CI は 17.6）、データベースを作れる利用者のもの。`pg_trgm` を使えること）があれば、binary を PostgreSQL で起動して同じ確かめを走らせ（`INTEGRATION_DB=postgres`、起動ごとに新しいデータベース `spot_it_<random>`）、`internal/store/postgres` の PostgreSQL の store の試験も、試験ごとに作る新しいデータベース `spot_test_<random>` で走らせます。どのデータベースも終わりに消します。`TEST_S3_ENDPOINT`、`TEST_S3_ACCESS_KEY_ID`、`TEST_S3_SECRET_ACCESS_KEY` があれば、資料のファイルをその S3 互換のサーバーに置いて（`INTEGRATION_FILES=s3`、起動ごとに新しい bucket）同じ確かめと S3 の資料のファイルの試験を走らせます。両方あれば、PostgreSQL と S3 を一緒に使う組み合わせでも走らせます。変数を外せば、その組み合わせは走りません。一つの組み合わせだけを走らせるときは、一度 build してから、同じ `TEST_*` の変数のもとで `INTEGRATION_DB` と `INTEGRATION_FILES` で選びます：`make build && INTEGRATION_DB=postgres INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...`。
 
 ### 決まり

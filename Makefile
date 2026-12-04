@@ -1,4 +1,4 @@
-.PHONY: deps test test-timed test-integration e2e build run storybook image-size
+.PHONY: deps test test-timed test-integration e2e readme-assets build run storybook image-size
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
@@ -119,6 +119,14 @@ test-integration: build
 E2E_TARGET ?= image
 e2e:
 	E2E_TARGET='$(E2E_TARGET)' node test/e2e/harness/run.ts
+
+# The README's screenshots (test/e2e/tools/readme-assets/capture.ts): builds
+# the product (not with E2E_SKIP_BUILD=1), starts it fresh with the test IdP
+# and sample data only, and writes docs/assets/<screen>-<lang>-<theme>.webp
+# in en and ja, light and dark. It fails when a still would show a secret or
+# is over 500 KB. It runs bin/slidev-spot unless E2E_TARGET=image is given.
+readme-assets:
+	E2E_TARGET='$(if $(filter file,$(origin E2E_TARGET)),binary,$(E2E_TARGET))' node test/e2e/tools/readme-assets/capture.ts
 
 # The component catalogue, built to ui/storybook-static.
 storybook:

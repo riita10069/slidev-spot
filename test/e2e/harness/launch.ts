@@ -78,6 +78,18 @@ export async function needDocker(env: NodeJS.ProcessEnv = process.env): Promise<
   )
 }
 
+// The docker bridge network's gateway: where a container reaches a server
+// (the test IdP) listening on 0.0.0.0 of a Linux docker host, which the
+// browser reaches there too.
+export async function dockerGateway(): Promise<string> {
+  const out = await must('docker network inspect bridge', 'docker', ['network', 'inspect', 'bridge', '-f', '{{(index .IPAM.Config 0).Gateway}}'], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const gateway = out.trim()
+  if (!/^[0-9.]+$/.test(gateway)) throw new Error(`the docker bridge network has no IPv4 gateway (got ${JSON.stringify(gateway)})`)
+  return gateway
+}
+
 export function freePort(): Promise<number> {
   return new Promise((resolvePort, reject) => {
     const s = createServer()
