@@ -41,6 +41,27 @@ export const stillBudgetBytes = 500_000
 
 export const assetsDir = 'docs/assets'
 
+// The animated demo of the core loop (demo.ts): one per language, in the
+// light theme, at the viewport of the stills. One play lasts at most
+// demoMaxMs and the file is at most demoBudgetBytes (5 MB).
+export const demoQuality = 0.8
+export const demoTheme: Theme = 'light'
+export const demoMaxMs = 15_000
+export const demoBudgetBytes = 5_000_000
+
+export function demoFile(lang: Lang): string {
+  return `demo-${lang}.webp`
+}
+
+// What is wrong with a demo of that many bytes and that total duration;
+// [] when it keeps both limits.
+export function demoProblems(file: string, bytes: number, totalMs: number): string[] {
+  const out: string[] = []
+  if (bytes > demoBudgetBytes) out.push(`${file} is ${(bytes / 1e6).toFixed(2)} MB, over the budget of ${demoBudgetBytes / 1e6} MB`)
+  if (totalMs > demoMaxMs) out.push(`${file} lasts ${(totalMs / 1000).toFixed(1)} s, longer than ${demoMaxMs / 1000} s`)
+  return out
+}
+
 export interface Still {
   screen: Screen
   lang: Lang

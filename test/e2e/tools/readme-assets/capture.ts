@@ -9,7 +9,9 @@
 // (canvas.toDataURL('image/webp', q)), so nothing new is installed, and
 // written to docs/assets/<screen>-<lang>-<theme>.webp. It fails when a page
 // shows a password, an API token or the IdP's client secret, or when a
-// still is over the size budget. Everything it started is stopped at its
+// still is over the size budget. Then it records the animated demo of the
+// core loop (demo.ts) in each language, each on another fresh product:
+// docs/assets/demo-<lang>.webp. Everything it started is stopped at its
 // end, its data removed.
 //
 // The sample data: users admin, aiko and ben, a local group sales with aiko
@@ -24,6 +26,7 @@
 // after some use; with the image (E2E_TARGET=image) they all stay on today.
 import { randomBytes, createHash } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
@@ -31,33 +34,25 @@ import type { Browser, BrowserContext, Page } from 'playwright-core'
 import { launchChrome } from '../../harness/chrome.ts'
 import { running, type Running, type Target } from '../../harness/context.ts'
 import { startIdp, type Idp } from '../../harness/idp.ts'
-import { dockerGateway, image, launch, ledgerFile, must, needDocker, repo, skipBuild, sweep, type Launched } from '../../harness/launch.ts'
+import { dockerGateway, freePort, image, launch, ledgerFile, must, needDocker, repo, skipBuild, sweep, type Launched } from '../../harness/launch.ts'
 import { eventually, helpersFor, slidevDeck, type Deck } from '../../harness/product.ts'
+import { demo, type Recorded } from './demo.ts'
 import {
   assetsDir,
   deviceScaleFactor,
+  languages,
   matrix,
   overBudget,
   viewport,
-  webpBytes,
   webpQuality,
   type Lang,
   type Screen,
   type Still,
   type Theme,
 } from './matrix.ts'
+import { check, leaks, log, person, settled, shownText, toWebp, type Helpers, type Person } from './shared.ts'
 
 const outDir = join(repo, 'test', 'e2e', 'out', 'readme-assets')
-const log = (line: string) => process.stderr.write(`readme-assets: ${line}\n`)
-
-type Helpers = ReturnType<typeof helpersFor>
-
-interface Person {
-  username: string
-  password: string
-  cookie: string
-  token: string
-}
 
 interface Seed {
   aiko: Person
@@ -105,19 +100,6 @@ async function build(target: Target): Promise<void> {
   }
   log('make build')
   await must('make build', 'make', ['build'], { stdio: ['ignore', process.stderr, 'inherit'] })
-}
-
-function check<T>(what: string, res: { status: number; body: T }, want: number): T {
-  if (res.status !== want) throw new Error(`${what} answered ${res.status}: ${JSON.stringify(res.body)}`)
-  return res.body
-}
-
-async function person(h: Helpers, username: string): Promise<Person> {
-  const password = `pw-${randomBytes(12).toString('base64url')}`
-  check('POST /api/admin/users', await h.api('/api/admin/users', h.admin(), { method: 'POST', json: { username, password, role: 'user' } }), 201)
-  const cookie = await h.signIn(username, password)
-  const { token } = await h.newToken(cookie, 'laptop')
-  return { username, password, cookie, token }
 }
 
 // Publishes one of the committed Slidev builds with the CLI the product
@@ -260,22 +242,6 @@ async function approveMcpClient(site: Running, context: BrowserContext): Promise
   await page.close()
 }
 
-// Waits until the page and its frames have loaded their fonts and images
-// and no animation or transition is running.
-async function settled(page: Page): Promise<void> {
-  await page.waitForLoadState('load')
-  for (const frame of page.frames()) {
-    await frame.waitForFunction(
-      () =>
-        document.fonts.status === 'loaded' &&
-        [...document.images].every((i) => i.complete) &&
-        document.getAnimations().every((a) => a.playState !== 'running'),
-      undefined,
-      { timeout: 15_000 },
-    )
-  }
-}
-
 // Scrolls el to the top of the viewport, below the page's sticky header.
 async function scrollTo(page: Page, selector: string): Promise<void> {
   await page.locator(selector).first().waitFor()
@@ -364,20 +330,6 @@ const shots: Record<Screen, (c: Contexts) => Promise<Page>> = {
   },
 }
 
-// The text a still shows: the page's and its frames' text and the values
-// of their fields.
-async function shownText(page: Page): Promise<string> {
-  const parts: string[] = []
-  for (const frame of page.frames()) {
-    parts.push(
-      await frame.evaluate(() =>
-        [document.body?.innerText ?? '', ...[...document.querySelectorAll('input, textarea')].map((e) => (e as HTMLInputElement).value)].join('\n'),
-      ),
-    )
-  }
-  return parts.join('\n')
-}
-
 // The share links made by the share still, revoked so every still shows the
 // seed's one link. A share link's URL may show on a still: it opens a deck
 // of a throwaway product that is gone at the end of the run.
@@ -386,23 +338,6 @@ async function revokeNewLinks(h: Helpers, s: Seed): Promise<void> {
   for (const l of list.links) {
     if (l.id !== s.link.id) check('DELETE link', await h.api(`/api/decks/${s.salesPitch}/links/${l.id}`, { cookie: s.aiko.cookie }, { method: 'DELETE' }), 204)
   }
-}
-
-async function toWebp(enc: Page, png: Buffer): Promise<Buffer> {
-  const url = await enc.evaluate(
-    async ([b64, q]) => {
-      const img = new Image()
-      img.src = `data:image/png;base64,${b64}`
-      await img.decode()
-      const canvas = document.createElement('canvas')
-      canvas.width = img.naturalWidth
-      canvas.height = img.naturalHeight
-      canvas.getContext('2d')?.drawImage(img, 0, 0)
-      return canvas.toDataURL('image/webp', q)
-    },
-    [png.toString('base64'), webpQuality] as const,
-  )
-  return webpBytes(url)
 }
 
 async function capture(browser: Browser, site: Running, h: Helpers, s: Seed): Promise<{ file: string; bytes: number }[]> {
@@ -434,13 +369,12 @@ async function captureWith(browser: Browser, enc: Page, site: Running, h: Helper
       for (const still of stills) {
         const page = await shots[still.screen]({ site, seed: s, lang: still.lang, signedIn, signedOut })
         await settled(page)
-        const shown = (await shownText(page)).toLowerCase()
-        const leaked = s.secrets.filter((x) => shown.includes(x.toLowerCase()))
+        const leaked = leaks(await shownText(page), s.secrets)
         if (leaked.length > 0) throw new Error(`${still.file} would show ${leaked.length} secret(s) (a password, token or client secret)`)
         const png = await page.screenshot({ type: 'png' })
         await page.close()
         if (still.screen === 'share') await revokeNewLinks(h, s)
-        const webp = await toWebp(enc, png)
+        const webp = await toWebp(enc, png, webpQuality)
         const over = overBudget([{ file: still.file, bytes: webp.length }])
         if (over.length > 0) {
           problems.push(...over)
@@ -459,45 +393,85 @@ async function captureWith(browser: Browser, enc: Page, site: Running, h: Helper
   return written
 }
 
+// Whether nothing listens on the port yet.
+function portFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = createServer()
+    s.once('error', () => resolve(false))
+    s.listen(port, () => s.close(() => resolve(true)))
+  })
+}
+
+interface Started {
+  site: Running
+  h: Helpers
+  idp: Idp
+}
+
+// Starts the test IdP and a fresh product (SQLite and the volume, whatever
+// the caller's environment says: the seed is moved back in time in the
+// SQLite database), calls fn with them, and stops both. With ports, the
+// product listens there.
+async function withProduct<T>(target: Target, name: string, ledger: string, fn: (p: Started) => Promise<T>, ports?: { app: number; decks: number }): Promise<T> {
+  const cleanups: (() => Promise<void>)[] = []
+  try {
+    const idp = target === 'image' ? await startIdp({ listen: '0.0.0.0', host: await dockerGateway() }) : await startIdp({ listen: '127.0.0.1', host: '127.0.0.1' })
+    cleanups.push(() => idp.close())
+    const launched: Launched = await launch({
+      target,
+      admin: { username: 'admin', password: `pw-${randomBytes(12).toString('base64url')}` },
+      env: { OIDC_ISSUER: idp.issuer, OIDC_CLIENT_ID: idp.clientId, OIDC_CLIENT_SECRET: idp.clientSecret, DATABASE_URL: '', S3_ENDPOINT: '', S3_BUCKET: '', S3_ACCESS_KEY_ID: '', S3_SECRET_ACCESS_KEY: '', S3_REGION: '' },
+      logFile: join(outDir, `${name}.log`),
+      ledger,
+      ports,
+    })
+    cleanups.push(() => launched.stop(), () => launched.logs())
+    const site = running(launched.site)
+    log(`${name}: product at ${site.appUrl} (${target})`)
+    return await fn({ site, h: helpersFor(site), idp })
+  } finally {
+    for (const c of cleanups.reverse()) await c().catch((err: Error) => log(`cleanup: ${err.message}`))
+  }
+}
+
+async function stills(browser: Browser, { site, h, idp }: Started): Promise<void> {
+  const s = await seed(site, h, idp)
+  if (site.dataDir !== undefined) backdate(site.dataDir, s)
+  else log('E2E_TARGET=image: the publishes and opens stay on today')
+  const approving = await browser.newContext()
+  await h.signInBrowser(approving, s.aiko.username, s.aiko.password)
+  await approveMcpClient(site, approving)
+  await approving.close()
+  const written = await capture(browser, site, h, s)
+  const total = written.reduce((n, w) => n + w.bytes, 0)
+  log(`${written.length} stills in ${assetsDir}, ${(total / 1e6).toFixed(2)} MB, the largest ${(Math.max(...written.map((w) => w.bytes)) / 1000).toFixed(1)} KB`)
+}
+
 async function main(): Promise<void> {
   const target = (process.env.E2E_TARGET || 'binary') as Target
   if (target !== 'binary' && target !== 'image') throw new Error(`E2E_TARGET must be binary or image, not ${target}`)
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(outDir, { recursive: true })
   const ledger = join(outDir, ledgerFile)
-  const cleanups: (() => Promise<void>)[] = [() => sweep(ledger)]
   let browser: Browser | undefined
   try {
     await build(target)
-    const idp = target === 'image' ? await startIdp({ listen: '0.0.0.0', host: await dockerGateway() }) : await startIdp({ listen: '127.0.0.1', host: '127.0.0.1' })
-    cleanups.push(() => idp.close())
-    const launched: Launched = await launch({
-      target,
-      admin: { username: 'admin', password: `pw-${randomBytes(12).toString('base64url')}` },
-      // SQLite and the volume, whatever the caller's environment says: the
-      // seed is moved back in time in the SQLite database.
-      env: { OIDC_ISSUER: idp.issuer, OIDC_CLIENT_ID: idp.clientId, OIDC_CLIENT_SECRET: idp.clientSecret, DATABASE_URL: '', S3_ENDPOINT: '', S3_BUCKET: '', S3_ACCESS_KEY_ID: '', S3_SECRET_ACCESS_KEY: '', S3_REGION: '' },
-      logFile: join(outDir, 'product.log'),
-      ledger,
-    })
-    cleanups.push(() => launched.stop(), () => launched.logs())
-    const site = running(launched.site)
-    log(`product at ${site.appUrl} (${target})`)
-    const h = helpersFor(site)
-    const s = await seed(site, h, idp)
-    if (site.dataDir !== undefined) backdate(site.dataDir, s)
-    else log('E2E_TARGET=image: the publishes and opens stay on today')
     browser = await launchChrome()
-    const approving = await browser.newContext()
-    await h.signInBrowser(approving, s.aiko.username, s.aiko.password)
-    await approveMcpClient(site, approving)
-    await approving.close()
-    const written = await capture(browser, site, h, s)
-    const total = written.reduce((n, w) => n + w.bytes, 0)
-    log(`${written.length} stills in ${assetsDir}, ${(total / 1e6).toFixed(2)} MB, the largest ${(Math.max(...written.map((w) => w.bytes)) / 1000).toFixed(1)} KB`)
+    const chrome = browser
+    await withProduct(target, 'product', ledger, (p) => stills(chrome, p))
+    // The demo shows the product's address: the README's own
+    // http://localhost:3000 when that port is free.
+    const ports = (await portFree(3000)) && (await portFree(3001)) ? { app: 3000, decks: 3001 } : { app: await freePort(), decks: await freePort() }
+    if (ports.app !== 3000) log(`port 3000 is taken: the demo shows the product at port ${ports.app}`)
+    const demos: Recorded[] = []
+    for (const { lang } of languages) {
+      // A fresh product each, so each take publishes a new deck.
+      demos.push(await withProduct(target, `demo-${lang}`, ledger, ({ site, h, idp }) => demo(chrome, site, h, lang, [site.admin.password, idp.clientSecret]), ports))
+    }
+    log(`demos: ${demos.map((d) => `${d.file} ${d.frames} frames ${(d.ms / 1000).toFixed(1)} s ${(d.bytes / 1e6).toFixed(2)} MB`).join(', ')}`)
   } finally {
     await browser?.close()
-    for (const fn of cleanups.reverse()) await fn().catch((err: Error) => log(`cleanup: ${err.message}`))
+    await sweep(ledger).catch((err: Error) => log(`cleanup: ${err.message}`))
   }
 }
 

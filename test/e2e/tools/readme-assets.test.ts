@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { repo } from '../harness/launch.ts'
-import { assetsDir, languages, matrix, overBudget, screens, stillBudgetBytes, stillFile, themes, webpBytes } from './readme-assets/matrix.ts'
+import { assetsDir, demoFile, languages, matrix, overBudget, screens, stillBudgetBytes, stillFile, themes, webpBytes } from './readme-assets/matrix.ts'
 
 test('the matrix has every screen in every language and theme, once', () => {
   const stills = matrix()
@@ -56,7 +56,7 @@ test('webpBytes takes a WebP data URL and refuses anything else', () => {
   assert.throws(() => webpBytes(`data:image/webp;base64,${Buffer.from('not a webp file').toString('base64')}`), /not a RIFF WEBP/)
 })
 
-test('docs/assets has the stills of the matrix, each a WebP within the budget, and the badges, nothing else', () => {
+test('docs/assets has the stills of the matrix, each a WebP within the budget, the demos and the badges, nothing else', () => {
   const dir = join(repo, assetsDir)
   const files = matrix().map((s) => s.file)
   for (const file of files) {
@@ -65,7 +65,8 @@ test('docs/assets has the stills of the matrix, each a WebP within the budget, a
     assert.deepEqual(overBudget([{ file, bytes: statSync(join(dir, file)).size }]), [])
   }
   const badges = ['badge-image.svg', 'badge-license.svg', 'badge-release.svg']
-  assert.deepEqual(readdirSync(dir).sort(), [...files, ...badges].sort())
+  const demos = languages.map(({ lang }) => demoFile(lang))
+  assert.deepEqual(readdirSync(dir).sort(), [...files, ...demos, ...badges].sort())
 })
 
 // The UI's palette: the greys and the accent of ui/src/styles/tokens.css
