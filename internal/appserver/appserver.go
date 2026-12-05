@@ -23,6 +23,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/mcp"
 	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // Options are what the app origin handler serves from.
@@ -40,6 +41,8 @@ type Options struct {
 	OAuth      *oauth.Service              // the OAuth endpoints under /oauth; nil leaves them out
 	CLITarball []byte                      // the packed CLI at /cli/slidev-spot.tgz; nil when not built in
 	Log        *slog.Logger                // nil discards
+	Usage      *usage.Recorder             // counts the operations that succeed, in /api and /mcp; nil counts nothing
+	KPIs       *usage.Service              // the weekly counts for GET /api/admin/kpis; nil answers it 404
 }
 
 // New returns the app origin handler. /healthz answers 200 only while ready
@@ -93,7 +96,7 @@ func New(o Options) http.Handler {
 	)
 	if o.OAuth != nil {
 		wellKnown = oauthMetadata(o.OAuth, api.publicURL)
-		mcpServer = mcp.New(mcp.Options{Decks: o.Decks, Users: o.Users, OAuth: o.OAuth, PublicURL: o.PublicURL, Log: log})
+		mcpServer = mcp.New(mcp.Options{Decks: o.Decks, Users: o.Users, OAuth: o.OAuth, PublicURL: o.PublicURL, Log: log, Usage: o.Usage})
 	}
 	mux.Handle("GET /", pages(ui, api, o.OIDC != nil, wellKnown))
 	// /api goes to the API before any routing, whatever the method, so the

@@ -261,6 +261,18 @@ var migrations = []string{
 	);
 	CREATE INDEX deck_views_deck_viewed_at ON deck_views (deck_id, viewed_at);
 	CREATE INDEX deck_views_user_id ON deck_views (user_id);`,
+
+	// 12: operation counts, for the admin's KPIs (internal/usage). A row is
+	// how many operations of one kind came through one entry point in one
+	// ISO week ("2026-W01"), and nothing else: no user, deck, title,
+	// query or IP is stored.
+	`CREATE TABLE operation_counts (
+		week  TEXT NOT NULL,
+		kind  TEXT NOT NULL,
+		entry TEXT NOT NULL,
+		count INTEGER NOT NULL,
+		PRIMARY KEY (week, kind, entry)
+	);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

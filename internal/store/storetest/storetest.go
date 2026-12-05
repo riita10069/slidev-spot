@@ -17,12 +17,15 @@ import (
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
-// Store is what a backend gives the contract: the auth and the deck repository.
+// Store is what a backend gives the contract: the auth, the deck and the
+// usage repository.
 type Store interface {
 	auth.Repository
 	decks.Repository
+	usage.Repository
 }
 
 // Run runs every scenario of the contract as a subtest, one after the
@@ -56,6 +59,7 @@ func Run(t *testing.T, open func(t *testing.T) Store) {
 		{"SearchAfterRepublish", testSearchAfterRepublish},
 		{"IndexDeck", testIndexDeck},
 		{"GetOrCreateSecret", testGetOrCreateSecret},
+		{"OperationCounts", testOperationCounts},
 	} {
 		t.Run(sc.name, func(t *testing.T) { sc.run(t, open(t)) })
 	}
@@ -1247,5 +1251,60 @@ func testGetOrCreateSecret(t *testing.T, s Store) {
 	}
 	if got, err := s.GetOrCreateSecret(ctx, "grant_key", []byte{8}); err != nil || !bytes.Equal(got, first) {
 		t.Errorf("third GetOrCreateSecret() = %v, %v; want the first %v", got, err, first)
+	}
+}
+
+// Counts add up per week, kind and entry; a range includes both ends and
+// comes back ordered by week, kind and entry as bytes.
+func testOperationCounts(t *testing.T, s Store) {
+	ctx := t.Context()
+	counts := func(from, to string) []usage.Count {
+		t.Helper()
+		got, err := s.OperationCounts(ctx, from, to)
+		if err != nil {
+			t.Fatalf("OperationCounts(%q, %q) error = %v", from, to, err)
+		}
+		return got
+	}
+	if got := counts("2000-W01", "2999-W53"); len(got) != 0 {
+		t.Fatalf("empty store has counts %v", got)
+	}
+	for _, a := range []usage.Count{
+		{Week: "2026-W10", Kind: usage.Search, Entry: usage.Screen, N: 1},
+		{Week: "2026-W01", Kind: usage.PublishVersion, Entry: usage.MCP, N: 1},
+		{Week: "2026-W01", Kind: usage.Open, Entry: usage.Screen, N: 1},
+		{Week: "2026-W01", Kind: usage.PublishNew, Entry: usage.CLI, N: 1},
+		{Week: "2026-W01", Kind: usage.Open, Entry: usage.CLI, N: 1},
+		{Week: "2026-W01", Kind: usage.Open, Entry: usage.Screen, N: 1},
+		{Week: "2026-W01", Kind: usage.Open, Entry: usage.Screen, N: 5},
+		{Week: "2025-W52", Kind: usage.Delete, Entry: usage.Screen, N: 1},
+		{Week: "2026-W02", Kind: usage.Restore, Entry: usage.MCP, N: 1},
+		{Week: "2026-W10", Kind: usage.Search, Entry: usage.Screen, N: 1 << 40},
+	} {
+		if err := s.AddOperation(ctx, a.Week, a.Kind, a.Entry, a.N); err != nil {
+			t.Fatalf("AddOperation(%+v) error = %v", a, err)
+		}
+	}
+	all := []usage.Count{
+		{Week: "2025-W52", Kind: usage.Delete, Entry: usage.Screen, N: 1},
+		{Week: "2026-W01", Kind: usage.Open, Entry: usage.CLI, N: 1},
+		{Week: "2026-W01", Kind: usage.Open, Entry: usage.Screen, N: 7},
+		{Week: "2026-W01", Kind: usage.PublishNew, Entry: usage.CLI, N: 1},
+		{Week: "2026-W01", Kind: usage.PublishVersion, Entry: usage.MCP, N: 1},
+		{Week: "2026-W02", Kind: usage.Restore, Entry: usage.MCP, N: 1},
+		{Week: "2026-W10", Kind: usage.Search, Entry: usage.Screen, N: 1<<40 + 1},
+	}
+	if got := counts("2025-W01", "2026-W53"); !reflect.DeepEqual(got, all) {
+		t.Errorf("all counts = %+v, want %+v", got, all)
+	}
+	// Both ends are included.
+	if got := counts("2026-W01", "2026-W02"); !reflect.DeepEqual(got, all[1:6]) {
+		t.Errorf("2026-W01 to 2026-W02 = %+v, want %+v", got, all[1:6])
+	}
+	if got := counts("2026-W10", "2026-W10"); !reflect.DeepEqual(got, all[6:]) {
+		t.Errorf("2026-W10 alone = %+v, want %+v", got, all[6:])
+	}
+	if got := counts("2026-W03", "2026-W09"); len(got) != 0 {
+		t.Errorf("weeks without counts = %+v, want none", got)
 	}
 }

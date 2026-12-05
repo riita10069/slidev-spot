@@ -9,12 +9,14 @@ import (
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/oauth"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 var (
 	_ auth.Repository  = (*Store)(nil)
 	_ decks.Repository = (*Store)(nil)
 	_ oauth.Repository = (*Store)(nil)
+	_ usage.Repository = (*Store)(nil)
 )
 
 const password = "s3cr3t-Pa55word"
