@@ -54,6 +54,7 @@ function move(from: number, by: number, el: EventTarget | null) {
   background: transparent;
   color: var(--color-text-muted);
   font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--duration-base) var(--ease-out),
@@ -67,5 +68,13 @@ function move(from: number, by: number, el: EventTarget | null) {
   background: var(--color-surface-selected);
   color: var(--color-text);
   box-shadow: var(--shadow-raised);
+}
+/* On a phone the tabs share the row: a label never breaks, so they give up
+   their minimum width and some padding instead. */
+@media (max-width: 40rem) {
+  .tab {
+    min-width: 0;
+    padding: 0 var(--space-3);
+  }
 }
 </style>

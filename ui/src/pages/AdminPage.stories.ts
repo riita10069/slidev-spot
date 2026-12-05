@@ -1,17 +1,17 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/vue3-vite'
-import type { Group, User } from '../api/client'
+import type { Group, KpiWeek, User } from '../api/client'
 import { currentUser } from '../session'
-import { groups, mixedGroups, root, ssoUsers, users } from '../test/admin-fixtures'
+import { emptyKpiWeeks, groups, kpiWeeks, mixedGroups, root, ssoUsers, users } from '../test/admin-fixtures'
 import { fakeAdminFetch } from '../test/fake-admin-api'
 import AdminPage from './AdminPage.vue'
 
 // The page talks to the API; here an in-memory one answers, so the tabs and
 // forms work in the story.
 const withAPI =
-  (us: User[], gs: Group[]): Decorator =>
+  (us: User[], gs: Group[], kpis: KpiWeek[] = kpiWeeks): Decorator =>
   (story) => {
     currentUser.value = root
-    window.fetch = fakeAdminFetch(root, us, gs)
+    window.fetch = fakeAdminFetch(root, us, gs, kpis)
     return { components: { story }, template: '<story />' }
   }
 
@@ -49,4 +49,54 @@ export const WithSSOJapanese: Story = { decorators: [withAPI(ssoUsers, mixedGrou
 export const WithSSOJapaneseDark: Story = {
   decorators: [withAPI(ssoUsers, mixedGroups)],
   globals: { locale: 'ja', theme: 'dark' },
+}
+
+// The usage tab, opened by clicking it as an admin would.
+const openUsage = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  const tab = await waitFor(() => {
+    const el = canvasElement.querySelector<HTMLElement>('#admin-tab-kpis')
+    if (!el) throw new Error('no usage tab yet')
+    return el
+  })
+  tab.click()
+}
+
+async function waitFor<T>(get: () => T, tries = 50): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return get()
+    } catch (err) {
+      if (i >= tries) throw err
+      await new Promise((r) => setTimeout(r, 20))
+    }
+  }
+}
+
+export const Usage: Story = { play: openUsage }
+
+export const UsageDark: Story = { play: openUsage, globals: { theme: 'dark' } }
+
+export const UsageJapanese: Story = { play: openUsage, globals: { locale: 'ja' } }
+
+export const UsageJapaneseDarkMobile: Story = {
+  play: openUsage,
+  globals: { locale: 'ja', theme: 'dark', viewport: { value: 'mobile1' } },
+}
+
+// A new instance: nothing counted yet.
+export const UsageEmpty: Story = { play: openUsage, decorators: [withAPI(users, groups, emptyKpiWeeks)] }
+
+// The usage does not load; Try again asks again (and fails again).
+export const UsageFailed: Story = {
+  play: openUsage,
+  decorators: [
+    (story) => {
+      const answer = window.fetch
+      window.fetch = async (input, init) =>
+        String(input).startsWith('/api/admin/kpis')
+          ? new Response('{"error":{"code":"internal","message":"x"}}', { status: 500 })
+          : answer(input, init)
+      return { components: { story }, template: '<story />' }
+    },
+  ],
 }
