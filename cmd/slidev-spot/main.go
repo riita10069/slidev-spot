@@ -164,6 +164,7 @@ func run(start time.Time, log *slog.Logger) error {
 			CLITarball: web.CLITarball(),
 			Log:        log,
 			Usage:      recorder,
+			KPIs:       usage.NewService(store, time.Now),
 		}))},
 		{decksLn, newServer(decksorigin.New(decksorigin.Options{
 			Decks:     deckService,

@@ -42,6 +42,7 @@ type Options struct {
 	CLITarball []byte                      // the packed CLI at /cli/slidev-spot.tgz; nil when not built in
 	Log        *slog.Logger                // nil discards
 	Usage      *usage.Recorder             // counts the operations that succeed, in /api and /mcp; nil counts nothing
+	KPIs       *usage.Service              // the weekly counts for GET /api/admin/kpis; nil answers it 404
 }
 
 // New returns the app origin handler. /healthz answers 200 only while ready

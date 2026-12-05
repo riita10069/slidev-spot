@@ -20,6 +20,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/oauth"
 	"github.com/riita10069/slidev-spot/internal/oidc"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 const (
@@ -101,7 +102,8 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oi
 	oauthService := oauth.New(store, publicURL, laterEachCall())
 	views := decks.NewViews(deckService, grants)
 	opts := Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService,
-		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, Views: views, OIDC: p, OAuth: oauthService, Log: log}
+		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, Views: views, OIDC: p, OAuth: oauthService, Log: log,
+		KPIs: usage.NewService(store, time.Now)}
 	h := New(opts)
 	cookie := SessionCookie
 	if strings.HasPrefix(publicURL, "https:") {

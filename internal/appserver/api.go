@@ -54,6 +54,7 @@ type api struct {
 	views     *decks.Views    // nil records no views and has no stats
 	oauth     *oauth.Service  // nil takes no OAuth access tokens
 	usage     *usage.Recorder // nil counts nothing
+	kpis      *usage.Service  // nil answers GET /api/admin/kpis 404
 	secure    bool            // PUBLIC_URL is https, so the cookie is Secure
 	cookie    string          // SessionCookie, or secureSessionCookie when secure
 	log       *slog.Logger
@@ -72,6 +73,7 @@ func newAPI(o Options, log *slog.Logger) *api {
 		views:     o.Views,
 		oauth:     o.OAuth,
 		usage:     o.Usage,
+		kpis:      o.KPIs,
 		secure:    strings.HasPrefix(origin, "https://"),
 		cookie:    SessionCookie,
 		log:       log,
@@ -108,6 +110,7 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("POST /api/admin/groups", a.createGroup)
 	m.HandleFunc("DELETE /api/admin/groups/{id}", a.deleteGroup)
 	m.HandleFunc("PUT /api/admin/groups/{id}/members/{userId}", a.addMember)
+	m.HandleFunc("GET /api/admin/kpis", a.getKPIs)
 	m.HandleFunc("DELETE /api/admin/groups/{id}/members/{userId}", a.removeMember)
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")
