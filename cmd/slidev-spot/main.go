@@ -30,6 +30,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/store/postgres"
 	"github.com/riita10069/slidev-spot/internal/store/s3"
 	"github.com/riita10069/slidev-spot/internal/store/sqlite"
+	"github.com/riita10069/slidev-spot/internal/usage"
 	"github.com/riita10069/slidev-spot/internal/web"
 )
 
@@ -204,6 +205,7 @@ type repository interface {
 	auth.Repository
 	decks.Repository
 	oauth.Repository
+	usage.Repository
 	Ping(ctx context.Context) error
 	Close() error
 }
