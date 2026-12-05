@@ -124,7 +124,7 @@ export const ja: Messages = {
     '置かれた資料は新しい資料の数で、「置く」は新しい版も数えます。AI クライアントの割合は、操作のうち CLI と MCP から来たものの割合です。',
   'admin.kpis.empty': 'まだ何も数えていません。',
   'admin.kpis.emptyHint':
-    '資料を置く、開く、検索する、見せる範囲を変える、版を戻す、削除するたびに、週ごと、画面・CLI・MCP ごとにここで数えます。',
+    '資料を置く、開く、検索する、見せる範囲を変える、版を戻すたびに、週ごと、画面・CLI・MCP ごとにここで数えます。',
   'settings.title': '設定',
   'settings.tokens.title': 'API トークン',
   'settings.tokens.lead': 'トークンがあると、slidev-spot の CLI や AI エージェントがあなたとして資料を置いたり読んだりできます。要らなくなったらすぐに無効にしてください。',

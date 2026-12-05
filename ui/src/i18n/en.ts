@@ -108,7 +108,7 @@ export const en = {
   'admin.kpis.week': 'Week',
   'admin.kpis.thisWeek': 'This week',
   'admin.kpis.decksPublished': 'Decks published',
-  'admin.kpis.decksOpened': 'Decks opened',
+  'admin.kpis.decksOpened': 'Deck openings',
   'admin.kpis.share': 'AI client share',
   'admin.kpis.operations': 'Operations',
   'admin.kpis.kind.publish': 'Publish',
@@ -124,7 +124,7 @@ export const en = {
     'Decks published counts new decks; Publish also counts their new versions. AI client share is the part of the operations that came through the CLI or MCP.',
   'admin.kpis.empty': 'Nothing counted yet.',
   'admin.kpis.emptyHint':
-    'Each publish, open, search, visibility change, restore and delete is counted here, by week and by screen, CLI or MCP.',
+    'Each publish, open, search, visibility change and restore is counted here, by week and by screen, CLI or MCP.',
   'settings.title': 'Settings',
   'settings.tokens.title': 'API tokens',
   'settings.tokens.lead': 'A token lets the slidev-spot CLI and AI agents publish and read decks as you. Revoke one as soon as you no longer need it.',

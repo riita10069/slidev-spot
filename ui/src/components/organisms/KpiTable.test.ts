@@ -29,7 +29,7 @@ describe('KpiTable', () => {
     expect(top!.findAll('th').map((th) => th.text())).toEqual([
       'Week',
       'Decks published',
-      'Decks opened',
+      'Deck openings',
       'AI client share',
       'Operations',
       'Publish',
