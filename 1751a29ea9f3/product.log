@@ -1,0 +1,38 @@
+time=2026-12-05T11:31:31.224Z level=INFO msg="shutting down"
+npm --prefix ui run build
+
+> slidev-spot-ui@0.0.0 build
+> vite build
+
+vite v8.4.0 building client environment for production...
+transforming...
+✓ 165 modules transformed.
+rendering chunks...
+computing gzip size...
+../internal/web/dist/.gitkeep                              0.00 kB
+../internal/web/dist/index.html                            0.51 kB │ gzip:  0.31 kB
+../internal/web/dist/assets/SharedDeckPage-zgWLSvlS.css    0.47 kB │ gzip:  0.24 kB
+../internal/web/dist/assets/SettingsPage-D9xvUIKL.css      6.11 kB │ gzip:  1.27 kB
+../internal/web/dist/assets/AdminPage-Ddm5mI88.css        11.24 kB │ gzip:  2.25 kB
+../internal/web/dist/assets/index-txl72PgU.css            40.45 kB │ gzip:  6.97 kB
+../internal/web/dist/assets/SharedDeckPage-Dmkkl6rC.js     1.86 kB │ gzip:  0.94 kB
+../internal/web/dist/assets/SettingsPage-EcaGhnt9.js      10.03 kB │ gzip:  3.17 kB
+../internal/web/dist/assets/AdminPage-DT6HB0b0.js         17.76 kB │ gzip:  5.65 kB
+../internal/web/dist/assets/index-CDXKNpwX.js            188.01 kB │ gzip: 65.13 kB
+
+✓ built in 492ms
+npm --prefix cli run build
+
+> slidev-spot@0.1.0 build
+> rm -rf dist && tsc -p tsconfig.build.json
+
+cd cli && tgz=$(npm pack --silent --pack-destination ../internal/web/cli) && \
+	mv "../internal/web/cli/$tgz" ../internal/web/cli/slidev-spot.tgz
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
+exec ./bin/slidev-spot
+time=2026-12-05T11:31:33.728Z level=INFO msg="created the first admin" username=admin
+time=2026-12-05T11:31:33.728Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/slidev-spot-data database=sqlite files=volume oidc_issuer=http://127.0.0.1:4180 startup_ms=358
+time=2026-12-05T11:31:35.084Z level=INFO msg=request method=GET path=/ status=302 ms=0
+time=2026-12-05T11:31:35.085Z level=INFO msg=request method=GET path=/signin status=200 ms=0
+time=2026-12-05T11:31:35.100Z level=INFO msg=request method=GET path=/assets/index-CDXKNpwX.js status=200 ms=4
+time=2026-12-05T11:31:35.101Z level=INFO msg=request method=GET path=/assets/index-txl72PgU.css status=200 ms=0

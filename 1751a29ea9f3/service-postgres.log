@@ -1,0 +1,400 @@
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+2026-12-05 11:28:46.754 UTC [14558] ERROR:  duplicate key value violates unique constraint "oauth_tokens_token_hash_key"
+2026-12-05 11:28:46.754 UTC [14558] DETAIL:  Key (token_hash)=(access-aiko) already exists.
+2026-12-05 11:28:46.754 UTC [14558] STATEMENT:  INSERT INTO oauth_tokens (token_hash, kind, client_id, user_id, scope, audience, expires_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8), ($9, $10, $11, $12, $13, $14, $15, $16)
+2026-12-05 11:28:46.755 UTC [14558] ERROR:  duplicate key value violates unique constraint "oauth_tokens_token_hash_key"
+2026-12-05 11:28:46.755 UTC [14558] DETAIL:  Key (token_hash)=(access-aiko) already exists.
+2026-12-05 11:28:46.755 UTC [14558] STATEMENT:  INSERT INTO oauth_tokens (token_hash, kind, client_id, user_id, scope, audience, expires_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+2026-12-05 11:28:46.757 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:46.758 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4857 kB, estimate=4857 kB
+2026-12-05 11:28:46.826 UTC [14563] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:46.926 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:46.927 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4853 kB, estimate=4857 kB
+2026-12-05 11:28:46.999 UTC [14575] ERROR:  insert or update on table "oauth_consents" violates foreign key constraint "oauth_consents_client_id_fkey"
+2026-12-05 11:28:46.999 UTC [14575] DETAIL:  Key (client_id)=(nope) is not present in table "oauth_clients".
+2026-12-05 11:28:46.999 UTC [14575] STATEMENT:  INSERT INTO oauth_consents (user_id, client_id, approved_at) VALUES ($1, $2, $3)
+			ON CONFLICT (user_id, client_id) DO UPDATE SET approved_at = excluded.approved_at
+2026-12-05 11:28:47.000 UTC [14575] ERROR:  insert or update on table "oauth_consents" violates foreign key constraint "oauth_consents_user_id_fkey"
+2026-12-05 11:28:47.000 UTC [14575] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:28:47.000 UTC [14575] STATEMENT:  INSERT INTO oauth_consents (user_id, client_id, approved_at) VALUES ($1, $2, $3)
+			ON CONFLICT (user_id, client_id) DO UPDATE SET approved_at = excluded.approved_at
+2026-12-05 11:28:47.004 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:47.006 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.003 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4858 kB, estimate=4858 kB
+2026-12-05 11:28:47.076 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:47.076 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4854 kB, estimate=4858 kB
+2026-12-05 11:28:47.113 UTC [14580] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:47.213 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:47.214 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4850 kB, estimate=4857 kB
+2026-12-05 11:28:47.254 UTC [14582] ERROR:  syntax error at or near "NOT" at character 30
+2026-12-05 11:28:47.254 UTC [14582] STATEMENT:  CREATE TABLE w (id INTEGER); NOT SQL
+2026-12-05 11:28:47.257 UTC [14583] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:47.258 UTC [14582] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:47.358 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:47.358 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4875 kB, estimate=4875 kB
+2026-12-05 11:28:47.398 UTC [14585] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:47.398 UTC [14587] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:47.399 UTC [14586] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:47.498 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:47.499 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4849 kB, estimate=4872 kB
+2026-12-05 11:28:47.842 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:47.842 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4850 kB, estimate=4870 kB
+2026-12-05 11:28:47.882 UTC [14593] ERROR:  duplicate key value violates unique constraint "users_local_username"
+2026-12-05 11:28:47.882 UTC [14593] DETAIL:  Key (username)=(alice) already exists.
+2026-12-05 11:28:47.882 UTC [14593] STATEMENT:  INSERT INTO users (username, role, password_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:28:47.882 UTC [14593] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:47.983 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:47.984 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4851 kB, estimate=4868 kB
+2026-12-05 11:28:48.118 UTC [14595] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:48.219 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:48.219 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4845 kB, estimate=4866 kB
+2026-12-05 11:28:48.260 UTC [14597] ERROR:  new row for relation "decks" violates check constraint "decks_visibility_check"
+2026-12-05 11:28:48.260 UTC [14597] DETAIL:  Failing row contains (d1, 1, talk, Talk, c1, ["go"], everyone, 1, 1, 1).
+2026-12-05 11:28:48.260 UTC [14597] STATEMENT:  UPDATE decks SET visibility = 'everyone'
+2026-12-05 11:28:48.260 UTC [14597] ERROR:  new row for relation "deck_versions" violates check constraint "deck_versions_version_check"
+2026-12-05 11:28:48.260 UTC [14597] DETAIL:  Failing row contains (d1, 0, c1, Talk, ["go"], 1, 1, null).
+2026-12-05 11:28:48.260 UTC [14597] STATEMENT:  UPDATE deck_versions SET version = 0
+2026-12-05 11:28:48.260 UTC [14597] ERROR:  new row for relation "share_links" violates check constraint "share_links_version_check"
+2026-12-05 11:28:48.260 UTC [14597] DETAIL:  Failing row contains (1, d1, h, 1, 2, 0).
+2026-12-05 11:28:48.260 UTC [14597] STATEMENT:  UPDATE share_links SET version = 0
+2026-12-05 11:28:48.260 UTC [14597] ERROR:  insert or update on table "deck_views" violates foreign key constraint "deck_views_deck_id_version_fkey"
+2026-12-05 11:28:48.260 UTC [14597] DETAIL:  Key (deck_id, version)=(d1, 2) is not present in table "deck_versions".
+2026-12-05 11:28:48.260 UTC [14597] STATEMENT:  INSERT INTO deck_views (deck_id, version, viewed_at) VALUES ('d1', 2, 1)
+2026-12-05 11:28:48.261 UTC [14597] ERROR:  duplicate key value violates unique constraint "decks_owner_id_name_key"
+2026-12-05 11:28:48.261 UTC [14597] DETAIL:  Key (owner_id, name)=(1, talk) already exists.
+2026-12-05 11:28:48.261 UTC [14597] STATEMENT:  INSERT INTO decks (id, owner_id, name, title, content_id, created_at, updated_at)
+				SELECT 'd2', owner_id, name, 'T', 'c', 1, 1 FROM decks WHERE id = 'd1'
+2026-12-05 11:28:48.262 UTC [14597] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:48.363 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:48.363 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4859 kB, estimate=4865 kB
+2026-12-05 11:28:48.368 UTC [14598] FATAL:  database "spot_missing_ba573cc8684f" does not exist
+2026-12-05 11:28:48.402 UTC [14600] ERROR:  duplicate key value violates unique constraint "users_local_username"
+2026-12-05 11:28:48.402 UTC [14600] DETAIL:  Key (username)=(admin) already exists.
+2026-12-05 11:28:48.402 UTC [14600] STATEMENT:  INSERT INTO users (username, role, password_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:28:48.405 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:48.407 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4853 kB, estimate=4864 kB
+2026-12-05 11:28:48.455 UTC [14602] ERROR:  insert or update on table "group_members" violates foreign key constraint "group_members_user_id_fkey"
+2026-12-05 11:28:48.455 UTC [14602] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:28:48.455 UTC [14602] STATEMENT:  INSERT INTO group_members (group_id, user_id)
+				SELECT id, $1::bigint FROM groups WHERE source = 'idp'
+				AND name = ANY ($2::text[])
+				ON CONFLICT DO NOTHING
+2026-12-05 11:28:48.455 UTC [14602] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:48.556 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:48.556 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4856 kB, estimate=4863 kB
+2026-12-05 11:28:48.602 UTC [14604] ERROR:  duplicate key value violates unique constraint "groups_source_name_key"
+2026-12-05 11:28:48.602 UTC [14604] DETAIL:  Key (source, name)=(local, eng) already exists.
+2026-12-05 11:28:48.602 UTC [14604] STATEMENT:  INSERT INTO groups (name, source, created_at) VALUES ($1, 'local', $2) RETURNING id
+2026-12-05 11:28:48.602 UTC [14604] FATAL:  terminating connection due to administrator command
+2026-12-05 11:28:48.703 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:48.704 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4853 kB, estimate=4862 kB
+2026-12-05 11:28:48.752 UTC [14606] ERROR:  duplicate key value violates unique constraint "api_tokens_token_hash_key"
+2026-12-05 11:28:48.752 UTC [14606] DETAIL:  Key (token_hash)=(hash-b) already exists.
+2026-12-05 11:28:48.752 UTC [14606] STATEMENT:  INSERT INTO api_tokens (user_id, name, token_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:28:48.752 UTC [14606] ERROR:  insert or update on table "api_tokens" violates foreign key constraint "api_tokens_user_id_fkey"
+2026-12-05 11:28:48.752 UTC [14606] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:28:48.752 UTC [14606] STATEMENT:  INSERT INTO api_tokens (user_id, name, token_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:28:48.755 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:28:48.756 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4855 kB, estimate=4861 kB
+2026-12-05 11:30:25.367 UTC [17615] FATAL:  database "spot_it_missing_ac910d796fc6" does not exist
+2026-12-05 11:30:37.908 UTC [17987] FATAL:  database "spot_it_missing_82bc39bb430a" does not exist
+2026-12-05 11:30:43.045 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:43.046 UTC [410] LOG:  checkpoint complete: wrote 12 buffers (0.1%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=9, longest=0.001 s, average=0.001 s; distance=4903 kB, estimate=4903 kB
+2026-12-05 11:30:43.123 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:43.124 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4847 kB, estimate=4898 kB
+2026-12-05 11:30:44.877 UTC [18254] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 11:30:44.880 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:44.880 UTC [410] LOG:  checkpoint complete: wrote 5 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4879 kB, estimate=4896 kB
+2026-12-05 11:30:45.527 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:45.528 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4856 kB, estimate=4892 kB
+2026-12-05 11:30:45.545 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:45.546 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4304 kB, estimate=4833 kB
+2026-12-05 11:30:46.099 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:46.100 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4859 kB, estimate=4859 kB
+2026-12-05 11:30:46.807 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:46.808 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4874 kB, estimate=4874 kB
+2026-12-05 11:30:47.801 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:47.802 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4864 kB, estimate=4873 kB
+2026-12-05 11:30:48.814 UTC [18343] FATAL:  terminating connection due to administrator command
+2026-12-05 11:30:48.814 UTC [18326] FATAL:  terminating connection due to administrator command
+2026-12-05 11:30:48.915 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:48.916 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4860 kB, estimate=4872 kB
+2026-12-05 11:30:50.637 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:30:50.638 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4899 kB, estimate=4899 kB
+2026-12-05 11:30:51.103 UTC [18413] FATAL:  database "spot_it_missing_6e836fecc756" does not exist
+2026-12-05 11:31:03.753 UTC [18780] FATAL:  database "spot_it_missing_29ff3e082fa7" does not exist
+2026-12-05 11:31:09.116 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:09.118 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4873 kB, estimate=4896 kB
+2026-12-05 11:31:09.183 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:09.184 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4849 kB, estimate=4891 kB
+2026-12-05 11:31:10.906 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:10.906 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4881 kB, estimate=4890 kB
+2026-12-05 11:31:11.586 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:11.586 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4858 kB, estimate=4887 kB
+2026-12-05 11:31:11.605 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:11.605 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4306 kB, estimate=4829 kB
+2026-12-05 11:31:12.099 UTC [19075] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:12.200 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:12.200 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4861 kB, estimate=4861 kB
+2026-12-05 11:31:12.889 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:12.890 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4876 kB, estimate=4876 kB
+2026-12-05 11:31:13.881 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:13.882 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4866 kB, estimate=4875 kB
+2026-12-05 11:31:14.881 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:14.882 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4862 kB, estimate=4874 kB
+2026-12-05 11:31:16.556 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:16.557 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4901 kB, estimate=4901 kB
+2026-12-05 11:31:16.909 UTC [19200] ERROR:  insert or update on table "decks" violates foreign key constraint "decks_owner_id_fkey"
+2026-12-05 11:31:16.909 UTC [19200] DETAIL:  Key (owner_id)=(999) is not present in table "users".
+2026-12-05 11:31:16.909 UTC [19200] STATEMENT:  INSERT INTO decks (id, owner_id, name, title, tags, content_id, created_at, updated_at, visibility, version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'private', 1)
+				ON CONFLICT (owner_id, name) DO UPDATE SET
+					title = excluded.title, tags = excluded.tags, content_id = excluded.content_id,
+					updated_at = excluded.updated_at, version = (SELECT COALESCE(MAX(v.version), 0) + 1 FROM deck_versions v WHERE v.deck_id = decks.id)
+				RETURNING id, owner_id, name, title, tags, content_id, created_at, updated_at, visibility, version
+2026-12-05 11:31:16.910 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:16.911 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4860 kB, estimate=4897 kB
+2026-12-05 11:31:16.971 UTC [19203] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:17.072 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.072 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4867 kB, estimate=4894 kB
+2026-12-05 11:31:17.129 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.129 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4862 kB, estimate=4890 kB
+2026-12-05 11:31:17.181 UTC [19207] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:17.281 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.282 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4859 kB, estimate=4887 kB
+2026-12-05 11:31:17.334 UTC [19209] ERROR:  insert or update on table "deck_groups" violates foreign key constraint "deck_groups_group_id_fkey"
+2026-12-05 11:31:17.334 UTC [19209] DETAIL:  Key (group_id)=(999) is not present in table "groups".
+2026-12-05 11:31:17.334 UTC [19209] STATEMENT:  INSERT INTO deck_groups (deck_id, group_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+2026-12-05 11:31:17.334 UTC [19209] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:17.435 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.435 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4860 kB, estimate=4885 kB
+2026-12-05 11:31:17.480 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.481 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4860 kB, estimate=4882 kB
+2026-12-05 11:31:17.530 UTC [19213] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:17.630 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.632 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4860 kB, estimate=4880 kB
+2026-12-05 11:31:17.680 UTC [19215] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:17.780 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.781 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4861 kB, estimate=4878 kB
+2026-12-05 11:31:17.834 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.834 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4860 kB, estimate=4876 kB
+2026-12-05 11:31:17.873 UTC [19219] ERROR:  insert or update on table "share_links" violates foreign key constraint "share_links_deck_id_fkey"
+2026-12-05 11:31:17.873 UTC [19219] DETAIL:  Key (deck_id)=(nope) is not present in table "decks".
+2026-12-05 11:31:17.873 UTC [19219] STATEMENT:  INSERT INTO share_links (deck_id, version, token_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id
+2026-12-05 11:31:17.873 UTC [19219] ERROR:  duplicate key value violates unique constraint "share_links_token_hash_key"
+2026-12-05 11:31:17.873 UTC [19219] DETAIL:  Key (token_hash)=(h-old) already exists.
+2026-12-05 11:31:17.873 UTC [19219] STATEMENT:  INSERT INTO share_links (deck_id, version, token_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id
+2026-12-05 11:31:17.874 UTC [19219] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:17.974 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:17.975 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4861 kB, estimate=4875 kB
+2026-12-05 11:31:18.115 UTC [19221] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:18.215 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:18.216 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4859 kB, estimate=4873 kB
+2026-12-05 11:31:18.257 UTC [19223] ERROR:  insert or update on table "deck_views" violates foreign key constraint "deck_views_deck_id_version_fkey"
+2026-12-05 11:31:18.257 UTC [19223] DETAIL:  Key (deck_id, version)=(pitch, 2) is not present in table "deck_versions".
+2026-12-05 11:31:18.257 UTC [19223] STATEMENT:  INSERT INTO deck_views (deck_id, version, viewed_at, user_id) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:18.257 UTC [19223] ERROR:  insert or update on table "deck_views" violates foreign key constraint "deck_views_deck_id_version_fkey"
+2026-12-05 11:31:18.257 UTC [19223] DETAIL:  Key (deck_id, version)=(pitch, 0) is not present in table "deck_versions".
+2026-12-05 11:31:18.257 UTC [19223] STATEMENT:  INSERT INTO deck_views (deck_id, version, viewed_at, user_id) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:18.257 UTC [19223] ERROR:  insert or update on table "deck_views" violates foreign key constraint "deck_views_deck_id_version_fkey"
+2026-12-05 11:31:18.257 UTC [19223] DETAIL:  Key (deck_id, version)=(missing, 1) is not present in table "deck_versions".
+2026-12-05 11:31:18.257 UTC [19223] STATEMENT:  INSERT INTO deck_views (deck_id, version, viewed_at, user_id) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:18.258 UTC [19223] ERROR:  insert or update on table "deck_views" violates foreign key constraint "deck_views_user_id_fkey"
+2026-12-05 11:31:18.258 UTC [19223] DETAIL:  Key (user_id)=(102) is not present in table "users".
+2026-12-05 11:31:18.258 UTC [19223] STATEMENT:  INSERT INTO deck_views (deck_id, version, viewed_at, user_id) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:18.258 UTC [19223] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:18.358 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:18.359 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4859 kB, estimate=4872 kB
+2026-12-05 11:31:18.503 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:18.504 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4863 kB, estimate=4871 kB
+2026-12-05 11:31:18.655 UTC [19227] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:18.756 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:18.757 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4877 kB, estimate=4877 kB
+2026-12-05 11:31:18.804 UTC [19229] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:18.904 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:18.905 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4854 kB, estimate=4874 kB
+2026-12-05 11:31:18.966 UTC [19231] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:19.067 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:19.068 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4876 kB, estimate=4876 kB
+2026-12-05 11:31:19.221 UTC [19233] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:19.322 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:19.322 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4876 kB, estimate=4876 kB
+2026-12-05 11:31:19.470 UTC [19235] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:19.571 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:19.572 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4878 kB, estimate=4878 kB
+2026-12-05 11:31:19.728 UTC [19237] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:19.828 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:19.829 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4878 kB, estimate=4878 kB
+2026-12-05 11:31:19.888 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:19.889 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4862 kB, estimate=4877 kB
+2026-12-05 11:31:20.034 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:20.035 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4855 kB, estimate=4874 kB
+2026-12-05 11:31:20.275 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:20.276 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4857 kB, estimate=4873 kB
+2026-12-05 11:31:20.423 UTC [19245] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:20.524 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:20.524 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4855 kB, estimate=4871 kB
+2026-12-05 11:31:20.664 UTC [19247] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:20.764 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:20.765 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4857 kB, estimate=4870 kB
+2026-12-05 11:31:20.904 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:20.904 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4855 kB, estimate=4868 kB
+2026-12-05 11:31:21.140 UTC [19251] ERROR:  duplicate key value violates unique constraint "users_local_username"
+2026-12-05 11:31:21.140 UTC [19251] DETAIL:  Key (username)=(alice) already exists.
+2026-12-05 11:31:21.140 UTC [19251] STATEMENT:  INSERT INTO users (username, role, password_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:21.140 UTC [19251] ERROR:  duplicate key value violates unique constraint "groups_source_name_key"
+2026-12-05 11:31:21.140 UTC [19251] DETAIL:  Key (source, name)=(local, Design) already exists.
+2026-12-05 11:31:21.140 UTC [19251] STATEMENT:  INSERT INTO groups (name, source, created_at) VALUES ($1, 'local', $2) RETURNING id
+2026-12-05 11:31:21.142 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:21.143 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4857 kB, estimate=4867 kB
+2026-12-05 11:31:21.287 UTC [19253] ERROR:  new row for relation "users" violates check constraint "users_role_check"
+2026-12-05 11:31:21.287 UTC [19253] DETAIL:  Failing row contains (1, eve, root, x, null, null, 1796470281287).
+2026-12-05 11:31:21.287 UTC [19253] STATEMENT:  INSERT INTO users (username, role, password_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:21.287 UTC [19253] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:21.388 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:21.389 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4856 kB, estimate=4866 kB
+2026-12-05 11:31:21.436 UTC [19255] ERROR:  insert or update on table "group_members" violates foreign key constraint "group_members_user_id_fkey"
+2026-12-05 11:31:21.436 UTC [19255] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:31:21.436 UTC [19255] STATEMENT:  INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+2026-12-05 11:31:21.437 UTC [19255] ERROR:  insert or update on table "group_members" violates foreign key constraint "group_members_group_id_fkey"
+2026-12-05 11:31:21.437 UTC [19255] DETAIL:  Key (group_id)=(999) is not present in table "groups".
+2026-12-05 11:31:21.437 UTC [19255] STATEMENT:  INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+2026-12-05 11:31:21.439 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:21.440 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4861 kB, estimate=4865 kB
+2026-12-05 11:31:21.587 UTC [19257] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:21.687 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:21.688 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4855 kB, estimate=4864 kB
+2026-12-05 11:31:21.830 UTC [19259] ERROR:  insert or update on table "sessions" violates foreign key constraint "sessions_user_id_fkey"
+2026-12-05 11:31:21.830 UTC [19259] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:31:21.830 UTC [19259] STATEMENT:  INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)
+2026-12-05 11:31:21.833 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:21.834 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4854 kB, estimate=4863 kB
+2026-12-05 11:31:22.085 UTC [19262] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:22.185 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:22.186 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4853 kB, estimate=4862 kB
+2026-12-05 11:31:22.334 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:22.335 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4853 kB, estimate=4861 kB
+2026-12-05 11:31:22.579 UTC [19266] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:22.680 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:22.681 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4852 kB, estimate=4860 kB
+2026-12-05 11:31:22.728 UTC [19268] ERROR:  duplicate key value violates unique constraint "oauth_clients_pkey"
+2026-12-05 11:31:22.728 UTC [19268] DETAIL:  Key (client_id)=(pub) already exists.
+2026-12-05 11:31:22.728 UTC [19268] STATEMENT:  INSERT INTO oauth_clients (client_id, name, redirect_uris, grant_types, auth_method, secret_hash, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+2026-12-05 11:31:22.729 UTC [19268] ERROR:  new row for relation "oauth_clients" violates check constraint "oauth_clients_check"
+2026-12-05 11:31:22.729 UTC [19268] DETAIL:  Failing row contains (bad, Agent, ["https://agent.example.com/cb"], ["authorization_code"], client_secret_basic, null, 1780000000000).
+2026-12-05 11:31:22.729 UTC [19268] STATEMENT:  INSERT INTO oauth_clients (client_id, name, redirect_uris, grant_types, auth_method, secret_hash, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+2026-12-05 11:31:22.729 UTC [19268] ERROR:  new row for relation "oauth_clients" violates check constraint "oauth_clients_check"
+2026-12-05 11:31:22.729 UTC [19268] DETAIL:  Failing row contains (bad, Agent, ["https://agent.example.com/cb"], ["authorization_code"], none, h, 1780000000000).
+2026-12-05 11:31:22.729 UTC [19268] STATEMENT:  INSERT INTO oauth_clients (client_id, name, redirect_uris, grant_types, auth_method, secret_hash, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+2026-12-05 11:31:22.730 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:22.730 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4852 kB, estimate=4860 kB
+2026-12-05 11:31:22.867 UTC [19270] ERROR:  insert or update on table "oauth_codes" violates foreign key constraint "oauth_codes_user_id_client_id_fkey"
+2026-12-05 11:31:22.867 UTC [19270] DETAIL:  Key (user_id, client_id)=(1, client-ben) is not present in table "oauth_consents".
+2026-12-05 11:31:22.867 UTC [19270] STATEMENT:  INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, audience, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+2026-12-05 11:31:22.868 UTC [19270] ERROR:  insert or update on table "oauth_tokens" violates foreign key constraint "oauth_tokens_user_id_client_id_fkey"
+2026-12-05 11:31:22.868 UTC [19270] DETAIL:  Key (user_id, client_id)=(1, client-ben) is not present in table "oauth_consents".
+2026-12-05 11:31:22.868 UTC [19270] STATEMENT:  INSERT INTO oauth_tokens (token_hash, kind, client_id, user_id, scope, audience, expires_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+2026-12-05 11:31:22.868 UTC [19270] ERROR:  duplicate key value violates unique constraint "oauth_tokens_token_hash_key"
+2026-12-05 11:31:22.868 UTC [19270] DETAIL:  Key (token_hash)=(access-aiko) already exists.
+2026-12-05 11:31:22.868 UTC [19270] STATEMENT:  INSERT INTO oauth_tokens (token_hash, kind, client_id, user_id, scope, audience, expires_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8), ($9, $10, $11, $12, $13, $14, $15, $16)
+2026-12-05 11:31:22.869 UTC [19270] ERROR:  duplicate key value violates unique constraint "oauth_tokens_token_hash_key"
+2026-12-05 11:31:22.869 UTC [19270] DETAIL:  Key (token_hash)=(access-aiko) already exists.
+2026-12-05 11:31:22.869 UTC [19270] STATEMENT:  INSERT INTO oauth_tokens (token_hash, kind, client_id, user_id, scope, audience, expires_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+2026-12-05 11:31:22.870 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:22.871 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4860 kB, estimate=4860 kB
+2026-12-05 11:31:23.029 UTC [19274] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:23.030 UTC [19272] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:23.030 UTC [19284] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:23.130 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:23.130 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4856 kB, estimate=4860 kB
+2026-12-05 11:31:23.270 UTC [19287] ERROR:  insert or update on table "oauth_consents" violates foreign key constraint "oauth_consents_client_id_fkey"
+2026-12-05 11:31:23.270 UTC [19287] DETAIL:  Key (client_id)=(nope) is not present in table "oauth_clients".
+2026-12-05 11:31:23.270 UTC [19287] STATEMENT:  INSERT INTO oauth_consents (user_id, client_id, approved_at) VALUES ($1, $2, $3)
+			ON CONFLICT (user_id, client_id) DO UPDATE SET approved_at = excluded.approved_at
+2026-12-05 11:31:23.270 UTC [19287] ERROR:  insert or update on table "oauth_consents" violates foreign key constraint "oauth_consents_user_id_fkey"
+2026-12-05 11:31:23.270 UTC [19287] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:31:23.270 UTC [19287] STATEMENT:  INSERT INTO oauth_consents (user_id, client_id, approved_at) VALUES ($1, $2, $3)
+			ON CONFLICT (user_id, client_id) DO UPDATE SET approved_at = excluded.approved_at
+2026-12-05 11:31:23.272 UTC [19287] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:23.373 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:23.374 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4861 kB, estimate=4861 kB
+2026-12-05 11:31:23.522 UTC [19289] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:23.623 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:23.624 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4857 kB, estimate=4861 kB
+2026-12-05 11:31:23.670 UTC [19292] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:23.771 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:23.772 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4853 kB, estimate=4860 kB
+2026-12-05 11:31:23.917 UTC [19294] ERROR:  syntax error at or near "NOT" at character 30
+2026-12-05 11:31:23.917 UTC [19294] STATEMENT:  CREATE TABLE w (id INTEGER); NOT SQL
+2026-12-05 11:31:23.921 UTC [19295] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:24.021 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:24.022 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4878 kB, estimate=4878 kB
+2026-12-05 11:31:24.065 UTC [19300] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:24.066 UTC [19298] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:24.165 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:24.166 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4852 kB, estimate=4875 kB
+2026-12-05 11:31:24.504 UTC [19303] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:24.604 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:24.605 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4853 kB, estimate=4873 kB
+2026-12-05 11:31:24.642 UTC [19305] ERROR:  duplicate key value violates unique constraint "users_local_username"
+2026-12-05 11:31:24.642 UTC [19305] DETAIL:  Key (username)=(alice) already exists.
+2026-12-05 11:31:24.642 UTC [19305] STATEMENT:  INSERT INTO users (username, role, password_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:24.643 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:24.645 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.002 s, sync=0.001 s, total=0.002 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4854 kB, estimate=4871 kB
+2026-12-05 11:31:24.695 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:24.696 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4845 kB, estimate=4868 kB
+2026-12-05 11:31:24.943 UTC [19309] ERROR:  new row for relation "decks" violates check constraint "decks_visibility_check"
+2026-12-05 11:31:24.943 UTC [19309] DETAIL:  Failing row contains (d1, 1, talk, Talk, c1, ["go"], everyone, 1, 1, 1).
+2026-12-05 11:31:24.943 UTC [19309] STATEMENT:  UPDATE decks SET visibility = 'everyone'
+2026-12-05 11:31:24.944 UTC [19309] ERROR:  new row for relation "deck_versions" violates check constraint "deck_versions_version_check"
+2026-12-05 11:31:24.944 UTC [19309] DETAIL:  Failing row contains (d1, 0, c1, Talk, ["go"], 1, 1, null).
+2026-12-05 11:31:24.944 UTC [19309] STATEMENT:  UPDATE deck_versions SET version = 0
+2026-12-05 11:31:24.944 UTC [19309] ERROR:  new row for relation "share_links" violates check constraint "share_links_version_check"
+2026-12-05 11:31:24.944 UTC [19309] DETAIL:  Failing row contains (1, d1, h, 1, 2, 0).
+2026-12-05 11:31:24.944 UTC [19309] STATEMENT:  UPDATE share_links SET version = 0
+2026-12-05 11:31:24.944 UTC [19309] ERROR:  insert or update on table "deck_views" violates foreign key constraint "deck_views_deck_id_version_fkey"
+2026-12-05 11:31:24.944 UTC [19309] DETAIL:  Key (deck_id, version)=(d1, 2) is not present in table "deck_versions".
+2026-12-05 11:31:24.944 UTC [19309] STATEMENT:  INSERT INTO deck_views (deck_id, version, viewed_at) VALUES ('d1', 2, 1)
+2026-12-05 11:31:24.944 UTC [19309] ERROR:  duplicate key value violates unique constraint "decks_owner_id_name_key"
+2026-12-05 11:31:24.944 UTC [19309] DETAIL:  Key (owner_id, name)=(1, talk) already exists.
+2026-12-05 11:31:24.944 UTC [19309] STATEMENT:  INSERT INTO decks (id, owner_id, name, title, content_id, created_at, updated_at)
+				SELECT 'd2', owner_id, name, 'T', 'c', 1, 1 FROM decks WHERE id = 'd1'
+2026-12-05 11:31:24.947 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:24.948 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4862 kB, estimate=4868 kB
+2026-12-05 11:31:24.953 UTC [19310] FATAL:  database "spot_missing_0be2bc0de542" does not exist
+2026-12-05 11:31:25.098 UTC [19312] ERROR:  duplicate key value violates unique constraint "users_local_username"
+2026-12-05 11:31:25.098 UTC [19312] DETAIL:  Key (username)=(admin) already exists.
+2026-12-05 11:31:25.098 UTC [19312] STATEMENT:  INSERT INTO users (username, role, password_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:25.099 UTC [19312] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:25.199 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:25.200 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4856 kB, estimate=4867 kB
+2026-12-05 11:31:25.354 UTC [19314] ERROR:  insert or update on table "group_members" violates foreign key constraint "group_members_user_id_fkey"
+2026-12-05 11:31:25.354 UTC [19314] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:31:25.354 UTC [19314] STATEMENT:  INSERT INTO group_members (group_id, user_id)
+				SELECT id, $1::bigint FROM groups WHERE source = 'idp'
+				AND name = ANY ($2::text[])
+				ON CONFLICT DO NOTHING
+2026-12-05 11:31:25.354 UTC [19314] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:25.454 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:25.455 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4858 kB, estimate=4866 kB
+2026-12-05 11:31:25.503 UTC [19316] ERROR:  duplicate key value violates unique constraint "groups_source_name_key"
+2026-12-05 11:31:25.503 UTC [19316] DETAIL:  Key (source, name)=(local, eng) already exists.
+2026-12-05 11:31:25.503 UTC [19316] STATEMENT:  INSERT INTO groups (name, source, created_at) VALUES ($1, 'local', $2) RETURNING id
+2026-12-05 11:31:25.503 UTC [19316] FATAL:  terminating connection due to administrator command
+2026-12-05 11:31:25.604 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:25.605 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4856 kB, estimate=4865 kB
+2026-12-05 11:31:25.652 UTC [19318] ERROR:  duplicate key value violates unique constraint "api_tokens_token_hash_key"
+2026-12-05 11:31:25.652 UTC [19318] DETAIL:  Key (token_hash)=(hash-b) already exists.
+2026-12-05 11:31:25.652 UTC [19318] STATEMENT:  INSERT INTO api_tokens (user_id, name, token_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:25.652 UTC [19318] ERROR:  insert or update on table "api_tokens" violates foreign key constraint "api_tokens_user_id_fkey"
+2026-12-05 11:31:25.652 UTC [19318] DETAIL:  Key (user_id)=(999) is not present in table "users".
+2026-12-05 11:31:25.652 UTC [19318] STATEMENT:  INSERT INTO api_tokens (user_id, name, token_hash, created_at) VALUES ($1, $2, $3, $4) RETURNING id
+2026-12-05 11:31:25.654 UTC [410] LOG:  checkpoint starting: immediate force wait
+2026-12-05 11:31:25.655 UTC [410] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.001 s; sync files=4, longest=0.001 s, average=0.001 s; distance=4858 kB, estimate=4864 kB
