@@ -6,7 +6,8 @@ rules: {
 	allowlist: {
 		people: [{name: "riita", github: "riita10069", slack: "U0RIITA"}]
 		repos: ["riita10069/slidev-spot", "riita10069/formica"]
-		channels: ["C0DEV"]
+		// 例の C0DEV のままだった。Slack のチャンネルを決めるまで空にし、PM の週の進捗は流れない (riita10069/formica#16)。
+		channels: []
 	}
 	budgets: {
 		// planner は一つの Issue を六件ほどの plan に分ける。run の上限が plan の件数に近いと、一件のやり直しだけで残りが
@@ -23,7 +24,8 @@ rules: {
 	// 依存の無い Issue を三つまで並べて進める。Bedrock の枠は平均で 4% ほどしか使っていなかった。同じファイルを触る Issue どうしは
 	// 衝突しやすいので、spec の Depends on と plan で順を決める。formica:urgent の Issue はこの数に入れない。
 	wip: maxRunningTasks: 3
-	kpi: [{name: "decks_uploaded_per_week", target: 20, unit: "decks"}, {name: "mcp_upload_share", target: 0.5, unit: "ratio"}]
+	// vision の KPI の三つに合わせる。置くのは CLI だけで、MCP は探して読むので、MCP で置いた割合はいつも 0 になる (#61)。
+	kpi: [{name: "decks_uploaded_per_week", target: 20, unit: "decks"}, {name: "decks_opened_per_week", target: 50, unit: "opens"}, {name: "ai_client_operation_share", target: 0.5, unit: "ratio"}]
 	// 0.9 では、九件の scenario で一件も落とせない。#46 は八件が通っても落ちた。一件の誤りまでは通す。
 	judge: threshold: 0.85
 	ci: apps: ["github-actions"]
