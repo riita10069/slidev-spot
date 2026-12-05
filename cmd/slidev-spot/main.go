@@ -34,9 +34,10 @@ import (
 	"github.com/riita10069/slidev-spot/internal/web"
 )
 
-// shutdownTimeout stays below docker stop's default 10s grace period so the
-// forced close and the store close run before SIGKILL.
-const shutdownTimeout = 8 * time.Second
+// shutdownTimeout, plus the at most 3 s the usage recorder then takes to
+// write its last counts, stays below docker stop's default 10s grace
+// period so the forced close and the store close run before SIGKILL.
+const shutdownTimeout = 6 * time.Second
 
 func main() {
 	start := time.Now()
@@ -71,6 +72,10 @@ func run(start time.Time, log *slog.Logger) error {
 			log.Error("close store", "err", err)
 		}
 	}()
+	// Closed before the store (defers run last first), after serve
+	// returned, so the counts of the last requests are written.
+	recorder := usage.NewRecorder(store, time.Now, log)
+	defer recorder.Close()
 
 	// Before the first admin is created, so a bucket that cannot be
 	// reached stops the start in one line.
@@ -158,6 +163,7 @@ func run(start time.Time, log *slog.Logger) error {
 			OAuth:      oauthService,
 			CLITarball: web.CLITarball(),
 			Log:        log,
+			Usage:      recorder,
 		}))},
 		{decksLn, newServer(decksorigin.New(decksorigin.Options{
 			Decks:     deckService,

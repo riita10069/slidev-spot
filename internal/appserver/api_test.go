@@ -32,6 +32,7 @@ const (
 type apiFixture struct {
 	t      *testing.T
 	h      http.Handler
+	opts   Options // what h serves from
 	store  *sqlite.Store
 	dir    string // DATA_DIR of the store
 	users  *auth.Service
@@ -99,13 +100,14 @@ func newFixture(t *testing.T, publicURL string, u fs.FS, log *slog.Logger, p *oi
 	}
 	oauthService := oauth.New(store, publicURL, laterEachCall())
 	views := decks.NewViews(deckService, grants)
-	h := New(Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService,
-		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, Views: views, OIDC: p, OAuth: oauthService, Log: log})
+	opts := Options{UI: u, Ready: ready(true), Ping: store.Ping, Users: users, Decks: deckService,
+		PublicURL: publicURL, DecksURL: decksURL, Grants: grants, Views: views, OIDC: p, OAuth: oauthService, Log: log}
+	h := New(opts)
 	cookie := SessionCookie
 	if strings.HasPrefix(publicURL, "https:") {
 		cookie = "__Host-" + SessionCookie
 	}
-	return &apiFixture{t: t, h: h, store: store, dir: dir, users: users, decks: deckService, grants: grants, oauth: oauthService, base: publicURL, cookie: cookie}
+	return &apiFixture{t: t, h: h, opts: opts, store: store, dir: dir, users: users, decks: deckService, grants: grants, oauth: oauthService, base: publicURL, cookie: cookie}
 }
 
 type reply struct {

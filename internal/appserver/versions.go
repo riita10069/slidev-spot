@@ -9,6 +9,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // versionJSON is one version of a deck in its history. RestoredFrom is the
@@ -171,5 +172,6 @@ func (a *api) rollback(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.count(r, usage.Restore)
 	writeJSON(w, http.StatusCreated, out)
 }

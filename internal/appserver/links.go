@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // sharedPrefix is the API path of a share link's holder; the raw token
@@ -118,6 +119,7 @@ func (a *api) createLink(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.count(r, usage.Visibility)
 	writeJSON(w, http.StatusCreated, struct {
 		linkJSON
 		URL string `json:"url"`
@@ -132,7 +134,12 @@ func (a *api) revokeLink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.noContent(w, r, a.decks.RevokeLink(r.Context(), actor(r), r.PathValue("id"), id))
+	if err := a.decks.RevokeLink(r.Context(), actor(r), r.PathValue("id"), id); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.count(r, usage.Visibility)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // sharedRead reports whether r is GET /api/shared/<token>, which the API

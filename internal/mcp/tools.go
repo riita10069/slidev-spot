@@ -12,6 +12,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // instructions tell the client's model what the server is for.
@@ -46,6 +47,14 @@ var tools = map[string]tool{
 	"search_decks":   (*Server).searchDecks,
 	"read_deck":      (*Server).readDeck,
 	"set_visibility": (*Server).setVisibility,
+}
+
+// toolKinds is the kind of operation a call of each tool that succeeds is
+// counted as: one read_deck is one open, whatever pages it reads.
+var toolKinds = map[string]string{
+	"search_decks":   usage.Search,
+	"read_deck":      usage.Open,
+	"set_visibility": usage.Visibility,
 }
 
 type toolDef struct {

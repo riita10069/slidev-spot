@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/riita10069/slidev-spot/internal/decks"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // viewsPath records views. It is answered before any credential check
@@ -55,7 +56,15 @@ func (a *api) serveViews(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	a.noContent(w, r, a.views.OpenView(r.Context(), *in.Key))
+	if err := a.views.OpenView(r.Context(), *in.Key); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	// The view key is the credential, so an open is counted under the
+	// screen however the deck was reached (a share link, the decks
+	// origin), at the same point the view is recorded.
+	a.usage.Record(usage.Open, usage.Screen)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // statsJSON is the answer of GET /api/decks/{id}/stats.
