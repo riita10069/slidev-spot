@@ -44,7 +44,8 @@
     "e2e/as.mjs",
     "e2e/session.mjs",
     "e2e/timed.mjs",
-    "e2e/sql.mjs"
+    "e2e/sql.mjs",
+    "manual/versions-and-views.md"
   ],
   "services": [
     {
@@ -252,6 +253,19 @@
       "file": "manual/permissions.md",
       "screenshots": 2,
       "when": "git grep -qiE \"visibility\" -- \"*.go\" \":!*_test.go\" && git grep -qiE \"visibility\" -- \"*.vue\"",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cmd/**"
+      ]
+    },
+    {
+      "name": "versions-and-views",
+      "goal": "Publishing again keeps every earlier version viewable and restorable, and only the owner sees who opened which version and when.",
+      "start": "/",
+      "file": "manual/versions-and-views.md",
+      "screenshots": 2,
+      "when": "git grep -qE '/versions' -- 'internal/*.go' ':!*_test.go' && git grep -qE '/stats' -- 'internal/*.go' ':!*_test.go' && git grep -qiE 'version' -- 'ui/src/*.vue'",
       "touches": [
         "ui/**",
         "internal/**",
