@@ -1,6 +1,6 @@
 {
   "name": "slidev-spot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Publish Slidev decks to a slidev-spot server and search them from the command line",
   "license": "Apache-2.0",

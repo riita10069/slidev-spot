@@ -4,7 +4,7 @@
 
 Self-hosted, single-container home for Slidev decks — share, search and present Markdown slides inside your team.
 
-<img src="docs/assets/badge-release.svg" alt="release: v0.1.0"> <img src="docs/assets/badge-license.svg" alt="license: Apache-2.0"> <img src="docs/assets/badge-image.svg" alt="image: ghcr.io/riita10069/slidev-spot">
+<img src="docs/assets/badge-release.svg" alt="release: v0.2.0"> <img src="docs/assets/badge-license.svg" alt="license: Apache-2.0"> <img src="docs/assets/badge-image.svg" alt="image: ghcr.io/riita10069/slidev-spot">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-list-en-dark.webp">
@@ -195,7 +195,7 @@ You need Docker, and Node.js 22 or later for the CLI.
    From 0.1.0 on, the published image needs no checkout:
 
    ```sh
-   docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.1.0
+   docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.2.0
    ```
 
    Choose your own password (8 to 72 bytes). On its first start, with no admin in the database, slidev-spot creates the admin named by

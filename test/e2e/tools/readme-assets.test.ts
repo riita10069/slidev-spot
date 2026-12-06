@@ -81,7 +81,7 @@ function palette(): Set<string> {
 test('the badges are static SVGs in the UI palette with a generic font and nothing embedded', () => {
   const allowed = palette()
   assert.ok(allowed.has('#4f46e5') && allowed.has('#8b85ff'), 'the palette has both accents')
-  const badges = { license: 'Apache-2.0', release: 'v0.1.0', image: 'ghcr.io/riita10069/slidev-spot' }
+  const badges = { license: 'Apache-2.0', release: 'v0.2.0', image: 'ghcr.io/riita10069/slidev-spot' }
   for (const [name, value] of Object.entries(badges)) {
     const svg = readFileSync(join(repo, assetsDir, `badge-${name}.svg`), 'utf8')
     assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, name)
@@ -100,7 +100,7 @@ const widest: Record<string, number> = {
   license: 43.4,
   'Apache-2.0': 69.7,
   release: 45.6,
-  'v0.1.0': 38.5,
+  'v0.2.0': 38.5,
   image: 38,
   'ghcr.io/riita10069/slidev-spot': 182,
 }
