@@ -3,6 +3,7 @@ package appserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -17,10 +18,10 @@ import (
 type kpiWeek struct {
 	Week           string                      `json:"week"`
 	Start          string                      `json:"start"`
-	DecksPublished int64                       `json:"decks_published"`
-	DecksOpened    int64                       `json:"decks_opened"`
+	DecksPublished int64                       `json:"decksPublished"`
+	DecksOpened    int64                       `json:"decksOpened"`
 	Operations     int64                       `json:"operations"`
-	Share          *float64                    `json:"ai_client_operation_share"`
+	Share          *float64                    `json:"aiClientOperationShare"`
 	Counts         map[string]map[string]int64 `json:"counts"`
 }
 
@@ -35,6 +36,54 @@ func kpis(t *testing.T, r reply) []kpiWeek {
 		t.Fatalf("body %s: %v", r.body, err)
 	}
 	return out.Weeks
+}
+
+// kpiWeekKeys is every key of a week of GET /api/admin/kpis, sorted.
+var kpiWeekKeys = []string{"aiClientOperationShare", "counts", "decksOpened", "decksPublished", "operations", "start", "week"}
+
+// checkKPIKeys checks the key names of a GET /api/admin/kpis body, which
+// decoding into kpiWeek cannot (encoding/json ignores the case of keys):
+// only "weeks" at the top, exactly kpiWeekKeys in each week, and camelCase
+// (no '_') everywhere, the counts included.
+func checkKPIKeys(t *testing.T, body string) {
+	t.Helper()
+	var top map[string]any
+	if err := json.Unmarshal([]byte(body), &top); err != nil {
+		t.Fatalf("body %s: %v", body, err)
+	}
+	if keys := slices.Sorted(maps.Keys(top)); !slices.Equal(keys, []string{"weeks"}) {
+		t.Errorf("top-level keys %v, want [weeks]", keys)
+	}
+	weeks, ok := top["weeks"].([]any)
+	if !ok || len(weeks) == 0 {
+		t.Fatalf("weeks = %v, want a list of weeks", top["weeks"])
+	}
+	for i, w := range weeks {
+		week, ok := w.(map[string]any)
+		if !ok {
+			t.Fatalf("week %d = %v, want an object", i, w)
+		}
+		if keys := slices.Sorted(maps.Keys(week)); !slices.Equal(keys, kpiWeekKeys) {
+			t.Errorf("week %d keys %v, want %v", i, keys, kpiWeekKeys)
+		}
+	}
+	var walk func(path string, v any)
+	walk = func(path string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, child := range v {
+				if strings.Contains(k, "_") {
+					t.Errorf("key %q at %s has '_', want camelCase", k, path)
+				}
+				walk(path+"."+k, child)
+			}
+		case []any:
+			for i, child := range v {
+				walk(fmt.Sprintf("%s[%d]", path, i), child)
+			}
+		}
+	}
+	walk("$", top)
 }
 
 // countIntoStore makes f count into its own store, as the server does.
@@ -145,7 +194,8 @@ func TestKPIsWeeks(t *testing.T) {
 		}
 	}
 	r := f.send("GET", "/api/admin/kpis?weeks=1", nil, admin)
-	if !strings.Contains(r.body, `"ai_client_operation_share":null`) {
+	checkKPIKeys(t, r.body)
+	if !strings.Contains(r.body, `"aiClientOperationShare":null`) {
 		t.Errorf("empty week = %s, want the share null", r.body)
 	}
 
@@ -176,7 +226,9 @@ func TestKPIsCounts(t *testing.T) {
 	want(t, f.send("GET", "/api/decks?q=One", nil, aliceSession), http.StatusOK, "")
 	f.openView(viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, aliceSession)), aliceSession)
 
-	weeks := kpis(t, f.send("GET", "/api/admin/kpis?weeks=2", nil, admin))
+	r := f.send("GET", "/api/admin/kpis?weeks=2", nil, admin)
+	checkKPIKeys(t, r.body)
+	weeks := kpis(t, r)
 	if len(weeks) != 2 {
 		t.Fatalf("%d weeks, want 2", len(weeks))
 	}

@@ -23,10 +23,10 @@ const kpiFlushTimeout = 2 * time.Second
 type kpiWeekJSON struct {
 	Week           string                      `json:"week"`
 	Start          string                      `json:"start"` // the Monday, YYYY-MM-DD in UTC
-	DecksPublished int64                       `json:"decks_published"`
-	DecksOpened    int64                       `json:"decks_opened"`
+	DecksPublished int64                       `json:"decksPublished"`
+	DecksOpened    int64                       `json:"decksOpened"`
 	Operations     int64                       `json:"operations"`
-	Share          *float64                    `json:"ai_client_operation_share"` // null when no operations
+	Share          *float64                    `json:"aiClientOperationShare"` // null when no operations
 	Counts         map[string]map[string]int64 `json:"counts"`
 }
 
