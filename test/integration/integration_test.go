@@ -52,10 +52,7 @@ func TestProduct(t *testing.T) {
 		t.Fatalf("%s is missing; run make test-integration, which builds it: %v", bin, err)
 	}
 
-	appPort, decksPort := freePort(t), freePort(t)
-	for appPort == decksPort {
-		decksPort = freePort(t)
-	}
+	appPort, decksPort := freePorts(t)
 	// Not created yet: the product must create it.
 	dataDir := filepath.Join(t.TempDir(), "data")
 	keptFiles, env := newDeckFiles(t, dataDir)
@@ -1047,13 +1044,13 @@ func TestStartWithoutAdminPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := freePort(t)
+	port, decksPort := freePorts(t)
 	dataDir := filepath.Join(t.TempDir(), "data")
 	_, env := newDeckFiles(t, dataDir)
 	cmd := exec.Command(bin)
 	cmd.Env = append(env,
 		"PORT="+strconv.Itoa(port),
-		"DECKS_PORT="+strconv.Itoa(freePort(t)),
+		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"ADMIN_USERNAME=admin",
 		"ADMIN_PASSWORD=",
 	)
@@ -1107,6 +1104,23 @@ func freePort(t *testing.T) int {
 	}
 	defer ln.Close()
 	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// freePorts returns two different free ports, for PORT and DECKS_PORT: both
+// are held open while they are chosen, as the kernel may hand out a port
+// again as soon as it is closed.
+func freePorts(t *testing.T) (int, int) {
+	t.Helper()
+	var ports [2]int
+	for i := range ports {
+		ln, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		ports[i] = ln.Addr().(*net.TCPAddr).Port
+	}
+	return ports[0], ports[1]
 }
 
 // waitHealthy polls url until it answers 200 with body "ok", failing if the

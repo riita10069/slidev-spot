@@ -277,10 +277,11 @@ func refusedStart(t *testing.T, vars ...string) string {
 		t.Fatal(err)
 	}
 	dataDir := filepath.Join(t.TempDir(), "data")
+	appPort, decksPort := freePorts(t)
 	cmd := exec.Command(bin)
 	cmd.Env = append(productEnv(dataDir),
-		"PORT="+strconv.Itoa(freePort(t)),
-		"DECKS_PORT="+strconv.Itoa(freePort(t)),
+		"PORT="+strconv.Itoa(appPort),
+		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"ADMIN_USERNAME=admin",
 		"ADMIN_PASSWORD="+adminPassword,
 	)

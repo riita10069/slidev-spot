@@ -168,10 +168,7 @@ func startProduct(t *testing.T, issuer string) *product {
 	if err != nil {
 		t.Fatal(err)
 	}
-	appPort, decksPort := freePort(t), freePort(t)
-	for appPort == decksPort {
-		decksPort = freePort(t)
-	}
+	appPort, decksPort := freePorts(t)
 	app := "http://127.0.0.1:" + strconv.Itoa(appPort)
 	decks := "http://127.0.0.1:" + strconv.Itoa(decksPort)
 	dataDir := filepath.Join(t.TempDir(), "data")
@@ -434,10 +431,11 @@ func TestStartWithPartialOIDC(t *testing.T) {
 	}
 	dataDir := filepath.Join(t.TempDir(), "data")
 	_, env := newDeckFiles(t, dataDir)
+	appPort, decksPort := freePorts(t)
 	cmd := exec.Command(bin)
 	cmd.Env = append(env,
-		"PORT="+strconv.Itoa(freePort(t)),
-		"DECKS_PORT="+strconv.Itoa(freePort(t)),
+		"PORT="+strconv.Itoa(appPort),
+		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"ADMIN_USERNAME=admin",
 		"ADMIN_PASSWORD="+adminPassword,
 		"OIDC_ISSUER=http://127.0.0.1:1",
