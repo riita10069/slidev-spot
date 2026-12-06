@@ -19,7 +19,7 @@ computing gzip size...
 ../internal/web/dist/assets/AdminPage-BPw4wPDf.js         19.03 kB │ gzip:  6.07 kB
 ../internal/web/dist/assets/index-Cd2NwmrB.js            188.84 kB │ gzip: 65.44 kB
 
-✓ built in 490ms
+✓ built in 502ms
 npm --prefix cli run build
 
 > slidev-spot@0.1.0 build
@@ -29,20 +29,20 @@ cd cli && tgz=$(npm pack --silent --pack-destination ../internal/web/cli) && \
 	mv "../internal/web/cli/$tgz" ../internal/web/cli/slidev-spot.tgz
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
 == integration sqlite/volume: env INTEGRATION_DB=sqlite INTEGRATION_FILES=volume go test -count=1 -tags integration ./test/integration/...
-ok  	github.com/riita10069/slidev-spot/test/integration	12.758s
-== integration sqlite/volume: 25 s
+ok  	github.com/riita10069/slidev-spot/test/integration	12.205s
+== integration sqlite/volume: 13 s
 == integration postgres/volume: env INTEGRATION_DB=postgres INTEGRATION_FILES=volume go test -count=1 -tags integration ./test/integration/...
-ok  	github.com/riita10069/slidev-spot/test/integration	13.835s
-== integration postgres/volume: 14 s
+ok  	github.com/riita10069/slidev-spot/test/integration	12.946s
+== integration postgres/volume: 13 s
 == integration sqlite/s3: env INTEGRATION_DB=sqlite INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...
-ok  	github.com/riita10069/slidev-spot/test/integration	12.684s
-== integration sqlite/s3: 14 s
+ok  	github.com/riita10069/slidev-spot/test/integration	12.599s
+== integration sqlite/s3: 13 s
 == integration postgres/s3: env INTEGRATION_DB=postgres INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...
-ok  	github.com/riita10069/slidev-spot/test/integration	13.630s
+ok  	github.com/riita10069/slidev-spot/test/integration	13.390s
 == integration postgres/s3: 14 s
 == PostgreSQL store: go test -count=1 -tags integration ./internal/store/postgres/...
-ok  	github.com/riita10069/slidev-spot/internal/store/postgres	6.380s
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	5.851s
 == PostgreSQL store: 6 s
 == S3 deck files: go test -count=1 -tags integration ./internal/store/s3/...
-ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.034s
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.037s
 == S3 deck files: 1 s

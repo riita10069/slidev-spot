@@ -1,4 +1,4 @@
-time=2026-12-06T08:14:01.324Z level=INFO msg="shutting down"
+time=2026-12-06T09:11:14.558Z level=INFO msg="shutting down"
 npm --prefix ui run build
 
 > slidev-spot-ui@0.0.0 build
@@ -20,7 +20,7 @@ computing gzip size...
 ../internal/web/dist/assets/AdminPage-BPw4wPDf.js         19.03 kB │ gzip:  6.07 kB
 ../internal/web/dist/assets/index-Cd2NwmrB.js            188.84 kB │ gzip: 65.44 kB
 
-✓ built in 516ms
+✓ built in 521ms
 npm --prefix cli run build
 
 > slidev-spot@0.1.0 build
@@ -30,9 +30,5 @@ cd cli && tgz=$(npm pack --silent --pack-destination ../internal/web/cli) && \
 	mv "../internal/web/cli/$tgz" ../internal/web/cli/slidev-spot.tgz
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
 exec ./bin/slidev-spot
-time=2026-12-06T08:14:04.091Z level=INFO msg="created the first admin" username=admin
-time=2026-12-06T08:14:04.092Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/slidev-spot-data database=sqlite files=volume oidc_issuer=http://127.0.0.1:4180 startup_ms=351
-time=2026-12-06T08:14:05.526Z level=INFO msg=request method=GET path=/ status=302 ms=0
-time=2026-12-06T08:14:05.530Z level=INFO msg=request method=GET path=/signin status=200 ms=0
-time=2026-12-06T08:14:05.555Z level=INFO msg=request method=GET path=/assets/index-Cd2NwmrB.js status=200 ms=3
-time=2026-12-06T08:14:05.562Z level=INFO msg=request method=GET path=/assets/index-txl72PgU.css status=200 ms=0
+time=2026-12-06T09:11:17.314Z level=INFO msg="created the first admin" username=admin
+time=2026-12-06T09:11:17.315Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/slidev-spot-data database=sqlite files=volume oidc_issuer=http://127.0.0.1:4180 startup_ms=361
