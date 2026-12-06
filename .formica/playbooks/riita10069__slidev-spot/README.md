@@ -135,6 +135,26 @@ keep-data
 
 たとえば、検索の索引ができる前に上げた資料は、publish で上げ、sql で索引の行を消し、keep-data を呼んで relaunch すると作れる。起動し直したあとの検索で、その資料が見つかるかを見る。
 
+## 前の版から上げる
+
+版を出す Issue と、migration に触る Issue では、前の版のデータのまま新しい版が起動し、前のデータが見えることを確かめる。sandbox には前の版の tag もコンテナも無いので、前の版が作ったデータディレクトリを `data/<版>-data.tgz.b64` に持つ。
+
+| データ | 作り方 | 中身 |
+|---|---|---|
+| v0.1.0 | v0.1.0 の tag (9b1ec3f) を build したバイナリを rig と同じ環境変数で起こし、publish の probe で上げた | admin と、admin の sales-pitch (版 1 と版 2、見せる範囲は private)。design-review は大きいので入れていない |
+
+```
+old-data v0.1.0
+```
+
+old-data は $DATA_DIR をそのデータに置き換え、keep-data と同じ印を置く。続けてブラウザの open に relaunch: true を付けて作業ツリーの本体を起こし直すと、前の版のデータのまま新しい版が起動する。確かめるのは、起動して `/healthz` が 200 を返すこと、admin (rig の ADMIN_PASSWORD) で名乗れること、`as admin GET /api/decks` に sales-pitch が出て版が二つあること、その資料が開けること。
+
+版を出したら、その版のデータを人がこの形で足す。次の版の Issue が、一つ前の版から上がることを確かめられるように。
+
+## CLI の版
+
+CLI に `--version` は無い。CLI の版は、本体が `/cli/slidev-spot.tgz` で配る package の package.json の version で、cli-version の probe が `CLI_VERSION 0.2.0` の形で一行に書く。版を上げる Issue の scenario は、この probe で版を見る。
+
 ## 更新の決まり
 
 機能が増えたら、その機能を確かめる段を rig の playbook と explore に足す。足すのは人で、formica の Issue か PR のレビューで頼まれたら、同じ週のうちに足す。確かめ方が書かれていない機能は、まだ出来ていないものとして扱う。

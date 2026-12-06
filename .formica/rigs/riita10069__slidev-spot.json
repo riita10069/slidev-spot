@@ -46,7 +46,8 @@
     "e2e/timed.mjs",
     "e2e/sql.mjs",
     "manual/versions-and-views.md",
-    "manual/admin-usage.md"
+    "manual/admin-usage.md",
+    "data/v0.1.0-data.tgz.b64"
   ],
   "services": [
     {
@@ -131,6 +132,12 @@
       "timeoutSeconds": 300
     },
     {
+      "name": "cli-version",
+      "kind": "exec",
+      "command": "curl -sf \"$BASE/cli/slidev-spot.tgz\" | tar -xzOf - package/package.json | node -e 'let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>console.log(\"CLI_VERSION \"+JSON.parse(s).version))'",
+      "timeoutSeconds": 60
+    },
+    {
       "name": "measure",
       "kind": "exec",
       "command": "sh \"$FORMICA_PLAYBOOK/e2e/measure.sh\" \"$BASE\"",
@@ -171,6 +178,12 @@
       "kind": "exec",
       "command": "mkdir -p \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"the next relaunch keeps $DATA_DIR\"",
       "timeoutSeconds": 10
+    },
+    {
+      "name": "old-data",
+      "kind": "exec",
+      "command": "f=\"$FORMICA_PLAYBOOK/data/{0}-data.tgz.b64\"; [ -f \"$f\" ] || { echo \"old-data probe: no data for {0}\" >&2; exit 2; }; rm -rf \"$DATA_DIR\" && mkdir -p \"$DATA_DIR\" && base64 -d \"$f\" | tar -xzf - -C \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"OLD_DATA {0} ready; open with relaunch: true\"",
+      "timeoutSeconds": 60
     }
   ],
   "playbook": [
