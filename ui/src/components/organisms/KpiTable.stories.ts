@@ -2,8 +2,9 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { busyKpiWeeks, emptyKpiWeeks, kpiWeeks } from '../../test/admin-fixtures'
 import KpiTable from './KpiTable.vue'
 
-// Twelve weeks of usage, as an admin sees them; a narrow screen scrolls the
-// table sideways and keeps the week in view.
+// Twelve weeks of usage, as an admin sees them: five columns, the newest
+// week with operations opened at its counts by kind; a phone shows a card
+// a week.
 const meta = {
   title: 'Organisms/KpiTable',
   component: KpiTable,
@@ -24,8 +25,8 @@ export const Dark: Story = { globals: { theme: 'dark' } }
 
 export const Mobile: Story = { globals: { viewport: { value: 'mobile1' } } }
 
-// Japanese labels are longer than the cells: they stay on one line and the
-// table scrolls.
+// Japanese labels are longer than the cells: the headers wrap between
+// words, the counts stay on one line.
 export const LongJapaneseLabels: Story = { globals: { locale: 'ja' } }
 
 export const JapaneseDarkMobile: Story = { globals: { locale: 'ja', theme: 'dark', viewport: { value: 'mobile1' } } }

@@ -102,7 +102,7 @@ export const ja: Messages = {
   'admin.tab.kpis': '利用状況',
   'admin.kpis.title': '週ごとの利用状況',
   'admin.kpis.lead':
-    '人と AI が slidev-spot をどう使ったかを、新しい週から並べます。週は月曜に始まります（UTC）。残すのは回数だけで、名前、資料、検索した言葉は残しません。',
+    '人と AI が slidev-spot をどう使ったかを、新しい週から並べます。週は月曜に始まります（UTC）。残すのは回数だけで、名前、資料、検索した言葉は残しません。週を押すと、その週の操作を種類ごとに、画面・CLI・MCP に分けて見られます。',
   'admin.kpis.failed': '利用状況を読み込めませんでした。',
   'admin.kpis.caption': '週ごとの操作の回数（新しい週から）',
   'admin.kpis.week': '週',
@@ -111,6 +111,8 @@ export const ja: Messages = {
   'admin.kpis.decksOpened': '開かれた回数',
   'admin.kpis.share': 'AI クライアントの割合',
   'admin.kpis.operations': '操作の合計',
+  'admin.kpis.byKind': '種類ごとの操作',
+  'admin.kpis.byKindOf': '{week} の週の、種類ごとの操作',
   'admin.kpis.kind.publish': '置く',
   'admin.kpis.kind.open': '開く',
   'admin.kpis.kind.search': '検索',

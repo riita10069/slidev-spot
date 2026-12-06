@@ -97,7 +97,7 @@ An AI assistant signs in with OAuth and searches, reads and shares the decks you
 
 ### Usage for admins
 
-The **Usage** tab of the admin screen counts, week by week, how decks are published, opened, searched, shared and restored, and through which door.
+The **Usage** tab of the admin screen counts, week by week, how decks are published, opened, searched, shared and restored, and through which door. Each week shows the decks published, the deck openings, the AI client share and the total operations; pressing a week that has operations shows them by kind and by screen, CLI and MCP.
 
 - **Counted**: a publish (a new deck or a new version), an opening, a search, a change of visibility or share links, and a restore, once each when it succeeds.
 - **Entry point**: taken from the credential the server checked, never from what the client says. Anything on `/mcp` is MCP, and so is an OAuth access token on `/api`; a personal `ssp_` token is the CLI; the session cookie, a deck shown from the decks origin in the app, and a share link are the screen.

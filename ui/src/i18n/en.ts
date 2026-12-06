@@ -102,7 +102,7 @@ export const en = {
   'admin.tab.kpis': 'Usage',
   'admin.kpis.title': 'Usage by week',
   'admin.kpis.lead':
-    'How people and AI used slidev-spot, newest week first. Weeks start on Monday, in UTC. Only the counts are kept: no names, decks or search words.',
+    'How people and AI used slidev-spot, newest week first. Weeks start on Monday, in UTC. Only the counts are kept: no names, decks or search words. Press a week for its operations by kind, from the screen, the CLI or MCP.',
   'admin.kpis.failed': 'Could not load the usage.',
   'admin.kpis.caption': 'Operations per week, newest first',
   'admin.kpis.week': 'Week',
@@ -111,6 +111,8 @@ export const en = {
   'admin.kpis.decksOpened': 'Deck openings',
   'admin.kpis.share': 'AI client share',
   'admin.kpis.operations': 'Operations',
+  'admin.kpis.byKind': 'Operations by kind',
+  'admin.kpis.byKindOf': 'Operations by kind, week of {week}',
   'admin.kpis.kind.publish': 'Publish',
   'admin.kpis.kind.open': 'Open',
   'admin.kpis.kind.search': 'Search',

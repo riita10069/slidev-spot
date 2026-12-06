@@ -363,15 +363,15 @@ describe('AdminPage', () => {
       expect(panel.attributes('aria-labelledby')).toBe('admin-tab-kpis')
       expect(app.get('#admin-tab-kpis').attributes('aria-selected')).toBe('true')
       expect(panel.get('h2').text()).toBe('Usage by week')
-      expect(panel.findAll('tbody tr')).toHaveLength(12)
-      expect(panel.get('tbody tr .key').text()).toContain(kpiWeeks[11]!.week)
+      expect(panel.findAll('tbody tr.week-row')).toHaveLength(12)
+      expect(panel.get('tbody tr.week-row .key').text()).toContain(kpiWeeks[11]!.week)
       // Going back and forth does not ask again.
       await app.get('#admin-tab-users').trigger('click')
       expect(app.find('#admin-panel-kpis').exists()).toBe(false)
       expect(app.findAll('li.row .username').map((u) => u.text())).toEqual(['root'])
       await app.get('#admin-tab-kpis').trigger('click')
       await flushPromises()
-      expect(app.findAll('#admin-panel-kpis tbody tr')).toHaveLength(12)
+      expect(app.findAll('#admin-panel-kpis tbody tr.week-row')).toHaveLength(12)
       expect(calls.filter((c) => c.path.startsWith('/api/admin/kpis')).map((c) => `${c.method} ${c.path}`)).toEqual([
         'GET /api/admin/kpis',
       ])
@@ -400,7 +400,7 @@ describe('AdminPage', () => {
       await app.get('button.retry-kpis').trigger('click')
       await flushPromises()
       expect(app.find('#admin-panel-kpis [role="alert"]').exists()).toBe(false)
-      expect(app.findAll('#admin-panel-kpis tbody tr')).toHaveLength(12)
+      expect(app.findAll('#admin-panel-kpis tbody tr.week-row')).toHaveLength(12)
       expect(calls.filter((c) => c.path === '/api/admin/kpis')).toHaveLength(2)
     })
 
@@ -413,7 +413,7 @@ describe('AdminPage', () => {
       expect(app.text()).toContain('Something went wrong. Try again.')
       await app.get('#admin-tab-kpis').trigger('click')
       await flushPromises()
-      expect(app.findAll('#admin-panel-kpis tbody tr')).toHaveLength(12)
+      expect(app.findAll('#admin-panel-kpis tbody tr.week-row')).toHaveLength(12)
     })
 
     it('speaks Japanese', async () => {
