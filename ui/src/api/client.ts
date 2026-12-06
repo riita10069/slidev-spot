@@ -168,6 +168,29 @@ function statsPath(id: string, { version, excludeOwn, tz }: DeckStatsQuery): str
   return `/api/decks/${encodeURIComponent(id)}/stats${query ? `?${query}` : ''}`
 }
 
+// The kinds of operation a KPI week counts (publish is a deck's first
+// version and its later ones together) and the entry points they came
+// through, in the order the server reports them.
+export const kpiKinds = ['publish', 'open', 'search', 'visibility', 'restore', 'delete'] as const
+export type KpiKind = (typeof kpiKinds)[number]
+export const kpiEntries = ['screen', 'cli', 'mcp'] as const
+export type KpiEntry = (typeof kpiEntries)[number]
+
+// One ISO week of usage, for admins: week is "2026-W48", start its Monday
+// (YYYY-MM-DD, UTC). decks_published counts the decks' first versions,
+// decks_opened the openings, operations every kind; the share is the part
+// of the operations that came through the CLI or MCP, null when there were
+// none. counts has every kind and entry, 0 when none happened.
+export interface KpiWeek {
+  week: string
+  start: string
+  decks_published: number
+  decks_opened: number
+  operations: number
+  ai_client_operation_share: number | null
+  counts: Record<KpiKind, Record<KpiEntry, number>>
+}
+
 // What to look for: words in the title, text or tags, and one tag that
 // every result has. Either may be left out or empty.
 export interface DeckQuery {
@@ -309,6 +332,11 @@ export const api = {
     request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}/links/${linkId}`),
   getShared: (token: string) => request<SharedDeck>('GET', `/api/shared/${encodeURIComponent(token)}`),
   getDeckStats: (id: string, query: DeckStatsQuery = {}) => request<DeckStats>('GET', statsPath(id, query)),
+  // The last weeks of usage (1 to 52, the server's 12 when left out),
+  // oldest first and the current week last. Admins only.
+  getKpis: async (weeks?: number) =>
+    (await request<{ weeks: KpiWeek[] }>('GET', `/api/admin/kpis${weeks === undefined ? '' : `?weeks=${weeks}`}`))
+      .weeks,
   recordView,
 }
 

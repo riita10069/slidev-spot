@@ -23,6 +23,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/oauth"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // Path is where the server is mounted, and ResourceMetadataPath where its
@@ -50,10 +51,11 @@ const (
 // Options are what the server serves from.
 type Options struct {
 	Decks     *decks.Service
-	Users     *auth.Service  // the user behind a token
-	OAuth     *oauth.Service // checks the access tokens
-	PublicURL string         // the app origin, for deck URLs and the metadata URL
-	Log       *slog.Logger   // nil discards
+	Users     *auth.Service   // the user behind a token
+	OAuth     *oauth.Service  // checks the access tokens
+	PublicURL string          // the app origin, for deck URLs and the metadata URL
+	Log       *slog.Logger    // nil discards
+	Usage     *usage.Recorder // counts the tool calls that succeed; nil counts nothing
 }
 
 // Server serves POST /mcp.
@@ -65,6 +67,7 @@ type Server struct {
 	origin    string // PUBLIC_URL as scheme://host:port
 	challenge string // the WWW-Authenticate value of a 401 without a token
 	log       *slog.Logger
+	usage     *usage.Recorder
 }
 
 // New returns the server.
@@ -83,6 +86,7 @@ func New(o Options) *Server {
 		origin:    origin,
 		challenge: `Bearer resource_metadata="` + publicURL + ResourceMetadataPath + `", scope="` + oauth.Scope + `"`,
 		log:       log,
+		usage:     o.Usage,
 	}
 }
 
@@ -323,6 +327,11 @@ func (s *Server) call(ctx context.Context, user identity.User, method string, pa
 		if err != nil {
 			s.log.Error("mcp tool failed", "tool", *p.Name, "user", user.ID, "err", err)
 			return nil, &rpcError{codeInternal, "Internal error."}
+		}
+		if !res.IsError {
+			// Through /mcp, whatever the token; nothing of the call
+			// but its kind is counted.
+			s.usage.Record(toolKinds[*p.Name], usage.MCP)
 		}
 		return res, nil
 	}

@@ -1,9 +1,11 @@
-import type { Group, User } from '../api/client'
+import type { Group, KpiWeek, User } from '../api/client'
+import { kpiWeeks } from './admin-fixtures'
 
 // fakeAdminFetch is an in-memory admin API with the server's rules (taken
 // names, the last admin, read-only IdP groups), for stories that should work when clicked. It
-// answers like fetch and keeps its own copy of the data.
-export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof fetch {
+// answers like fetch and keeps its own copy of the data. GET /api/admin/kpis
+// answers the last ?weeks (default 12) of kpis.
+export function fakeAdminFetch(me: User, users: User[], groups: Group[], kpis: KpiWeek[] = kpiWeeks): typeof fetch {
   const us = users.map((u) => ({ ...u }))
   const gs = groups.map((g) => ({ ...g, members: [...g.members] }))
   let next = 100
@@ -23,6 +25,11 @@ export function fakeAdminFetch(me: User, users: User[], groups: Group[]): typeof
     if (method === 'DELETE' && path === '/api/session') return reply(204)
     if (method === 'GET' && path === '/api/admin/users') return reply(200, { users: us })
     if (method === 'GET' && path === '/api/admin/groups') return reply(200, { groups: gs })
+    if (method === 'GET' && (m = path.match(/^\/api\/admin\/kpis(?:\?weeks=(\d{1,2}))?$/))) {
+      const n = m[1] === undefined ? 12 : Number(m[1])
+      if (n < 1 || n > 52) return fail(400, 'invalid_request')
+      return reply(200, { weeks: kpis.slice(-n) })
+    }
     if (method === 'POST' && path === '/api/admin/users') {
       const username = (body.username ?? '').trim().toLowerCase()
       if (!/^[a-z0-9._-]{1,64}$/.test(username)) return fail(400, 'invalid_username')

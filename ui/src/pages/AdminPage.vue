@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { adminErrorKey, api, ApiError, type Group, type Role, type User } from '../api/client'
+import { adminErrorKey, api, ApiError, type Group, type KpiWeek, type Role, type User } from '../api/client'
+import AppButton from '../components/atoms/AppButton.vue'
 import AppHeading from '../components/atoms/AppHeading.vue'
 import FormError from '../components/atoms/FormError.vue'
 import StatusMessage from '../components/atoms/StatusMessage.vue'
@@ -9,6 +10,7 @@ import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
 import GroupCreateForm from '../components/organisms/GroupCreateForm.vue'
 import GroupList from '../components/organisms/GroupList.vue'
+import KpiTable from '../components/organisms/KpiTable.vue'
 import UserCreateForm from '../components/organisms/UserCreateForm.vue'
 import UserList from '../components/organisms/UserList.vue'
 import PageLayout from '../components/templates/PageLayout.vue'
@@ -16,9 +18,11 @@ import { useI18n } from '../i18n'
 import type { MessageKey } from '../i18n/en'
 import { currentUser, useSignOut } from '../session'
 
-// The admin screen: users on one tab, groups on the other. Every change
-// goes to the API and then shows what happened in one line under the tabs.
-type Tab = 'users' | 'groups'
+// The admin screen: users on one tab, groups on the next, the weekly usage
+// on the last. Every change goes to the API and then shows what happened in
+// one line under the tabs. The usage is asked for only when its tab is
+// first opened (and again after a failure), never with the lists.
+type Tab = 'users' | 'groups' | 'kpis'
 
 const { t } = useI18n()
 const { signingOut, signOutFailed, signOut } = useSignOut()
@@ -27,6 +31,7 @@ const tab = ref<Tab>('users')
 const tabs = computed(() => [
   { value: 'users' as const, label: t('admin.tab.users') },
   { value: 'groups' as const, label: t('admin.tab.groups') },
+  { value: 'kpis' as const, label: t('admin.tab.kpis') },
 ])
 
 const users = ref<User[]>([])
@@ -54,6 +59,19 @@ async function busy(list: typeof pendingUsers, id: number, run: () => Promise<vo
 async function focus(id: string) {
   await nextTick()
   document.getElementById(id)?.focus()
+}
+
+const kpis = ref<KpiWeek[]>([])
+const kpiState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+
+async function loadKpis() {
+  kpiState.value = 'loading'
+  try {
+    kpis.value = await api.getKpis()
+    kpiState.value = 'ready'
+  } catch {
+    kpiState.value = 'failed'
+  }
 }
 
 const userForm = ref<InstanceType<typeof UserCreateForm> | null>(null)
@@ -101,6 +119,7 @@ async function failed(err: unknown) {
 function switchTab(next: Tab) {
   tab.value = next
   notice.value = null
+  if (next === 'kpis' && (kpiState.value === 'idle' || kpiState.value === 'failed')) void loadKpis()
 }
 
 async function createUser(username: string, password: string, role: Role) {
@@ -228,7 +247,24 @@ async function removeMember(group: Group, user: User) {
         <FormError v-else-if="notice" :key="notice.text">{{ notice.text }}</FormError>
       </Transition>
     </div>
-    <p v-if="loading" class="loading">{{ t('admin.loading') }}</p>
+    <section
+      v-if="tab === 'kpis'"
+      id="admin-panel-kpis"
+      class="kpis"
+      role="tabpanel"
+      aria-labelledby="admin-tab-kpis"
+      :aria-busy="kpiState === 'loading'"
+    >
+      <AppHeading id="admin-kpis-title" :level="2" size="lg">{{ t('admin.kpis.title') }}</AppHeading>
+      <p class="kpis-lead">{{ t('admin.kpis.lead') }}</p>
+      <p v-if="kpiState === 'loading'" class="loading" role="status">{{ t('admin.loading') }}</p>
+      <div v-else-if="kpiState === 'failed'" class="failed">
+        <FormError>{{ t('admin.kpis.failed') }}</FormError>
+        <AppButton variant="secondary" class="retry-kpis" @click="loadKpis">{{ t('deck.retry') }}</AppButton>
+      </div>
+      <KpiTable v-else-if="kpiState === 'ready'" :weeks="kpis" />
+    </section>
+    <p v-else-if="loading" class="loading">{{ t('admin.loading') }}</p>
     <FormError v-else-if="loadFailed">{{ t('error.generic') }}</FormError>
     <template v-else>
       <section
@@ -301,6 +337,23 @@ async function removeMember(group: Group, user: User) {
 }
 .loading {
   color: var(--color-text-subtle);
+}
+.kpis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.kpis-lead {
+  max-width: 48rem;
+  margin-top: calc(-1 * var(--space-2));
+  color: var(--color-text-muted);
+}
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
 }
 /* The list is the main thing; the form sits beside it on wide screens and
    above it on narrow ones. */

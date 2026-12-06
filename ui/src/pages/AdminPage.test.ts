@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import App from '../App.vue'
 import { createAppRouter } from '../router'
 import { currentUser } from '../session'
-import { aiko, aikoSSO, kenji, root } from '../test/admin-fixtures'
+import { aiko, aikoSSO, emptyKpiWeeks, kenji, kpiWeeks, root } from '../test/admin-fixtures'
 import { apiError, json, mockFetch } from '../test/fetch'
 
 const noContent = () => new Response(null, { status: 204 })
@@ -343,5 +343,87 @@ describe('AdminPage', () => {
     expect(app.get('.notice [role="alert"]').text()).toBe(
       'This group comes from the identity provider and cannot be changed here.',
     )
+  })
+
+  describe('usage tab', () => {
+    const lists = {
+      'GET /api/admin/users': () => json(200, { users: [root] }),
+      'GET /api/admin/groups': () => json(200, { groups: [] }),
+    }
+
+    it('asks for the usage only when its tab is first opened', async () => {
+      const { calls, app: a } = await admin({ ...lists, 'GET /api/admin/kpis': () => json(200, { weeks: kpiWeeks }) })
+      app = a
+      expect(app.findAll('[role="tab"]').map((t) => t.text())).toEqual(['Users', 'Groups', 'Usage'])
+      expect(calls.some((c) => c.path.startsWith('/api/admin/kpis'))).toBe(false)
+      await app.get('#admin-tab-kpis').trigger('click')
+      expect(app.get('#admin-panel-kpis .loading').text()).toBe('Loading…')
+      await flushPromises()
+      const panel = app.get('#admin-panel-kpis')
+      expect(panel.attributes('aria-labelledby')).toBe('admin-tab-kpis')
+      expect(app.get('#admin-tab-kpis').attributes('aria-selected')).toBe('true')
+      expect(panel.get('h2').text()).toBe('Usage by week')
+      expect(panel.findAll('tbody tr.week-row')).toHaveLength(12)
+      expect(panel.get('tbody tr.week-row .key').text()).toContain(kpiWeeks[11]!.week)
+      // Going back and forth does not ask again.
+      await app.get('#admin-tab-users').trigger('click')
+      expect(app.find('#admin-panel-kpis').exists()).toBe(false)
+      expect(app.findAll('li.row .username').map((u) => u.text())).toEqual(['root'])
+      await app.get('#admin-tab-kpis').trigger('click')
+      await flushPromises()
+      expect(app.findAll('#admin-panel-kpis tbody tr.week-row')).toHaveLength(12)
+      expect(calls.filter((c) => c.path.startsWith('/api/admin/kpis')).map((c) => `${c.method} ${c.path}`)).toEqual([
+        'GET /api/admin/kpis',
+      ])
+    })
+
+    it('says nothing was counted on a new instance', async () => {
+      ;({ app } = await admin({ ...lists, 'GET /api/admin/kpis': () => json(200, { weeks: emptyKpiWeeks }) }))
+      await app.get('#admin-tab-kpis').trigger('click')
+      await flushPromises()
+      expect(app.find('#admin-panel-kpis table').exists()).toBe(false)
+      expect(app.get('#admin-panel-kpis .empty-title').text()).toBe('Nothing counted yet.')
+    })
+
+    it('offers a retry when the usage does not load', async () => {
+      let fail = true
+      const { calls, app: a } = await admin({
+        ...lists,
+        'GET /api/admin/kpis': () => (fail ? apiError(500, 'internal') : json(200, { weeks: kpiWeeks })),
+      })
+      app = a
+      await app.get('#admin-tab-kpis').trigger('click')
+      await flushPromises()
+      expect(app.get('#admin-panel-kpis [role="alert"]').text()).toBe('Could not load the usage.')
+      expect(app.find('#admin-panel-kpis table').exists()).toBe(false)
+      fail = false
+      await app.get('button.retry-kpis').trigger('click')
+      await flushPromises()
+      expect(app.find('#admin-panel-kpis [role="alert"]').exists()).toBe(false)
+      expect(app.findAll('#admin-panel-kpis tbody tr.week-row')).toHaveLength(12)
+      expect(calls.filter((c) => c.path === '/api/admin/kpis')).toHaveLength(2)
+    })
+
+    it('shows the usage even when the user list failed to load', async () => {
+      ;({ app } = await admin({
+        'GET /api/admin/users': () => apiError(500, 'internal'),
+        'GET /api/admin/groups': () => json(200, { groups: [] }),
+        'GET /api/admin/kpis': () => json(200, { weeks: kpiWeeks }),
+      }))
+      expect(app.text()).toContain('Something went wrong. Try again.')
+      await app.get('#admin-tab-kpis').trigger('click')
+      await flushPromises()
+      expect(app.findAll('#admin-panel-kpis tbody tr.week-row')).toHaveLength(12)
+    })
+
+    it('speaks Japanese', async () => {
+      document.documentElement.lang = 'ja'
+      ;({ app } = await admin({ ...lists, 'GET /api/admin/kpis': () => json(200, { weeks: kpiWeeks }) }))
+      expect(app.get('#admin-tab-kpis').text()).toBe('利用状況')
+      await app.get('#admin-tab-kpis').trigger('click')
+      await flushPromises()
+      expect(app.get('#admin-panel-kpis h2').text()).toBe('週ごとの利用状況')
+      expect(app.get('#admin-panel-kpis thead th.kpi').text()).toBe('置かれた資料')
+    })
   })
 })

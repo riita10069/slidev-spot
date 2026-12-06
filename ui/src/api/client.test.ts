@@ -132,6 +132,38 @@ describe('admin api', () => {
   it('maps anything else to the generic message', () => {
     expect(adminErrorKey(new Error('boom'))).toBe('error.generic')
   })
+
+  it('asks for the weekly usage, the server\'s default weeks or as many as given', async () => {
+    const week = {
+      week: '2026-W48',
+      start: '2026-11-23',
+      decks_published: 1,
+      decks_opened: 3,
+      operations: 4,
+      ai_client_operation_share: 0.25,
+      counts: {
+        publish: { screen: 0, cli: 1, mcp: 0 },
+        open: { screen: 3, cli: 0, mcp: 0 },
+        search: { screen: 0, cli: 0, mcp: 0 },
+        visibility: { screen: 0, cli: 0, mcp: 0 },
+        restore: { screen: 0, cli: 0, mcp: 0 },
+        delete: { screen: 0, cli: 0, mcp: 0 },
+      },
+    }
+    const calls = mockFetch({
+      'GET /api/admin/kpis': () => json(200, { weeks: [week] }),
+      'GET /api/admin/kpis?weeks=4': () => json(200, { weeks: [{ ...week, ai_client_operation_share: null }] }),
+      'GET /api/admin/kpis?weeks=0': () => apiError(400, 'invalid_request'),
+    })
+    expect(await api.getKpis()).toEqual([week])
+    expect((await api.getKpis(4))[0]!.ai_client_operation_share).toBeNull()
+    await expect(api.getKpis(0)).rejects.toMatchObject({ status: 400, code: 'invalid_request' })
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/admin/kpis',
+      'GET /api/admin/kpis?weeks=4',
+      'GET /api/admin/kpis?weeks=0',
+    ])
+  })
 })
 
 describe('token api', () => {

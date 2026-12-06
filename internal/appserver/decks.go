@@ -13,6 +13,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/auth"
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // maxPublishBytes caps the whole multipart body of a publish; a variable so
@@ -127,6 +128,7 @@ func (a *api) listDecks(w http.ResponseWriter, r *http.Request) {
 			}
 			out[i].Snippet = res.Snippet
 		}
+		a.count(r, usage.Search)
 	}
 	writeJSON(w, http.StatusOK, map[string][]deckJSON{"decks": out})
 }
@@ -262,15 +264,16 @@ func (a *api) publishDeck(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	status := http.StatusOK
+	status, kind := http.StatusOK, usage.PublishVersion
 	if created {
-		status = http.StatusCreated
+		status, kind = http.StatusCreated, usage.PublishNew
 	}
 	out, err := a.toDeckJSON(r.Context(), actor(r), d)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	a.count(r, kind)
 	writeJSON(w, status, out)
 }
 

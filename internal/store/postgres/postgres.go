@@ -205,6 +205,17 @@ var migrations = []string{
 	);
 	CREATE INDEX deck_views_deck_viewed_at ON deck_views (deck_id, viewed_at);
 	CREATE INDEX deck_views_user_id ON deck_views (user_id);`,
+
+	// 2: operation counts, as SQLite's migration 12: one row per ISO week,
+	// kind and entry point, and nothing else; no user, deck, title, query
+	// or IP is stored.
+	`CREATE TABLE operation_counts (
+		week  TEXT COLLATE "C" NOT NULL,
+		kind  TEXT COLLATE "C" NOT NULL,
+		entry TEXT COLLATE "C" NOT NULL,
+		count BIGINT NOT NULL,
+		PRIMARY KEY (week, kind, entry)
+	);`,
 }
 
 // querier is what *sql.DB and *sql.Tx have in common.

@@ -17,6 +17,7 @@ import (
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
 	"github.com/riita10069/slidev-spot/internal/oauth"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // SessionCookie holds the raw session token. It is host-only (no Domain),
@@ -50,10 +51,12 @@ type api struct {
 	publicURL string // PUBLIC_URL without a trailing slash, for deck URLs
 	decksURL  string // DECKS_URL without a trailing slash, for frame URLs
 	grants    *decks.Grants
-	views     *decks.Views   // nil records no views and has no stats
-	oauth     *oauth.Service // nil takes no OAuth access tokens
-	secure    bool           // PUBLIC_URL is https, so the cookie is Secure
-	cookie    string         // SessionCookie, or secureSessionCookie when secure
+	views     *decks.Views    // nil records no views and has no stats
+	oauth     *oauth.Service  // nil takes no OAuth access tokens
+	usage     *usage.Recorder // nil counts nothing
+	kpis      *usage.Service  // nil answers GET /api/admin/kpis 404
+	secure    bool            // PUBLIC_URL is https, so the cookie is Secure
+	cookie    string          // SessionCookie, or secureSessionCookie when secure
 	log       *slog.Logger
 	mux       *http.ServeMux
 }
@@ -69,6 +72,8 @@ func newAPI(o Options, log *slog.Logger) *api {
 		grants:    o.Grants,
 		views:     o.Views,
 		oauth:     o.OAuth,
+		usage:     o.Usage,
+		kpis:      o.KPIs,
 		secure:    strings.HasPrefix(origin, "https://"),
 		cookie:    SessionCookie,
 		log:       log,
@@ -105,6 +110,7 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("POST /api/admin/groups", a.createGroup)
 	m.HandleFunc("DELETE /api/admin/groups/{id}", a.deleteGroup)
 	m.HandleFunc("PUT /api/admin/groups/{id}/members/{userId}", a.addMember)
+	m.HandleFunc("GET /api/admin/kpis", a.getKPIs)
 	m.HandleFunc("DELETE /api/admin/groups/{id}/members/{userId}", a.removeMember)
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")
@@ -113,7 +119,10 @@ func newAPI(o Options, log *slog.Logger) *api {
 	return a
 }
 
-type userKey struct{}
+type (
+	userKey  struct{}
+	entryKey struct{}
+)
 
 func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
@@ -134,6 +143,10 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var (
 		user identity.User
 		err  error
+		// The entry point the operations are counted under, from the
+		// credential that was checked; nothing else the client sends
+		// chooses it.
+		entry = usage.Screen
 	)
 	if _, ok := r.Header["Authorization"]; ok && r.URL.Path != "/api/session" {
 		// A browser never attaches a token by itself, so a token request
@@ -142,11 +155,16 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		raw := bearerToken(r)
 		if a.oauth == nil || strings.HasPrefix(raw, identity.APITokenPrefix) {
 			user, err = a.users.AuthenticateToken(r.Context(), raw)
-		} else if user, err = a.oauthUser(r.Context(), raw); err == nil && !oauthPath(r) {
-			// The same answer for every other path, so an OAuth client
-			// learns nothing about tokens, administration or clients.
-			writeError(w, http.StatusForbidden, "forbidden")
-			return
+			entry = usage.CLI
+		} else {
+			user, err = a.oauthUser(r.Context(), raw)
+			entry = usage.MCP
+			if err == nil && !oauthPath(r) {
+				// The same answer for every other path, so an OAuth client
+				// learns nothing about tokens, administration or clients.
+				writeError(w, http.StatusForbidden, "forbidden")
+				return
+			}
 		}
 	} else {
 		if !safeMethod(r.Method) && !a.writeAllowed(r) {
@@ -174,7 +192,8 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+	ctx := context.WithValue(context.WithValue(r.Context(), userKey{}, user), entryKey{}, entry)
+	a.mux.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // oauthUser returns the user an OAuth access token acts as, when the token
@@ -329,6 +348,18 @@ func (a *api) grantSession(r *http.Request, caller identity.User) string {
 func actor(r *http.Request) identity.User {
 	u, _ := r.Context().Value(userKey{}).(identity.User)
 	return u
+}
+
+// count counts one operation of the kind, through the entry point of the
+// request's credential (see ServeHTTP). The handlers call it once the
+// operation succeeded, right before the 2xx reply; nothing of the user,
+// the deck or the query is counted.
+func (a *api) count(r *http.Request, kind string) {
+	entry, _ := r.Context().Value(entryKey{}).(string)
+	if entry == "" {
+		entry = usage.Screen
+	}
+	a.usage.Record(kind, entry)
 }
 
 func (a *api) signIn(w http.ResponseWriter, r *http.Request) {

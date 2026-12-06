@@ -5,6 +5,7 @@ import (
 
 	"github.com/riita10069/slidev-spot/internal/decks"
 	"github.com/riita10069/slidev-spot/internal/identity"
+	"github.com/riita10069/slidev-spot/internal/usage"
 )
 
 // visibilityJSON is who besides the owner may see a deck: the level and,
@@ -37,7 +38,7 @@ func toDeckGroupJSONs(groups []identity.Group) []deckGroupJSON {
 // getVisibility answers the visibility of the caller's deck; anyone else's
 // deck is a 404, as a missing one.
 func (a *api) getVisibility(w http.ResponseWriter, r *http.Request) {
-	a.writeVisibility(w, r)
+	a.writeVisibility(w, r, "")
 }
 
 // putVisibility sets the visibility of the caller's deck from
@@ -55,14 +56,19 @@ func (a *api) putVisibility(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.writeVisibility(w, r)
+	a.writeVisibility(w, r, usage.Visibility)
 }
 
-func (a *api) writeVisibility(w http.ResponseWriter, r *http.Request) {
+// writeVisibility answers the visibility of the caller's deck, counting
+// the operation of the kind first unless it is "".
+func (a *api) writeVisibility(w http.ResponseWriter, r *http.Request, kind string) {
 	level, groups, err := a.decks.Visibility(r.Context(), actor(r), r.PathValue("id"))
 	if err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	if kind != "" {
+		a.count(r, kind)
 	}
 	writeJSON(w, http.StatusOK, toVisibilityJSON(level, groups))
 }

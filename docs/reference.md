@@ -172,6 +172,7 @@ means that status with that `code`.
 | `POST /api/admin/groups` `{"name"}` | `201` and the group. |
 | `DELETE /api/admin/groups/{id}` | `204`. |
 | `PUT` / `DELETE /api/admin/groups/{id}/members/{userId}` | `204`; both are idempotent. |
+| `GET /api/admin/kpis?weeks=<n>` | The operations of the last `n` weeks; see [Usage counts](#usage-counts). |
 
 Deleting a group from the provider or changing its members answers `409 idp_group`; the next SSO sign-in of its members decides them.
 
@@ -184,6 +185,64 @@ On the app origin, a path with a share link's token is logged without it, as `/s
 A failed SSO sign-in logs one more line, `sso sign-in failed` with its `stage` and a `category` (such as `invalid_state` or `invalid_token`),
 and an unexpected failure (category `internal`, such as a database error) logs the error on a line of its own before it;
 the authorization code, the ID token and the client secret are never logged.
+
+### Usage counts
+
+slidev-spot counts the operations people and AI clients make, per ISO week, kind of operation and entry point, for the **Usage** tab of the admin screen
+and `GET /api/admin/kpis`. A count is all that is stored (the `operation_counts` table): no user, deck ID, title, search words, IP address or user agent.
+
+`GET /api/admin/kpis` is for admins only, with the session cookie or an admin's personal `ssp_` token. A user who is not an admin gets `403 forbidden`,
+as on every admin route, and so does an OAuth access token the API takes (one issued without `resource` or for `PUBLIC_URL/api`), an admin's too;
+one for `PUBLIC_URL/mcp` alone gets `401 invalid_token`, and signed out it is the `401 unauthenticated` of every signed-out path.
+Reading it is not counted.
+
+`weeks` is how many weeks to report, `1` to `52`, `12` without it; anything else (a sign, more than two digits, `0`, `53`, or the parameter twice) is `400 invalid_request`.
+The answer has every one of those weeks, the oldest first and the current week last, with zeros for a week when nothing happened:
+
+```json
+{"weeks":[{"week":"2026-W03","start":"2026-01-12","decks_published":1,"decks_opened":2,"operations":4,"ai_client_operation_share":0.75,
+  "counts":{"publish":{"screen":0,"cli":1,"mcp":0},"open":{"screen":1,"cli":0,"mcp":1},"search":{"screen":0,"cli":0,"mcp":1},
+            "visibility":{"screen":0,"cli":0,"mcp":0},"restore":{"screen":0,"cli":0,"mcp":0},"delete":{"screen":0,"cli":0,"mcp":0}}}]}
+```
+
+| Field | What it is |
+|---|---|
+| `week` | The ISO week in UTC, `YYYY-Www` (the ISO week-numbering year, which can differ from the calendar year around 1 January). |
+| `start` | The week's Monday, `YYYY-MM-DD` in UTC; the week runs from Monday 00:00 UTC to the next Monday. |
+| `decks_published` | New decks: the first versions published that week. A new version of a deck is not a new deck. |
+| `decks_opened` | Openings of decks, not distinct decks: those recorded by `POST /api/views` (`screen`) and the MCP tool `read_deck` (`mcp`). Reading a deck through the API, the CLI's included, is not an opening. |
+| `operations` | Every operation of every kind and entry point that week. |
+| `ai_client_operation_share` | The CLI and MCP operations divided by `operations`, from `0` to `1`; `null` for a week with no operations. |
+| `counts` | The operations by kind (`publish`, `open`, `search`, `visibility`, `restore`, `delete`) and entry point (`screen`, `cli`, `mcp`); every pair is there, `0` included. `publish` counts the new decks and their new versions together. |
+
+The entry point comes from the credential the server checked, never from a header or parameter the client chooses:
+
+| Credential | Entry point |
+|---|---|
+| Anything on `/mcp` (an OAuth access token) | `mcp` |
+| An OAuth access token on `/api` | `mcp` |
+| A personal `ssp_` token on `/api` (the CLI, a script) | `cli` |
+| The session cookie on `/api`, and every opening recorded by `POST /api/views` (the app's deck page and a share link's page; its view key is the credential, so a signed-out viewer of a `public` deck counts too) | `screen` |
+
+An operation is counted once, when it succeeds, right before its `2xx` answer; a refused or failed request is not counted:
+
+| Kind | Route or tool |
+|---|---|
+| `publish` | `POST /api/decks` (a new deck `201` or a new version `200`; only the first counts in `decks_published`) |
+| `open` | `POST /api/views` (`screen`); the MCP tool `read_deck`, once per call whatever pages it reads |
+| `search` | `GET /api/decks` with `q` or `tag` (the CLI's `search` too); the MCP tool `search_decks` |
+| `visibility` | `PUT /api/decks/{id}/visibility`, `POST /api/decks/{id}/links`, `DELETE /api/decks/{id}/links/{linkId}`; the MCP tool `set_visibility` |
+| `restore` | `POST /api/decks/{id}/rollback` |
+| `delete` | Nothing yet: there is no route that deletes a deck, so it stays `0` |
+
+The plain list (`GET /api/decks` without `q` or `tag`), reading a deck or a version (`GET /api/decks/{id}`, `GET /api/decks/{id}/versions/{n}`, `GET /api/shared/{token}`),
+the versions, stats, links and visibility lists, and the requests on the decks origin are not counted; an opening counts only through `POST /api/views` or `read_deck`.
+
+Counting is asynchronous and never fails or slows an operation: counting only puts the count in a queue of 1024 in memory, without waiting, and one
+writer adds the queue to the database. When the queue is full the count is dropped and the writer logs `usage: operation counts dropped` with how many;
+when the database cannot be written it logs `usage: cannot write operation count`. Either way the operation has already succeeded. On shutdown the
+server writes what is still queued for up to 3 seconds. `GET /api/admin/kpis` waits up to 2 seconds for the counts queued before it, so an operation
+made just before is in the answer.
 
 ### Share links
 
@@ -484,7 +543,7 @@ By default, everything slidev-spot keeps is in `DATA_DIR`, so that one directory
 
 ```text
 DATA_DIR/
-  slidev-spot.db               SQLite: users, groups, sessions, token hashes, decks and the grant key
+  slidev-spot.db               SQLite: users, groups, sessions, token hashes, decks, the grant key and the usage counts
   slidev-spot.db-wal, -shm     SQLite's write-ahead log, while the server runs
   decks/
     <deck id>/<content id>/    one directory for each version of the deck
