@@ -11,9 +11,9 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 | deps | Go と画面と CLI の依存をそろえる |
 | test | Go と画面と CLI の単体テスト |
 | storybook | 画面の部品の Storybook を build する |
-| test-integration | 起動した製品に、製品が支える置き場のすべての組み合わせで同じ試験を流す。PostgreSQL と S3 互換を支えるまで (#10) は、SQLite と volume の一つだけでよい。支えたあとは TEST_DATABASE_URL の PostgreSQL と TEST_S3_ENDPOINT の S3 互換 (sandbox では rclone serve s3) も使う |
+| test-integration | 起動した製品に、SQLite と TEST_DATABASE_URL の PostgreSQL、DATA_DIR と TEST_S3_ENDPOINT の S3 互換 (sandbox では rclone serve s3) の四つの組み合わせで同じ試験を流す |
 | run | 本体と資料の origin を、上の環境変数で起動する |
-| (#4 から) bin/slidev-spot token create --user <username> | make build が作るバイナリの命令。その利用者の個人の API token を作り、token だけを一行で書く |
+| bin/slidev-spot token create --user <username> | make build が作るバイナリの命令。その利用者の個人の API token を作り、token だけを一行で書く |
 | image-size | 一行で `<N>MB image` か `<N>MB contents` と書く。docker で Dockerfile から image を作れたら image の大きさ、作れない sandbox では image に入る中身 (バイナリと埋め込んだ画面) の大きさを contents として書く。judge は種類の違う値どうしを比べない |
 
 | 名前 | 中身 |
@@ -29,8 +29,8 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 
 - `GET /healthz` は、起動して要求を受けられるようになったら 200 と `ok` を返す。
 - MCP は `POST /mcp` で、Streamable HTTP の JSON-RPC を受ける。名乗るのは MCP の仕様の OAuth で、`/.well-known/oauth-authorization-server` と `/.well-known/oauth-protected-resource` を出す。
-- CLI は製品のリポジトリの `cli/` にあり、本体が `/cli/slidev-spot.tgz` で配る。npm に出すまで (#11) は `npx <本体の URL>/cli/slidev-spot.tgz publish <dir>` で動かし、素の `npx slidev-spot` は案内しない。npm の registry の同じ名前の別物を取ってしまうから。publish は、そのディレクトリの slides.md を slidev build して、SPA と slides.md を組で上げる。`--prebuilt <dist>` を渡せば build しない。
-- 試験の token は e2e/token.mjs が取る。本体が OAuth の metadata (`/.well-known/oauth-authorization-server`) を出していれば (#7)、twin の IdP の利用者として OAuth で取る。まだ出していなければ、本体のバイナリの `bin/slidev-spot token create --user <username>` で、rig の ADMIN_USERNAME の個人の API token を作る (#4)。この命令は DATA_DIR の data に直に書き、作った token を一行だけ標準出力に書く。人がブラウザを使わずに AI の token を作るのにも使う。
+- CLI は製品のリポジトリの `cli/` にあり、本体が `/cli/slidev-spot.tgz` で配る。v0.1.0 では npm に出さないと決めたので、`npx <本体の URL>/cli/slidev-spot.tgz publish <dir>` で動かし、素の `npx slidev-spot` は案内しない。npm の registry の同じ名前の別物を取ってしまうから。publish は、そのディレクトリの slides.md を slidev build して、SPA と slides.md を組で上げる。`--prebuilt <dist>` を渡せば build しない。
+- 試験の token は e2e/token.mjs が取る。本体が OAuth の metadata (`/.well-known/oauth-authorization-server`) を出していれば、twin の IdP の利用者として OAuth で取る。出していない古い作業ツリーでは、本体のバイナリの `bin/slidev-spot token create --user <username>` で、rig の ADMIN_USERNAME の個人の API token を作る。この命令は DATA_DIR の data に直に書き、作った token を一行だけ標準出力に書く。人がブラウザを使わずに AI の token を作るのにも使う。
 
 ## 段
 
@@ -38,7 +38,7 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 |---|---|---|
 | 単体テスト | 製品のリポジトリの `make test`。Go と画面と CLI の試験。周りの部品を待たずに先に流す | rig の checks の level unit |
 | 部品の目録 | `make storybook` で Storybook が build でき、部品が一つずつ見られる | rig の checks の level unit |
-| 結合テスト | 製品が支える置き場の組み合わせで、同じ試験が通る。#10 までは SQLite と volume、#10 からは SQLite と PostgreSQL、volume と S3 互換の四つ。S3 互換は rclone serve s3 で、path style で名乗る | rig の checks の level integration |
+| 結合テスト | SQLite と PostgreSQL、volume と S3 互換の四つの組み合わせで、同じ試験が通る。S3 互換は rclone serve s3 で、path style で名乗る | rig の checks の level integration |
 | 起動 | DATA_DIR を空にして起動し、`/healthz` が 200 を返すまで待つ。かかった秒数を記録する | rig の launch と e2e/measure.sh |
 | API と MCP の E2E | 起動した製品に HTTP と MCP で問い合わせる | rig の probes の api と mcp |
 | CLI の E2E | playbook の資料を CLI で置き、画面と MCP から同じに見えることを確かめる | rig の probes の cli |
@@ -60,6 +60,7 @@ builder は、まだ作っていない Storybook や画面や共有リンクの 
 | first-visit の charter | CLI (cli/package.json) と画面と、Go のコードの検索 (#5) がある。charter はタグと日本語の検索から資料を辿るので、検索より前の Issue には求めない |
 | share-link の charter | Go に `/s/` の経路があり、画面に共有の操作がある。画面の操作は、名前に Share を含む `.vue` があるか、ui/src の `.vue` か `.ts` が `/s/` の URL を作ることで見る |
 | permissions の charter | Go のコードに閲覧範囲 (visibility) がある |
+| versions-and-views の charter | Go に版の一覧 (`/versions`) と見られ方 (`/stats`) の経路があり、画面に版の表示がある |
 | ai-agent の charter | CLI の package があり、Go に MCP の OAuth の resource metadata と、tools/call を受ける MCP の package があり、その package に探す tool と見せる範囲の tool がある |
 
 unit の check と health の手順は、いつも求める。機能を足す Issue は、その機能の段の `when` が成り立つところまで作る。成り立たない
@@ -72,6 +73,7 @@ tenets の Evaluation の四つを、探索の charter で毎回測る。
 - AI がやり切れるか: manual/ai-agent.md。決めた指示だけで、AI が CLI で置き、MCP で探してページを引用し、見せる範囲を変えられるか。
 - 人の操作の数: manual/first-visit.md と manual/share-link.md。探して開くまでと、共有リンクを作るまでが、それぞれ五回の操作以内か。
 - 権限の漏れ: manual/permissions.md。画面、API、MCP、CLI、資料の origin のどこからも漏れないか。
+- 版と見られ方: manual/versions-and-views.md。置き直しても前の版が残って戻せるか。見られ方が持ち主だけに見え、そこに着くまでが五回の操作以内か。
 - 重さと速さ: e2e/measure.sh。image の大きさ、起動の秒数、資料を開くまでの秒数を記録する。上限は無い。
 - 見た目: manual/design.md。tenets の画面の決まりに合っているか。
 
@@ -87,7 +89,7 @@ tenets の Evaluation の四つを、探索の charter で毎回測る。
 
 `data/oidc-users.json` は twin の IdP の利用者で、sales と engineering と everyone のグループを持つ。
 
-資料のある状態で一覧、検索、tag、権限を確かめるときは、publish の probe で資料を上げる。launch は資料を $DECKS に展開するだけで、本体には上げない。CLI (#27) が無くても動く。
+資料のある状態で一覧、検索、tag、権限を確かめるときは、publish の probe で資料を上げる。launch は資料を $DECKS に展開するだけで、本体には上げない。publish は CLI を通らず、API に直に上げる。
 
 ```
 publish <利用者> <資料> [資料の名前]
@@ -98,7 +100,7 @@ publish u-ben team-theme ben-theme
 
 - 利用者が rig の ADMIN_USERNAME (admin) なら password で、それ以外は twin の IdP の sub (u-aiko、u-ben、u-chika) として SSO で名乗って上げる。権限の確かめでは、見る人と別の人の資料を、その人として上げる。
 - 資料は $DECKS の sales-pitch、design-review、team-theme のどれか。名を変えれば、同じ資料を別の資料として何度でも上げられる。
-- 同じ人が同じ名で上げ直すと、中身を置き換える (200)。新しく作ったときは 201。答えは本体の資料の JSON で、id と url を含む。
+- 同じ人が同じ名で上げ直すと、新しい版を足す (200)。前の版は残る。新しく作ったときは 201。答えは本体の資料の JSON で、id と url を含む。
 
 応答の速さを確かめるときは、timed の probe で、名乗った利用者として GET の時間を測る。一度目は捨て、残りの中央値と最大を出す。
 
