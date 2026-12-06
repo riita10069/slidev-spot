@@ -421,3 +421,4 @@ slidev-spot is licensed under the [Apache License 2.0](LICENSE).
   PostgreSQL and S3, development, the end-to-end tests, and the dependencies and their licenses.
 - [CONTRIBUTING.md](CONTRIBUTING.md): what CI checks, how to run it locally and the rules for tests (English and 日本語).
 - [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md): the notes of the first release.
+- [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md): the notes of release 0.2.0.
