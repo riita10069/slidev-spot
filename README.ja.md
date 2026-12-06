@@ -104,7 +104,7 @@ AI アシスタントは OAuth でログインし、あなたが見られる資�
 - **残さないもの**：ユーザー、資料の ID、題、検索した言葉、IP アドレス。残すのは、ISO の週（UTC）、操作の種類、入り口ごとの回数だけです。
 - **AI クライアントの割合**：その週の操作のうち、CLI と MCP から来たものの割合です。操作の無い週には割合がありません。
 
-管理者は同じ数を `GET /api/admin/kpis` でも読めます。リファレンスの [Usage counts](docs/reference.md#usage-counts) を見てください。
+管理者は同じ数を `GET /api/admin/kpis` でも読めます。週ごとの `decksPublished`、`decksOpened`、`aiClientOperationShare`（`ai_client_operation_share` の KPI）として返ります。リファレンスの [Usage counts](docs/reference.md#usage-counts) を見てください。回数はできる限り数えたもので、少しだけ少なく出ることがあります。
 
 ## 資料が Markdown である理由
 

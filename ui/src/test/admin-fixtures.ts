@@ -55,10 +55,10 @@ function kpiWeek(i: number, newDecks: number, counts: Record<KpiKind, [number, n
   return {
     week: `2026-W${String(37 + i).padStart(2, '0')}`,
     start: kpiStarts[i]!,
-    decks_published: newDecks,
-    decks_opened: counts.open[0] + counts.open[1] + counts.open[2],
+    decksPublished: newDecks,
+    decksOpened: counts.open[0] + counts.open[1] + counts.open[2],
     operations,
-    ai_client_operation_share: operations === 0 ? null : ai / operations,
+    aiClientOperationShare: operations === 0 ? null : ai / operations,
     counts: c,
   }
 }

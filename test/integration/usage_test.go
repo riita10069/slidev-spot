@@ -3,7 +3,9 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,18 +16,63 @@ import (
 // kpiWeek is one week of GET /api/admin/kpis.
 type kpiWeek struct {
 	Week           string                      `json:"week"`
-	DecksPublished int64                       `json:"decks_published"`
-	DecksOpened    int64                       `json:"decks_opened"`
+	Start          string                      `json:"start"`
+	DecksPublished int64                       `json:"decksPublished"`
+	DecksOpened    int64                       `json:"decksOpened"`
 	Operations     int64                       `json:"operations"`
-	Share          *float64                    `json:"ai_client_operation_share"`
+	Share          *float64                    `json:"aiClientOperationShare"`
 	Counts         map[string]map[string]int64 `json:"counts"`
 }
 
+// kpiWeekKeys is every key of a week of GET /api/admin/kpis, sorted.
+var kpiWeekKeys = []string{"aiClientOperationShare", "counts", "decksOpened", "decksPublished", "operations", "start", "week"}
+
 // currentWeek is the current week of the KPIs, as the admin reads them.
+// It also checks the key names of the raw reply, which decoding into
+// kpiWeek cannot (encoding/json ignores the case of keys): only "weeks" at
+// the top, exactly kpiWeekKeys in the week, and no '_' in any key.
 func (p *product) currentWeek(t *testing.T, admin map[string]string) kpiWeek {
 	t.Helper()
-	var got struct{ Weeks []kpiWeek }
-	p.sendJSON(t, admin, "GET", "/api/admin/kpis?weeks=1", "", http.StatusOK, &got)
+	var raw json.RawMessage
+	p.sendJSON(t, admin, "GET", "/api/admin/kpis?weeks=1", "", http.StatusOK, &raw)
+	var top map[string]any
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("GET /api/admin/kpis?weeks=1 = %s: %v", raw, err)
+	}
+	if keys := slices.Sorted(maps.Keys(top)); !slices.Equal(keys, []string{"weeks"}) {
+		t.Errorf("GET /api/admin/kpis?weeks=1: top-level keys %v, want [weeks]", keys)
+	}
+	if weeks, ok := top["weeks"].([]any); ok && len(weeks) == 1 {
+		if week, ok := weeks[0].(map[string]any); !ok {
+			t.Errorf("GET /api/admin/kpis?weeks=1: week %v, want an object", weeks[0])
+		} else if keys := slices.Sorted(maps.Keys(week)); !slices.Equal(keys, kpiWeekKeys) {
+			t.Errorf("GET /api/admin/kpis?weeks=1: week keys %v, want %v", keys, kpiWeekKeys)
+		}
+	}
+	var walk func(path string, v any)
+	walk = func(path string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, child := range v {
+				if strings.Contains(k, "_") {
+					t.Errorf("GET /api/admin/kpis?weeks=1: key %q at %s has '_', want camelCase", k, path)
+				}
+				walk(path+"."+k, child)
+			}
+		case []any:
+			for i, child := range v {
+				walk(fmt.Sprintf("%s[%d]", path, i), child)
+			}
+		}
+	}
+	walk("$", top)
+
+	var got struct {
+		Weeks []kpiWeek `json:"weeks"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("GET /api/admin/kpis?weeks=1 = %s: %v", raw, err)
+	}
 	if len(got.Weeks) != 1 {
 		t.Fatalf("GET /api/admin/kpis?weeks=1 = %+v, want one week", got)
 	}

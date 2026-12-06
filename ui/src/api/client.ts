@@ -177,17 +177,17 @@ export const kpiEntries = ['screen', 'cli', 'mcp'] as const
 export type KpiEntry = (typeof kpiEntries)[number]
 
 // One ISO week of usage, for admins: week is "2026-W48", start its Monday
-// (YYYY-MM-DD, UTC). decks_published counts the decks' first versions,
-// decks_opened the openings, operations every kind; the share is the part
+// (YYYY-MM-DD, UTC). decksPublished counts the decks' first versions,
+// decksOpened the openings, operations every kind; the share is the part
 // of the operations that came through the CLI or MCP, null when there were
 // none. counts has every kind and entry, 0 when none happened.
 export interface KpiWeek {
   week: string
   start: string
-  decks_published: number
-  decks_opened: number
+  decksPublished: number
+  decksOpened: number
   operations: number
-  ai_client_operation_share: number | null
+  aiClientOperationShare: number | null
   counts: Record<KpiKind, Record<KpiEntry, number>>
 }
 

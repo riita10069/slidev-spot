@@ -200,7 +200,7 @@ Reading it is not counted.
 The answer has every one of those weeks, the oldest first and the current week last, with zeros for a week when nothing happened:
 
 ```json
-{"weeks":[{"week":"2026-W03","start":"2026-01-12","decks_published":1,"decks_opened":2,"operations":4,"ai_client_operation_share":0.75,
+{"weeks":[{"week":"2026-W03","start":"2026-01-12","decksPublished":1,"decksOpened":2,"operations":4,"aiClientOperationShare":0.75,
   "counts":{"publish":{"screen":0,"cli":1,"mcp":0},"open":{"screen":1,"cli":0,"mcp":1},"search":{"screen":0,"cli":0,"mcp":1},
             "visibility":{"screen":0,"cli":0,"mcp":0},"restore":{"screen":0,"cli":0,"mcp":0},"delete":{"screen":0,"cli":0,"mcp":0}}}]}
 ```
@@ -209,10 +209,10 @@ The answer has every one of those weeks, the oldest first and the current week l
 |---|---|
 | `week` | The ISO week in UTC, `YYYY-Www` (the ISO week-numbering year, which can differ from the calendar year around 1 January). |
 | `start` | The week's Monday, `YYYY-MM-DD` in UTC; the week runs from Monday 00:00 UTC to the next Monday. |
-| `decks_published` | New decks: the first versions published that week. A new version of a deck is not a new deck. |
-| `decks_opened` | Openings of decks, not distinct decks: those recorded by `POST /api/views` (`screen`) and the MCP tool `read_deck` (`mcp`). Reading a deck through the API, the CLI's included, is not an opening. |
+| `decksPublished` | New decks: the first versions published that week. A new version of a deck is not a new deck. |
+| `decksOpened` | Openings of decks, not distinct decks: those recorded by `POST /api/views` (`screen`) and the MCP tool `read_deck` (`mcp`). Reading a deck through the API, the CLI's included, is not an opening. |
 | `operations` | Every operation of every kind and entry point that week. |
-| `ai_client_operation_share` | The CLI and MCP operations divided by `operations`, from `0` to `1`; `null` for a week with no operations. |
+| `aiClientOperationShare` | The `ai_client_operation_share` KPI: the CLI and MCP operations divided by `operations`, from `0` to `1`; `null` for a week with no operations. |
 | `counts` | The operations by kind (`publish`, `open`, `search`, `visibility`, `restore`, `delete`) and entry point (`screen`, `cli`, `mcp`); every pair is there, `0` included. `publish` counts the new decks and their new versions together. |
 
 The entry point comes from the credential the server checked, never from a header or parameter the client chooses:
@@ -228,7 +228,7 @@ An operation is counted once, when it succeeds, right before its `2xx` answer; a
 
 | Kind | Route or tool |
 |---|---|
-| `publish` | `POST /api/decks` (a new deck `201` or a new version `200`; only the first counts in `decks_published`) |
+| `publish` | `POST /api/decks` (a new deck `201` or a new version `200`; only the first counts in `decksPublished`) |
 | `open` | `POST /api/views` (`screen`); the MCP tool `read_deck`, once per call whatever pages it reads |
 | `search` | `GET /api/decks` with `q` or `tag` (the CLI's `search` too); the MCP tool `search_decks` |
 | `visibility` | `PUT /api/decks/{id}/visibility`, `POST /api/decks/{id}/links`, `DELETE /api/decks/{id}/links/{linkId}`; the MCP tool `set_visibility` |
@@ -241,7 +241,7 @@ the versions, stats, links and visibility lists, and the requests on the decks o
 Counting is asynchronous and never fails or slows an operation: counting only puts the count in a queue of 1024 in memory, without waiting, and one
 writer adds the queue to the database. When the queue is full the count is dropped and the writer logs `usage: operation counts dropped` with how many;
 when the database cannot be written it logs `usage: cannot write operation count`. Either way the operation has already succeeded. On shutdown the
-server writes what is still queued for up to 3 seconds. `GET /api/admin/kpis` waits up to 2 seconds for the counts queued before it, so an operation
+server writes what is still queued for up to 3 seconds. The counts are best-effort and may undercount slightly. `GET /api/admin/kpis` waits up to 2 seconds for the counts queued before it, so an operation
 made just before is in the answer.
 
 ### Share links
