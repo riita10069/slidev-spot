@@ -104,7 +104,7 @@ The **Usage** tab of the admin screen counts, week by week, how decks are publis
 - **Not stored**: the user, the deck ID, the title, the search words and the IP address. Only a number per ISO week (in UTC), kind and entry point is kept.
 - **AI client share**: the CLI and MCP operations divided by all the operations of the week; a week with none has no share.
 
-An admin reads the same numbers at `GET /api/admin/kpis`; see [Usage counts](docs/reference.md#usage-counts) in the reference.
+An admin reads the same numbers at `GET /api/admin/kpis`, as `decksPublished`, `decksOpened` and `aiClientOperationShare` (the `ai_client_operation_share` KPI) for each week; see [Usage counts](docs/reference.md#usage-counts) in the reference. The counts are best-effort and may undercount slightly.
 
 ## Why decks are Markdown
 
