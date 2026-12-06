@@ -45,7 +45,8 @@
     "e2e/session.mjs",
     "e2e/timed.mjs",
     "e2e/sql.mjs",
-    "manual/versions-and-views.md"
+    "manual/versions-and-views.md",
+    "manual/admin-usage.md"
   ],
   "services": [
     {
@@ -121,6 +122,12 @@
       "name": "cli",
       "kind": "exec",
       "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "cli-personal",
+      "kind": "exec",
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300
     },
     {
@@ -283,6 +290,19 @@
         "cli/**",
         "cmd/**",
         "internal/**"
+      ]
+    },
+    {
+      "name": "admin-usage",
+      "goal": "An admin reads the weekly KPIs from vision.md on the Usage tab, and they match what was done through the screen, the CLI and MCP, with no user, deck title or query in them; nobody else reaches them.",
+      "start": "/",
+      "file": "manual/admin-usage.md",
+      "screenshots": 2,
+      "when": "git grep -q '/api/admin/kpis' -- 'internal/*.go' ':!*_test.go' && git grep -qi 'kpi' -- 'ui/src/*.vue'",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cmd/**"
       ]
     },
     {
