@@ -1,0 +1,47 @@
+# Evidence for 10b1797951478df442e33d6206ccfa233245cdd5
+
+- [charter first-visit 1](4-charter-first-visit-1.png) (image)
+- [charter first-visit 2](4-charter-first-visit-2.png) (image)
+- [charter first-visit 3](4-charter-first-visit-3.png) (image)
+- [charter first-visit 4](4-charter-first-visit-4.png) (image)
+- [charter first-visit 5](4-charter-first-visit-5.png) (image)
+- [charter first-visit 6](4-charter-first-visit-6.png) (image)
+- [charter first-visit 7](4-charter-first-visit-7.png) (image)
+- [charter first-visit 8](4-charter-first-visit-8.png) (image)
+- [charter first-visit 9](4-charter-first-visit-9.png) (image)
+- [charter first-visit 10](4-charter-first-visit-10.png) (image)
+- [charter first-visit 11](4-charter-first-visit-11.png) (image)
+- [charter first-visit 12](4-charter-first-visit-12.png) (image)
+- [charter first-visit 13](4-charter-first-visit-13.png) (image)
+- [charter first-visit 14](4-charter-first-visit-14.png) (image)
+- [charter first-visit 15](4-charter-first-visit-15.png) (image)
+- [charter ai-agent 1](4-charter-ai-agent-1.png) (image)
+- [charter ai-agent 2](4-charter-ai-agent-2.png) (image)
+- [charter ai-agent 3](4-charter-ai-agent-3.png) (image)
+- [product log](product.log) (log)
+- [service-oidc log](service-oidc.log) (log)
+- [service-postgres log](service-postgres.log) (log)
+- [service-s3 log](service-s3.log) (log)
+- [check unit](check-unit.log) (log)
+- [check storybook](check-storybook.log) (log)
+- [check backends](check-backends.log) (log)
+- [charter first-visit 1](3-charter-first-visit-1.png) (image)
+- [charter first-visit 2](3-charter-first-visit-2.png) (image)
+
+Left out:
+- charter first-visit 3: over the image limit
+- charter first-visit 4: over the image limit
+- charter first-visit 5: over the image limit
+- charter first-visit 6: over the image limit
+- charter first-visit 7: over the image limit
+- charter first-visit 8: over the image limit
+- charter first-visit 9: over the image limit
+- charter first-visit 10: over the image limit
+- charter first-visit 11: over the image limit
+- charter first-visit 12: over the image limit
+- charter first-visit 13: over the image limit
+- charter first-visit 14: over the image limit
+- charter first-visit 15: over the image limit
+- charter ai-agent 1: over the image limit
+- charter ai-agent 2: over the image limit
+- charter ai-agent 3: over the image limit
