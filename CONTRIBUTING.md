@@ -45,6 +45,12 @@ The results are in `test/e2e/out/` (`summary.md`, `measurements.json`, `product.
 
 `.github/workflows/release.yml` publishes a release from a `v*` tag on `main`; pushing that tag is the gate, and nothing else waits for an approval. Its `build` job builds the `linux/amd64` image without pushing it and runs the CLI's build and tests; it also runs on every pull request that touches the workflow, the `Dockerfile` or `cli/`, as a dry run. On a tag it first checks that the tag is `v` + the `version` in `cli/package.json` and that the tagged commit is on `main`. Then `publish-image` pushes `ghcr.io/riita10069/slidev-spot:<version>` and `:latest`, and after it `github-release`, which has only `contents: write`, runs `gh release create --verify-tag --generate-notes` with `GITHUB_TOKEN` and puts the `docker run` line for that image at the top of the release. The CLI is not published to npm: each server serves its own at `/cli/slidev-spot.tgz`. The notes of each release are in `docs/releases/`.
 
+### Dependency updates
+
+`.github/dependabot.yml` has GitHub check five sources once a week and open update pull requests on its own: the Go modules (`go.mod` at the root), the UI's npm packages (`ui/`), the CLI's npm packages (`cli/`), the `Dockerfile`'s base images and the GitHub Actions in `.github/workflows/`.
+For Go and npm, the minor and patch bumps come as one grouped pull request per directory and each major bump as its own; the base images and the Actions get one pull request per bump. At most five are open at a time for each source.
+They run the same CI as any pull request, and nothing merges on its own: a person reviews and merges each one.
+
 ## 日本語
 
 pull request と `main` への push のたびに `.github/workflows/ci.yml` が動きます。ジョブは三つで、どれも手元で一つの make ターゲットで先に動かせます。
@@ -87,3 +93,9 @@ image で動かすときは docker が動いていて（無ければ `make e2e` 
 ### リリース
 
 `.github/workflows/release.yml` は、`main` に push した `v*` の tag から版を出します。tag を push することが関門で、ほかに承認を待つところはありません。`build` ジョブは `linux/amd64` の image を push せずに build し、CLI の build とテストを動かします。workflow、`Dockerfile`、`cli/` に触れる pull request でも、dry run としてこのジョブだけが動きます。tag では、先に tag が `v` + `cli/package.json` の `version` であることと、tag の commit が `main` にあることを確かめます。そのあと `publish-image` が `ghcr.io/riita10069/slidev-spot:<version>` と `:latest` を push し、それが通ったら `contents: write` だけを持つ `github-release` が `GITHUB_TOKEN` で `gh release create --verify-tag --generate-notes` を動かし、release の冒頭にその image の `docker run` の一行を入れます。CLI は npm には出しません。どのサーバーも自分の CLI を `/cli/slidev-spot.tgz` で配ります。版ごとのリリースノートは `docs/releases/` にあります。
+
+### 依存の更新
+
+`.github/dependabot.yml` で、GitHub が週に一度、五つの置き場を確かめて、更新の pull request を自分で開きます。Go の module（ルートの `go.mod`）、UI の npm package（`ui/`）、CLI の npm package（`cli/`）、`Dockerfile` の base image、`.github/workflows/` の GitHub Actions です。
+Go と npm では、minor と patch の更新はディレクトリごとに一つの pull request にまとめ、major の更新は一つずつ別の pull request にします。base image と Actions は更新ごとに一つの pull request です。開いたままにするのは、置き場ごとに五つまでです。
+どれもほかの pull request と同じ CI を通り、ひとりでに merge されるものはありません。一つずつ人が見て merge します。
