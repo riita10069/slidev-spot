@@ -88,9 +88,9 @@ const detailId = (week: string) => `${id}-${week}`
                   <span v-if="w.week === current" class="this-week">{{ t('admin.kpis.thisWeek') }}</span>
                 </span>
               </th>
-              <td class="kpi published" :data-label="t('admin.kpis.decksPublished')">{{ format(w.decks_published) }}</td>
-              <td class="kpi opened" :data-label="t('admin.kpis.decksOpened')">{{ format(w.decks_opened) }}</td>
-              <td class="kpi share" :data-label="t('admin.kpis.share')">{{ share(w.ai_client_operation_share) }}</td>
+              <td class="kpi published" :data-label="t('admin.kpis.decksPublished')">{{ format(w.decksPublished) }}</td>
+              <td class="kpi opened" :data-label="t('admin.kpis.decksOpened')">{{ format(w.decksOpened) }}</td>
+              <td class="kpi share" :data-label="t('admin.kpis.share')">{{ share(w.aiClientOperationShare) }}</td>
               <td class="total operations" :data-label="t('admin.kpis.operations')">{{ format(w.operations) }}</td>
             </tr>
             <tr v-if="w.operations > 0" v-show="opened.has(w.week)" :id="detailId(w.week)" class="detail">

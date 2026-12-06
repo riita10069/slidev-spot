@@ -59,8 +59,8 @@ describe('KpiTable', () => {
     const newest = kpiWeeks[11]!
     expect(rows(w)[0]).toEqual([
       'Nov 23, 2026',
-      String(newest.decks_published),
-      String(newest.decks_opened),
+      String(newest.decksPublished),
+      String(newest.decksOpened),
       '46.8%',
       String(newest.operations),
     ])
