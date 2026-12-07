@@ -81,9 +81,10 @@ func (p *product) currentWeek(t *testing.T, admin map[string]string) kpiWeek {
 
 // TestUsageCounts counts the operations of one deck through each entry
 // point on a fresh product, on either database: the CLI's token publishes
-// it, an MCP client finds and reads it, a browser opens it. The admin's
-// KPIs show each where it came from, and the stored counts hold nothing
-// but the week, the kind, the entry point and the number.
+// it, an MCP client finds and reads it, a browser opens it, the CLI's token
+// deletes it. The admin's KPIs show each where it came from, and the
+// stored counts hold nothing but the week, the kind, the entry point and
+// the number.
 // (The test assumes it does not run across Monday 00:00 UTC.)
 func TestUsageCounts(t *testing.T) {
 	p := startProduct(t, "")
@@ -148,6 +149,19 @@ func TestUsageCounts(t *testing.T) {
 	wantCounts["search"]["mcp"] = 2
 	checkCounts(t, "after a search through /api", p.currentWeek(t, admin), 5, 0.8)
 
+	// A delete counts once, from its credential: the owner's token is the
+	// CLI; another user's refused delete is not counted. The deck's earlier
+	// operations stay counted, as the KPIs come from the counts alone.
+	p.sendJSON(t, admin, "POST", "/api/admin/users", `{"username":"ben","password":"ben-password-1","role":"user"}`, http.StatusCreated, nil)
+	if a := p.do(t, newClient(t, "ben"), "DELETE", p.app+"/api/decks/"+id, nil, p.token(t, "ben")); a.status != http.StatusNotFound {
+		t.Fatalf("ben: DELETE /api/decks/{admin's deck} = %d %s, want 404", a.status, a.body)
+	}
+	if a := p.do(t, newClient(t, "admin"), "DELETE", p.app+"/api/decks/"+id, nil, admin); a.status != http.StatusNoContent {
+		t.Fatalf("DELETE /api/decks/{id} = %d %s, want 204", a.status, a.body)
+	}
+	wantCounts["delete"] = map[string]int64{"screen": 0, "cli": 1, "mcp": 0}
+	checkCounts(t, "after a delete", p.currentWeek(t, admin), 6, 5.0/6)
+
 	// SC-004: the counts hold nothing about the deck, the query or who.
 	db := openProductDB(t, p.dataDir)
 	rows, err := db.Query(`SELECT * FROM operation_counts`)
@@ -188,9 +202,9 @@ func TestUsageCounts(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	// publish_new/cli, search/mcp, open/mcp, open/screen.
-	if n != 4 {
-		t.Errorf("operation_counts has %d rows, want 4", n)
+	// publish_new/cli, search/mcp, open/mcp, open/screen, delete/cli.
+	if n != 5 {
+		t.Errorf("operation_counts has %d rows, want 5", n)
 	}
 }
 
