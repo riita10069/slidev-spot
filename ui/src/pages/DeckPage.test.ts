@@ -5,8 +5,8 @@ import App from '../App.vue'
 import { createAppRouter } from '../router'
 import DeckPage from './DeckPage.vue'
 import { currentUser } from '../session'
-import { noStats, sampleDecks, sampleStats, sampleVersions } from '../test/fake-deck-api'
-import { apiError, json, mockFetch } from '../test/fetch'
+import { fakeDeckFetch, noStats, sampleDecks, sampleStats, sampleVersions } from '../test/fake-deck-api'
+import { apiError, json, mockFetch, type Call } from '../test/fetch'
 
 const aiko = { id: 2, username: 'aiko', role: 'user' }
 const deck = sampleDecks[0]!
@@ -571,6 +571,124 @@ describe('DeckPage', () => {
     await app.get('button.retry-versions').trigger('click')
     await flushPromises()
     expect(app.findAll('.version-history a.row')).toHaveLength(3)
+  })
+
+  it('shows Delete deck to the deck\'s owner only, never to another user nor signed out', async () => {
+    const others = sampleDecks[2]!
+    mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+      [`GET /api/decks/${others.id}`]: () => json(200, { ...others, frameUrl: frame('b') }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    expect(app.get('.deck-frame .top .actions button.delete-open').text()).toBe('Delete deck')
+    await router.push(`/decks/${others.id}`)
+    await flushPromises()
+    expect(app.get('h1').text()).toBe(others.title)
+    expect(app.find('.delete-open').exists()).toBe(false)
+    expect(app.find('.delete-confirm').exists()).toBe(false)
+    app.unmount()
+
+    // Signed out, a public deck: the server says owner false.
+    mock({
+      'GET /api/me': () => apiError(401, 'unauthenticated'),
+      [`GET ${path}`]: () => json(200, { ...deck, owner: false, frameUrl: frame('c') }),
+    })
+    const signedOut = (await open(`/decks/${deck.id}`)).app
+    expect(signedOut.get('iframe').attributes('src')).toBe(frame('c'))
+    expect(signedOut.find('.delete-open').exists()).toBe(false)
+    expect(signedOut.find('.delete-confirm').exists()).toBe(false)
+  })
+
+  it('deletes the owner\'s deck after asking and goes to the list, which no longer has it', async () => {
+    const fake = fakeDeckFetch({ ...aiko, role: 'user', source: 'local' }, sampleDecks)
+    const calls: Call[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string, init: RequestInit = {}) => {
+        calls.push({ method: init.method ?? 'GET', path: input, init })
+        return fake(input, init)
+      }),
+    )
+    const { router, app } = await open('/')
+    expect(app.findAll('.deck-card .title').map((x) => x.text())).toContain(deck.title)
+    await router.push(`/decks/${deck.id}`)
+    await flushPromises()
+    await app.get('button.delete-open').trigger('click')
+    expect(app.get('.deck-delete-control dialog').text()).toContain(`Delete “${deck.title}”?`)
+    // Opening asks first: nothing is deleted yet.
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    await app.get('button.delete-confirm').trigger('click')
+    await flushPromises()
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([path])
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(app.findAll('.deck-card .title').map((x) => x.text())).toEqual(sampleDecks.slice(1).map((d) => d.title))
+    // The deck page was replaced, so Back does not lead to the deleted deck.
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('disables Delete deck while the delete is in flight', async () => {
+    let answer: (r: Response) => void = () => {}
+    const calls = mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+      [`DELETE ${path}`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+      'GET /api/decks': () => json(200, { decks: sampleDecks.slice(1) }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    await app.get('button.delete-open').trigger('click')
+    await app.get('button.delete-confirm').trigger('click')
+    await flushPromises()
+    expect(app.get('button.delete-open').attributes('disabled')).toBeDefined()
+    expect(app.get('button.delete-confirm').attributes('disabled')).toBeDefined()
+    expect(app.get('button.delete-confirm').text()).toBe('Deleting…')
+    await app.get('button.delete-confirm').trigger('click')
+    expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
+    answer(new Response(null, { status: 204 }))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+  })
+
+  it('goes to the list when the deck is already gone (404)', async () => {
+    mock({
+      'GET /api/me': () => json(200, aiko),
+      [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+      [`DELETE ${path}`]: () => apiError(404, 'not_found'),
+      'GET /api/decks': () => json(200, { decks: sampleDecks.slice(1) }),
+    })
+    const { router, app } = await open(`/decks/${deck.id}`)
+    await app.get('button.delete-open').trigger('click')
+    await app.get('button.delete-confirm').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(app.findAll('.deck-card .title').map((x) => x.text())).toEqual(sampleDecks.slice(1).map((d) => d.title))
+  })
+
+  it('stays on the deck and says why, in the viewer\'s language, when a delete fails', async () => {
+    for (const [lang, failed] of [
+      ['en', 'Could not delete this deck. Try again.'],
+      ['ja', 'この資料を削除できませんでした。もう一度お試しください。'],
+    ] as const) {
+      document.documentElement.lang = lang
+      mock({
+        'GET /api/me': () => json(200, aiko),
+        [`GET ${path}`]: () => json(200, { ...deck, frameUrl: frame('a') }),
+        [`DELETE ${path}`]: () => apiError(500, 'internal'),
+      })
+      const { router, app } = await open(`/decks/${deck.id}`)
+      await app.get('button.delete-open').trigger('click')
+      await app.get('button.delete-confirm').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe(`/decks/${deck.id}`)
+      expect(app.get('h1').text()).toBe(deck.title)
+      expect(app.get('iframe').attributes('src')).toBe(frame('a'))
+      expect(app.get('.deck-delete-control [role="alert"]').text()).toBe(failed)
+      expect(app.get('button.delete-confirm').attributes('disabled')).toBeUndefined()
+      app.unmount()
+    }
   })
 
   it('speaks Japanese on an older version', async () => {
