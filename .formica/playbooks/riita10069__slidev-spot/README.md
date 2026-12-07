@@ -71,7 +71,7 @@ unit の check と health の手順は、いつも求める。機能を足す Is
 
 tenets の Evaluation の四つを、探索の charter で毎回測る。
 
-- AI がやり切れるか: manual/ai-agent.md。決めた指示だけで、AI が CLI で置き、MCP で探してページを引用し、見せる範囲を変えられるか。
+- AI がやり切れるか: manual/ai-agent.md。決めた指示だけで、AI が CLI で置き、MCP で探してページを引用し、見せる範囲を変えられるか。シェルを動かせる agent は CLI で置け、MCP しか話せない client は置けずに探して読むだけできることを、README のとおりかも確かめる。
 - 人の操作の数: manual/first-visit.md と manual/share-link.md。探して開くまでと、共有リンクを作るまでが、それぞれ五回の操作以内か。
 - 権限の漏れ: manual/permissions.md。画面、API、MCP、CLI、資料の origin のどこからも漏れないか。
 - 版と見られ方: manual/versions-and-views.md。置き直しても前の版が残って戻せるか。見られ方が持ち主だけに見え、そこに着くまでが五回の操作以内か。
