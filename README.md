@@ -183,19 +183,22 @@ A deck starts `private` and keeps its visibility when it is published again. Its
 
 You need Docker, and Node.js 22 or later for the CLI.
 
-1. Start slidev-spot. Until the 0.1.0 image is published, build it from a checkout:
+1. Start slidev-spot from the published image:
+
+   ```sh
+   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.2.0
+   ```
+
+   The ports are published on this machine only. To serve other machines, put a reverse proxy on this machine in front of it
+   (see [Behind a reverse proxy](#behind-a-reverse-proxy)) instead of widening the published ports.
+
+   Contributors can build the image from a checkout instead:
 
    ```sh
    git clone https://github.com/riita10069/slidev-spot.git
    cd slidev-spot
    docker build -t slidev-spot .
-   docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password slidev-spot
-   ```
-
-   From 0.1.0 on, the published image needs no checkout:
-
-   ```sh
-   docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.2.0
+   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password slidev-spot
    ```
 
    Choose your own password (8 to 72 bytes). On its first start, with no admin in the database, slidev-spot creates the admin named by
@@ -253,7 +256,7 @@ no object storage. `DATABASE_URL` moves the data to PostgreSQL and the `S3_*` va
 Set the three `OIDC_*` variables and the sign-in screen gets a **Sign in with SSO** button above the password form:
 
 ```sh
-docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password -e OIDC_ISSUER=https://idp.example.com -e OIDC_CLIENT_ID=slidev-spot -e OIDC_CLIENT_SECRET=the-client-secret slidev-spot
+docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password -e OIDC_ISSUER=https://idp.example.com -e OIDC_CLIENT_ID=slidev-spot -e OIDC_CLIENT_SECRET=the-client-secret slidev-spot
 ```
 
 The three `OIDC_*` variables turn on single sign-on together: set all three or none. When only some are set, slidev-spot logs one line naming the

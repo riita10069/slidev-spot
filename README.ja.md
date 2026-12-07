@@ -183,19 +183,22 @@ sequenceDiagram
 
 Docker と、CLI のための Node.js 22 以降が要ります。
 
-1. slidev-spot を起動します。0.1.0 の image が出るまでは、checkout から build します：
+1. 出してある image で slidev-spot を起動します：
+
+   ```sh
+   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.2.0
+   ```
+
+   port はこのマシンの中にだけ開きます。ほかのマシンに見せるときは、開く port を広げずに、このマシンの上で前にリバースプロキシを置きます
+   （[リバースプロキシの後ろで](#リバースプロキシの後ろで) を見てください）。
+
+   開発に加わる人は、代わりに checkout から image を build できます：
 
    ```sh
    git clone https://github.com/riita10069/slidev-spot.git
    cd slidev-spot
    docker build -t slidev-spot .
-   docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password slidev-spot
-   ```
-
-   0.1.0 からは、出した image を使えば checkout は要りません：
-
-   ```sh
-   docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.2.0
+   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password slidev-spot
    ```
 
    パスワードは自分で決めます（8〜72 バイト）。データベースに管理者がいない最初の起動で、slidev-spot は `ADMIN_USERNAME` と
@@ -253,7 +256,7 @@ object storage も要りません。`DATABASE_URL` でデータを PostgreSQL �
 三つの `OIDC_*` の変数を決めると、ログインの画面のパスワードの欄の上に **SSO でログイン** のボタンが出ます：
 
 ```sh
-docker run -d --name slidev-spot -p 3000:3000 -p 3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password -e OIDC_ISSUER=https://idp.example.com -e OIDC_CLIENT_ID=slidev-spot -e OIDC_CLIENT_SECRET=the-client-secret slidev-spot
+docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password -e OIDC_ISSUER=https://idp.example.com -e OIDC_CLIENT_ID=slidev-spot -e OIDC_CLIENT_SECRET=the-client-secret slidev-spot
 ```
 
 三つの `OIDC_*` の変数は一緒にシングルサインオンを有効にします。三つとも決めるか、どれも決めないかです。一部だけのときは、slidev-spot は

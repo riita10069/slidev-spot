@@ -595,7 +595,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
    `http://172.17.0.1:<port>`), which the browser and the container both reach on a Linux docker host (as in CI; with Docker Desktop the gateway
    is inside its VM, so use `E2E_TARGET=binary` there); with the binary it is on `127.0.0.1`.
 3. It starts the product (`test/e2e/harness/launch.ts`) with a new admin and the provider as its `OIDC_*` settings: with the image as in [the quick start](../README.md#quick-start)
-   (`docker run -d -p 3000:3000 -p 3001:3001 -v <new volume>:/data -e ADMIN_USERNAME -e ADMIN_PASSWORD -e OIDC_...`, so the tests use
+   (`docker run -d -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v <new volume>:/data -e ADMIN_USERNAME -e ADMIN_PASSWORD -e OIDC_...`, so the tests use
    `http://localhost:3000` and `:3001`, which must be free), and with the binary on free ports and a new `DATA_DIR` (the `OIDC_*` of the
    environment are replaced). It waits for `GET /healthz` to answer `200`.
 4. It runs each `test/e2e/suite/*.test.ts` with `node --test`. The tests get the URLs, the admin and a way to make an API token
