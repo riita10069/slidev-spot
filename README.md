@@ -324,7 +324,7 @@ and start slidev-spot with `-e PUBLIC_URL=https://app.example.com -e DECKS_URL=h
 
 ## For AI clients
 
-An AI agent uses slidev-spot through the same doors as you: the CLI to publish and search, and MCP to find, read, quote and share.
+An AI agent uses slidev-spot through the same doors as you: the CLI to publish, search and delete, and MCP to find, read, quote and share.
 
 Which clients can publish depends on what they can run. A client that runs shell commands that can reach the server, such as a coding agent in
 your terminal whose sandbox allows network access, publishes with the CLI below. A client that only speaks MCP, such as a chat app with a custom connector, cannot
@@ -342,11 +342,18 @@ export SLIDEV_SPOT_URL=http://localhost:3000
 export SLIDEV_SPOT_TOKEN=<token>
 npx http://localhost:3000/cli/slidev-spot.tgz publish .
 npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
+npx http://localhost:3000/cli/slidev-spot.tgz delete <id> --yes
 ```
 
 `publish` builds the deck with the deck's own Slidev (or `@slidev/cli` from npm for a bare `slides.md`), or uploads an existing build with
 `--prebuilt dist`, and prints the deck's URL alone on standard output. `--json` prints exactly one JSON object whatever happens, and the exit code
 is `0`, `2` for a command line it cannot run, or `1`, so an agent can act on the result without parsing prose. Publishing the same name again adds a version.
+
+`delete` deletes one of your decks with all its versions, share links and views. It cannot be undone.
+It takes the deck URL that `publish` and `search` print (or the id in their `--json` output), and only the deck's owner can delete it.
+On a terminal, without `--json`, it names the deck and asks to confirm first. `--yes` (`-y`) deletes without asking, and is the way for agents and scripts.
+Without a terminal or with `--json`, and without `--yes`, it refuses before sending anything. It needs a personal API token, and an OAuth access token is refused.
+
 The CLI is not on npm, so do not run plain `npx slidev-spot`: `npx` would fetch whatever package has that name on the registry.
 Every option, error code and the build rules are in the [reference](docs/reference.md#the-cli).
 
@@ -382,7 +389,7 @@ The OAuth endpoints, the protocol details and the API are in the [reference](doc
 ## Configuration
 
 Everything is set with environment variables. **Read by** says which program reads each one: the server (the `slidev-spot` binary and image,
-`slidev-spot token create` included) or the CLI (`slidev-spot publish` and `search`). The rows from `HTTPS_PROXY` down are read by the libraries
+`slidev-spot token create` included) or the CLI (`slidev-spot publish`, `search` and `delete`). The rows from `HTTPS_PROXY` down are read by the libraries
 slidev-spot uses, not by its own code, and need setting only on networks or hosts that call for them.
 `make test` checks this table against the code (`test/e2e/tools/env-table.ts`): a variable the code reads without a row here, or a row for one it does not read, fails it.
 
@@ -404,7 +411,7 @@ slidev-spot uses, not by its own code, and need setting only on networks or host
 | `OIDC_ISSUER` | server | Issuer URL of the OpenID Connect provider (an absolute `http` or `https` URL; a trailing slash is dropped). Its discovery document is read from `$OIDC_ISSUER/.well-known/openid-configuration`. | none (SSO off) | with the other `OIDC_*` (all three or none) |
 | `OIDC_CLIENT_ID` | server | Client ID of slidev-spot at the provider. | none (SSO off) | with the other `OIDC_*` |
 | `OIDC_CLIENT_SECRET` | server | Client secret of that client. Never logged. | none (SSO off) | with the other `OIDC_*` |
-| `SLIDEV_SPOT_URL` | CLI | The server to publish to and search, such as `http://localhost:3000`. `--url` overrides it. | none | unless `--url` is given |
+| `SLIDEV_SPOT_URL` | CLI | The server to publish to, search and delete from, such as `http://localhost:3000`. `--url` overrides it. | none | unless `--url` is given |
 | `SLIDEV_SPOT_TOKEN` | CLI | The API token (**Settings → API tokens**). `--token` overrides it. Left out of the environment of `slidev build`, and masked in the CLI's messages. | none | unless `--token` is given |
 | `LC_ALL` | CLI | The first non-empty of `LC_ALL`, `LC_MESSAGES` and `LANG` picks the language of the CLI's messages: Japanese when it starts with `ja`, else English. | none (the system's locale) | no |
 | `LC_MESSAGES` | CLI | See `LC_ALL`. | none | no |
