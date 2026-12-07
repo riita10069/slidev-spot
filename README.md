@@ -326,6 +326,11 @@ and start slidev-spot with `-e PUBLIC_URL=https://app.example.com -e DECKS_URL=h
 
 An AI agent uses slidev-spot through the same doors as you: the CLI to publish and search, and MCP to find, read, quote and share.
 
+Which clients can publish depends on what they can run. A client that runs shell commands that can reach the server, such as a coding agent in
+your terminal whose sandbox allows network access, publishes with the CLI below. A client that only speaks MCP, such as a chat app with a custom connector, cannot
+publish: the three MCP tools find, read and share decks, and none of them takes files. To use a deck from such a client, publish it with the CLI
+first, yourself or through an agent with a shell, then find, read, quote and share it from the MCP client.
+
 ### Publishing with the CLI
 
 The server hands out its own CLI at `/cli/slidev-spot.tgz`, without sign-in, so `npx` runs the CLI that matches the server.
