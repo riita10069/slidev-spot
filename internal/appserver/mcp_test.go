@@ -328,6 +328,10 @@ func TestMCPToolsList(t *testing.T) {
 	var names []string
 	for _, tool := range got.Tools {
 		names = append(names, tool.Name)
+		// Deleting a deck is left to its owner's session and CLI.
+		if strings.Contains(strings.ToLower(tool.Name), "delete") {
+			t.Errorf("tool %s deletes", tool.Name)
+		}
 		w, ok := wantTools[tool.Name]
 		if !ok {
 			t.Errorf("unexpected tool %s", tool.Name)

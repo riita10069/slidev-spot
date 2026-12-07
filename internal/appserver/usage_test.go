@@ -180,6 +180,15 @@ func TestUsageEntryPoints(t *testing.T) {
 	got["open/screen"] = 3
 	got["visibility/cli"]++
 	c.want("views", got)
+	// Deleting: the cookie from the app's page, then the CLI's token. An
+	// OAuth token for the API may not delete, so MCP has none.
+	gone := decodeDeck(t, f.publish(alice, deckForm(t, "gone", "# Gone")...))
+	got["publish_new/cli"]++
+	want(t, f.bearer("DELETE", "/api/decks/"+gone.ID, nil, apiToken), http.StatusForbidden, errBody("forbidden"))
+	want(t, f.send("DELETE", "/api/decks/"+d.ID, nil, aliceSession), http.StatusNoContent, "")
+	want(t, f.bearer("DELETE", "/api/decks/"+gone.ID, nil, alice), http.StatusNoContent, "")
+	got["delete/screen"], got["delete/cli"] = 1, 1
+	c.want("delete", got)
 }
 
 // SC-006: what is refused or fails is not counted.
@@ -194,6 +203,9 @@ func TestUsageNotCountedOnFailure(t *testing.T) {
 	want(t, f.send("DELETE", "/api/tokens/"+strconv.FormatInt(revoked.ID, 10), nil, aliceSession), http.StatusNoContent, "")
 	bobMCP, _ := f.oauthToken(bobSession, f.oauth.MCPResource())
 	bobAPI, _ := f.oauthToken(bobSession, f.oauth.APIResource())
+	aliceAPI, _ := f.oauthToken(aliceSession, f.oauth.APIResource())
+	adminSession := f.signIn(adminName, adminPassword)
+	adminToken := f.createToken(adminSession, "cli").Token
 	used := viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, bobSession))
 	f.openView(used, bobSession)
 	gone := viewKeyOf(t, f.send("GET", "/api/decks/"+d.ID, nil, bobSession))
@@ -238,6 +250,16 @@ func TestUsageNotCountedOnFailure(t *testing.T) {
 		t.Fatalf("unknown tool = %s", r.Result)
 	}
 	want(t, f.mcpPost(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_decks","arguments":{"query":"One"}}}`, bobAPI, nil), http.StatusUnauthorized, "")
+	// A delete by anyone but the owner, of a missing deck, with an OAuth
+	// token, signed out, or from another page.
+	want(t, f.bearer("DELETE", "/api/decks/"+d.ID, nil, bob), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("DELETE", "/api/decks/"+d.ID, nil, bobSession), http.StatusNotFound, errBody("not_found"))
+	want(t, f.send("DELETE", "/api/decks/"+d.ID, nil, adminSession), http.StatusNotFound, errBody("not_found"))
+	want(t, f.bearer("DELETE", "/api/decks/"+d.ID, nil, adminToken), http.StatusNotFound, errBody("not_found"))
+	want(t, f.bearer("DELETE", "/api/decks/"+missingDeck, nil, alice), http.StatusNotFound, errBody("not_found"))
+	want(t, f.bearer("DELETE", "/api/decks/"+d.ID, nil, aliceAPI), http.StatusForbidden, errBody("forbidden"))
+	want(t, f.send("DELETE", "/api/decks/"+d.ID, nil, ""), http.StatusUnauthorized, errBody("unauthenticated"))
+	want(t, f.sendWith("DELETE", "/api/decks/"+d.ID, nil, aliceSession, map[string]string{"Origin": "https://evil.example"}), http.StatusForbidden, "")
 	c.want("failures", nil)
 }
 
@@ -330,4 +352,40 @@ func TestUsageOpensMatchStats(t *testing.T) {
 		t.Errorf("stats total %d -> %d, want %d more", start, total, n)
 	}
 	c.want("opens", map[string]int64{"open/screen": n})
+}
+
+// The admin's KPIs show each delete once, under the entry it came through,
+// and nothing for the refused ones.
+func TestUsageDeleteInKPIs(t *testing.T) {
+	f := newAPIFixture(t, appURL, nil)
+	f.countIntoStore()
+	alice, bob, aliceSession := f.usersWithTokens()
+	admin := f.signIn(adminName, adminPassword)
+	adminToken := f.createToken(admin, "cli").Token
+	aliceAPI, _ := f.oauthToken(aliceSession, f.oauth.APIResource())
+	one := decodeDeck(t, f.publish(alice, deckForm(t, "one", "# One")...))
+	two := decodeDeck(t, f.publish(alice, deckForm(t, "two", "# Two")...))
+
+	want(t, f.bearer("DELETE", "/api/decks/"+one.ID, nil, bob), http.StatusNotFound, "")
+	want(t, f.send("DELETE", "/api/decks/"+one.ID, nil, admin), http.StatusNotFound, "")
+	want(t, f.bearer("DELETE", "/api/decks/"+one.ID, nil, adminToken), http.StatusNotFound, "")
+	want(t, f.bearer("DELETE", "/api/decks/"+missingDeck, nil, alice), http.StatusNotFound, "")
+	want(t, f.bearer("DELETE", "/api/decks/"+one.ID, nil, aliceAPI), http.StatusForbidden, "")
+	want(t, f.send("DELETE", "/api/decks/"+one.ID, nil, ""), http.StatusUnauthorized, "")
+	want(t, f.send("DELETE", "/api/decks/"+one.ID, nil, aliceSession), http.StatusNoContent, "")
+	want(t, f.bearer("DELETE", "/api/decks/"+two.ID, nil, alice), http.StatusNoContent, "")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := f.opts.Usage.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	weeks := kpis(t, f.send("GET", "/api/admin/kpis", nil, admin))
+	if len(weeks) == 0 {
+		t.Fatal("no weeks")
+	}
+	got := weeks[len(weeks)-1].Counts["delete"]
+	if w := map[string]int64{"screen": 1, "cli": 1, "mcp": 0}; !maps.Equal(got, w) {
+		t.Errorf("this week's deletes = %v, want %v", got, w)
+	}
 }
