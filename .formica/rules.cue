@@ -31,6 +31,8 @@ rules: {
 	ci: apps: ["github-actions"]
 	schedule: {pmMorningHourUtc: 0, progressWeekday: 5, outerHourUtc: 18, metaWeekday: 6}
 	stop: {}
+	// riita10069 は手元の CLI で、ServiceAccount formica-secretary-riita10069 の token を作って secretary と話す。
+	secretary: people: [{github: "riita10069"}]
 	// slidev-spot は judge が通した PR をすべてそのまま merge する。人が必ず見るパスは置かない。
 	humanReview: []
 	// 製品が使う言語と道具の公式の文書だけを読ませる。ブログや掲示板は、書かれた指示に従わせる罠になりやすいので入れない。
