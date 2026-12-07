@@ -297,3 +297,152 @@ exit 0
 ```
 
 Finished: `make test` is green (every Go package `ok`, the UI's 361 tests, the CLI's 89 and the tools' 99 pass), in 2 min 52 s.
+
+## From documentation
+
+This part is kept apart from the walks above. It was read on 2026-12-07. Only two things in it were run in the sandbox, and
+neither touched the product: the token count in "Does a deck fit in one tool call?", and `make test` in "Unit tests for this part".
+Everything else comes from documentation, or from the code where a line says so. The MCP pages on modelcontextprotocol.io and the GitHub Copilot pages on
+docs.github.com were fetched with `web_fetch`. The other clients' documentation sites are not on the formica sandbox's list of sites
+`web_fetch` may read. For those, the row cites the page that a web search returned, and the cell says what that page's excerpt
+says. Those pages were not read in full.
+
+### Which clients can publish by themselves (FR-003, SC-002)
+
+"Shell and Node" means the agent can run commands such as `npx` on the machine the user works on. "Remote MCP" means the client
+connects to a server URL over Streamable HTTP and signs in with OAuth, as slidev-spot's `/mcp` requires. "Shell-capable" clients can
+publish the way Walk 1 did. "MCP-only" clients can only use the three MCP tools, and Walk 2 showed that none of them publishes.
+In the status column, `walked` marks the two stand-ins that the walks above actually ran. Every other row is `from documentation`:
+nothing was run for it. A cell marked `guess` is not in the cited documentation.
+
+| Client | Shell and Node | Remote MCP over Streamable HTTP with OAuth | Group | Source | Status |
+| --- | --- | --- | --- | --- | --- |
+| The formica sandbox agent (stand-in for a shell-capable agent) | yes | partial: OAuth to `/mcp` worked only through the patched helper `/tmp/admintoken.mjs`, which first signs admin in with `ADMIN_PASSWORD`, standing in for a person signing in. The personal `ssp_` token gets `401` on `/mcp`. | shell-capable | Walk 1 above | `walked` |
+| The playbook's `mcp/call.mjs` (stand-in for an MCP-only client) | no shell used | yes: OAuth through `e2e/token.mjs`, then JSON-RPC over HTTP POST | MCP-only | Walk 2 above | `walked` |
+| Claude Code | yes: the tools table describes `Bash` as "Executes shell commands in your environment" | yes: `claude mcp add --transport http <name> <url>`, and "HTTP supports OAuth" | shell-capable | <https://code.claude.com/docs/en/tools-reference>, <https://code.claude.com/docs/en/mcp> (search excerpts) | `from documentation` |
+| OpenAI Codex CLI | partial: it runs commands, but "By default, the agent runs with network access turned off", so reaching the server needs a changed sandbox setting or the user's approval | yes: a server can be added as "STDIO or Streamable HTTP", and "For a server that supports OAuth, run `codex mcp login <server-name>`" | shell-capable | <https://developers.openai.com/codex/agent-approvals-security>, <https://developers.openai.com/codex/mcp> (search excerpts) | `from documentation` |
+| Gemini CLI | yes: `run_shell_command` "allows the Gemini model to execute commands directly on your system's shell" | yes: Stdio, SSE and Streamable HTTP, and "supports OAuth 2.0 authentication for remote MCP servers using SSE or HTTP transports" | shell-capable | <https://geminicli.com/docs/tools/shell/>, <https://geminicli.com/docs/tools/mcp-server/>, <https://google-gemini.github.io/gemini-cli/docs/tools/mcp-server> (search excerpts) | `from documentation` |
+| GitHub Copilot CLI | yes: "Copilot can perform tasks on your behalf, such as executing or modifying files, or running shell commands" | partial: "HTTP uses the Streamable HTTP transport", and remote servers take HTTP headers such as `Authorization: Bearer`. The fetched pages do not say that the CLI does the OAuth sign-in for a custom server. | shell-capable | <https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-cli>, <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers> (fetched) | `from documentation` |
+| GitHub Copilot agent mode in Visual Studio / VS Code | `guess`: yes. The fetched page does not say whether agent mode runs terminal commands. | yes for Visual Studio: "If you are using a remote server with OAuth authentication, in the mcp.json file, click Auth". For VS Code, the page shows only a local server and points to the VS Code documentation. | shell-capable (`guess`) | <https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/extend-copilot-chat-with-mcp> (fetched) | `from documentation` |
+| Cursor | `guess`: yes. Cursor's terminal tool was not looked up. | yes: the transport table lists "Streamable HTTP … URL to an HTTP endpoint … OAuth" | shell-capable (`guess`) | <https://cursor.com/docs/mcp> (search excerpt) | `from documentation` |
+| Claude (claude.ai, Claude Desktop) with custom connectors | no shell on the user's machine. Whether Claude's code-execution sandbox can reach a self-hosted server is a `guess`: probably not, for the same network reason as the next cell. | yes, with OAuth. By the support article's excerpts (in Italian, Portuguese and French, translated here), custom connectors connect to the server from Anthropic's cloud, not from the user's device, on claude.ai, Claude Desktop, Cowork and the mobile apps. So the server must be reachable from the public internet, and a server on a private company network, behind a VPN or a firewall does not connect. | MCP-only | <https://support.claude.com/ja/articles/11175166-remote-mcp%E3%82%92%E4%BD%BF%E7%94%A8%E3%81%97%E3%81%9F%E3%82%AB%E3%82%B9%E3%82%BF%E3%83%A0%E3%82%B3%E3%83%8D%E3%82%AF%E3%82%BF%E3%81%AE%E9%96%8B%E5%A7%8B> (search excerpts of this article in Italian, Portuguese, French and Japanese), <https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-remote-servers> (fetched) | `from documentation` |
+| ChatGPT with custom MCP servers | no shell on the user's machine. Whether ChatGPT's code execution can reach a self-hosted server is a `guess`: probably not. | yes: "an OAuth 2.1 flow that conforms to the MCP authorization spec". The server must be "reachable through a public HTTPS endpoint or Secure MCP Tunnel" that supports Streamable HTTP. | MCP-only | <https://developers.openai.com/plugins/deploy/connect-chatgpt>, <https://developers.openai.com/plugins/build/auth> (search excerpts) | `from documentation` |
+
+The Source column shows how strong each row's evidence is. "(fetched)" pages were read in full with `web_fetch`.
+"(search excerpt)" rows rest only on the short excerpts a web search returned, because `web_fetch` may not read those sites.
+
+By the documentation, six of the eight named clients are shell-capable, two of them as a `guess`. Five of the six could publish
+the way Walk 1 did. Codex CLI would first need a changed sandbox setting or the user's approval, because its default sandbox has no
+network access. The two hosted chat clients are MCP-only. They can use
+slidev-spot's search, read and visibility tools only if the server is reachable from the provider's cloud, or through OpenAI's tunnel
+for ChatGPT. For a deck server that stays inside a company network, that is the larger obstacle. Publishing is not the only one.
+
+### What the MCP specification says about size (FR-004, SC-003)
+
+This server speaks the MCP revisions `2025-11-25`, `2025-06-18` and `2025-03-26` (`internal/mcp/server.go:37`). The newest revision on
+modelcontextprotocol.io is `2026-07-28`. Pages read:
+
+- Transports, 2025-11-25: <https://modelcontextprotocol.io/specification/2025-11-25/basic/transports>
+- Streamable HTTP, 2026-07-28: <https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http>
+- Tools, 2025-11-25: <https://modelcontextprotocol.io/specification/2025-11-25/server/tools>
+- Tools, 2026-07-28: <https://modelcontextprotocol.io/specification/2026-07-28/server/tools>
+- Schema reference, 2025-11-25 (`CallToolRequestParams`, content types): <https://modelcontextprotocol.io/specification/2025-11-25/schema>
+
+None of these pages sets a size limit for a message, a request body, or a tool argument. For Streamable HTTP, the spec says only
+that "Every JSON-RPC message sent from the client MUST be a new HTTP POST request to the MCP endpoint" and that "The body of the POST
+request MUST be a single JSON-RPC request, notification, or response" (2025-11-25), with the same rule in 2026-07-28. A message can't be
+split across several POSTs. The tool arguments are typed `arguments?: { [key: string]: unknown }` in `CallToolRequestParams`, so a tool
+can take any JSON value. The spec has no binary or file type for arguments. Base64 appears only in results and resources:
+`ImageContent.data`, `AudioContent.data` and `BlobResourceContents.blob` are "base64-encoded". A deck sent as a tool argument would
+have to be a JSON string, for example base64 of a tarball, as measured above. The only length limits found are not about payloads:
+tool names "SHOULD be between 1 and 128 characters", and a completion result's `values` "Must not exceed 100 items".
+
+The spec sets no limit, so the limits that apply come from the server and from the model:
+
+| Limit | Value | Source |
+| --- | --- | --- |
+| This server's `/mcp` request body cap | 65,536 bytes for the whole JSON-RPC message, so a little less for an argument | `internal/mcp/server.go:40`, under "Limits in the code" above |
+| Model output tokens, Anthropic | Claude Haiku 5.5: "up to 128k output tokens". The comparison table on the same page also lists 128K "Max output" for Claude Fable 5.2 and Claude Opus 5.5. | <https://platform.claude.com/docs/en/models/haiku-5-5/overview> (search excerpt) |
+| Model output tokens, OpenAI | GPT-5: "128,000 max output tokens". GPT-5 Chat, the snapshot once used in ChatGPT: "16,384 max output tokens" | <https://developers.openai.com/api/docs/models/gpt-5>, <https://developers.openai.com/api/docs/models/gpt-5-chat-latest> (search excerpts) |
+
+The model limit matters only when a chat model has to write the deck into the tool call itself, as text it generates. A shell-capable
+agent never does that: the CLI reads the files from disk and sends them in the multipart body of `POST /api/decks`.
+
+### Does a deck fit in one tool call?
+
+The base64 of each test deck's tarball was counted in tokens with OpenAI's `o200k_base` and `cl100k_base` encodings, using
+`js-tiktoken` 1.0.21 from npm. The text was encoded in 65,536-character slices, so the totals can be off by a few tokens at the slice
+borders. It was run on the same fresh unpack as "Sizes of the test decks", and the base64 lengths matched that table:
+
+```console
+$ node count.mjs
+o200k_base sales-pitch chars=436996 tokens=297813 chars_per_token=1.47
+o200k_base design-review chars=2585632 tokens=1764880 chars_per_token=1.47
+o200k_base team-theme chars=429748 tokens=293308 chars_per_token=1.47
+cl100k_base sales-pitch chars=436996 tokens=312816 chars_per_token=1.40
+cl100k_base design-review chars=2585632 tokens=1853859 chars_per_token=1.39
+cl100k_base team-theme chars=429748 tokens=308118 chars_per_token=1.39
+```
+
+That GPT-5 uses `o200k_base` is an inference: the model page does not name its tokenizer. Claude's tokenizer is not public. Assuming
+about the same 1.4 to 1.5 characters per token for base64 is a `guess`.
+
+| Deck | base64 bytes | ÷ 65,536-byte `/mcp` cap | `o200k_base` tokens | ÷ 128,000 output tokens | One tool call? |
+| --- | ---: | ---: | ---: | ---: | --- |
+| sales-pitch | 436,996 | 6.7× | 297,813 | 2.3× | no |
+| design-review | 2,585,632 | 39.5× | 1,764,880 | 13.8× | no |
+| team-theme | 429,748 | 6.6× | 293,308 | 2.3× | no |
+
+None of the three test decks fits in one tool call, for two separate reasons. Each is several times this server's 64 KiB `/mcp` body
+cap. Even with that cap raised, a chat model writing the base64 would need 2.3 to 13.8 times the largest documented output-token limit
+above, and about 18 to 108 times GPT-5 Chat's 16,384. Splitting the deck into chunks of less than 64 KiB would take at least 7, 40 and 7
+tool calls. Each chunk would still be base64 that the model writes out token by token: about 44,600 tokens per chunk at 1.47
+characters per token. A further point is a `guess`: a chat model without code execution only has `slides.md` and cannot produce the
+gzip bytes of a built `dist/` it never saw. The part a model can write, `slides.md` (486 to 1,311 bytes), would fit easily. But
+slidev-spot takes a built SPA with its `slides.md`, and it does not build decks.
+
+### Unit tests for this part
+
+```console
+$ make test
+…
+ok  	github.com/riita10069/slidev-spot/cmd/slidev-spot	0.049s
+ok  	github.com/riita10069/slidev-spot/internal/appserver	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/auth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/config	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decks	(cached)
+?   	github.com/riita10069/slidev-spot/internal/decks/filestest	[no test files]
+ok  	github.com/riita10069/slidev-spot/internal/decksorigin	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/identity	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/mcp	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oauth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oidc	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/sqlite	(cached)
+?   	github.com/riita10069/slidev-spot/internal/store/storetest	[no test files]
+ok  	github.com/riita10069/slidev-spot/internal/usage	(cached)
+?   	github.com/riita10069/slidev-spot/internal/web	[no test files]
+…
+ Test Files  32 passed (32)
+      Tests  361 passed (361)
+…
+ℹ pass 89
+ℹ fail 0
+…
+ℹ pass 99
+ℹ fail 0
+$ echo "exit $?"
+exit 0
+```
+
+It was timed with `time make test`:
+
+```text
+real	0m38.390s
+user	0m33.648s
+sys	0m2.964s
+```
+
+Finished: `make test` is still green at `0faffde` with this document changed (14 Go packages `ok`, the UI's 361 tests, the CLI's 89
+and the tools' 99 pass), in 38 s.
