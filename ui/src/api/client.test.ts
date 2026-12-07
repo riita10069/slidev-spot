@@ -387,6 +387,24 @@ describe('share api', () => {
     ])
   })
 
+  it('deletes a deck, with the id escaped in the path', async () => {
+    const calls = mockFetch({
+      'DELETE /api/decks/a1b2': () => new Response(null, { status: 204 }),
+      'DELETE /api/decks/..%2Fme%3Fx%23y': () => new Response(null, { status: 204 }),
+      'DELETE /api/decks/gone': () => apiError(404, 'not_found'),
+    })
+    expect(await api.deleteDeck('a1b2')).toBeUndefined()
+    expect(await api.deleteDeck('../me?x#y')).toBeUndefined()
+    await expect(api.deleteDeck('gone')).rejects.toMatchObject({ status: 404, code: 'not_found' })
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'DELETE /api/decks/a1b2',
+      'DELETE /api/decks/..%2Fme%3Fx%23y',
+      'DELETE /api/decks/gone',
+    ])
+    expect(calls[0]!.init.body).toBeUndefined()
+    expect(calls[0]!.init.credentials).toBe('same-origin')
+  })
+
   it('escapes the id and the token in the path', async () => {
     const calls = mockFetch({})
     await expect(api.listLinks('../me')).rejects.toBeInstanceOf(ApiError)

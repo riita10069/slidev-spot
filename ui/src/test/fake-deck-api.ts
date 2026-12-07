@@ -202,6 +202,8 @@ const maxLinkTTL = 90 * 24 * 3600
 // + N) of every count and only that version's recent opens, and leaving
 // out the viewer's own views 4/5 of the counts and none of the recent opens
 // by the viewer's username.
+// The viewer may DELETE their own deck, which takes its versions, links and
+// stats with it; anyone else's deck is a 404 there.
 export function fakeDeckFetch(
   me: Me,
   given: Deck[],
@@ -258,6 +260,18 @@ export function fakeDeckFetch(
     if (method === 'GET' && path.startsWith('/api/decks?')) {
       const params = new URLSearchParams(path.slice('/api/decks?'.length))
       return reply(200, { decks: search(decks, params.get('q') ?? '', params.get('tag') ?? '') })
+    }
+    if (method === 'DELETE' && (m = path.match(/^\/api\/decks\/([^/]+)$/))) {
+      // Only the owner may delete, and anyone else's deck is a 404 as a
+      // missing one is; with it go its visibility, links and history.
+      const deckId = decodeURIComponent(m[1]!)
+      const i = decks.findIndex((d) => d.id === deckId && d.owner)
+      if (i < 0) return fail(404, 'not_found')
+      decks.splice(i, 1)
+      visibility.delete(deckId)
+      links.delete(deckId)
+      history.delete(deckId)
+      return reply(204)
     }
     if (method === 'GET' && (m = path.match(/^\/api\/decks\/([^/]+)$/))) {
       const deck = decks.find((d) => d.id === decodeURIComponent(m![1]!))

@@ -307,6 +307,9 @@ export const api = {
   listDecks: async () => (await request<{ decks: Deck[] }>('GET', '/api/decks')).decks,
   searchDecks: async (query: DeckQuery) => (await request<{ decks: Deck[] }>('GET', decksPath(query))).decks,
   getDeck: (id: string) => request<Deck & { frameUrl: string }>('GET', `/api/decks/${encodeURIComponent(id)}`),
+  // deleteDeck removes the caller's own deck for good: every version, share
+  // link and view count. Anyone else's deck, or one already gone, is a 404.
+  deleteDeck: (id: string) => request<void>('DELETE', `/api/decks/${encodeURIComponent(id)}`),
   listVersions: async (id: string) =>
     (await request<{ versions: DeckVersion[] }>('GET', `/api/decks/${encodeURIComponent(id)}/versions`)).versions,
   getVersion: (id: string, n: number | string) =>
