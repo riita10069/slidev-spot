@@ -446,3 +446,255 @@ sys	0m2.964s
 
 Finished: `make test` is still green at `0faffde` with this document changed (14 Go packages `ok`, the UI's 361 tests, the CLI's 89
 and the tools' 99 pass), in 38 s.
+
+## Options (FR-005, SC-004)
+
+This part compares what slidev-spot could do about publishing from an AI client. It rests on the walks and the documentation above. One
+more thing was run for it, below: what a build on the server would need. A cell marked `guess` rests on neither. The constitution is
+`.formica/constitution.md` (numbered lines 1 to 9), and the vision is `.formica/vision.md`.
+
+### What a build on the server would need (measured)
+
+Option (b1) below would need Slidev on the server, and option (f) in the client's sandbox. This measures what Slidev takes, in the same sandbox, in an empty
+folder, with the newest `@slidev/cli` and the default theme from npm. Then it builds two of the test decks from a fresh unpack, with no
+other package installed:
+
+```console
+$ cd /tmp/slbuild && npm init -y >/dev/null && time npm i --no-audit --no-fund @slidev/cli @slidev/theme-default
+added 674 packages in 1m
+
+real	1m9.671s
+$ node -e 'console.log(require("./node_modules/@slidev/cli/package.json").version)'
+53.2.1
+$ du -sb node_modules; find node_modules -type f | wc -l
+486176433	node_modules
+26823
+$ ls -l $(which node)
+-rwxr-xr-x. 1 root root 126891984 Nov 11 00:39 /usr/local/bin/node
+$ cd /tmp/sb-decks/team-theme && rm -rf dist && time /tmp/slbuild/node_modules/.bin/slidev build slides.md --out dist
+…
+✓ built in 2.40s
+
+real	0m14.984s
+$ echo "exit $?"
+exit 0
+$ cd /tmp/sb-decks/sales-pitch && grep -m1 '^theme' slides.md
+theme: seriph
+$ rm -rf dist && timeout 60 /tmp/slbuild/node_modules/.bin/slidev build slides.md --out dist </dev/null
+The theme "@slidev/theme-seriph" was not found and cannot prompt for installation
+$ echo "exit $?"
+exit 1
+$ cd /workspace && make -s image-size
+22.0MB contents
+```
+
+So Slidev with one theme is 486,176,433 bytes in 26,823 files, plus a 126,891,984-byte Node binary. The sandbox has no docker, so
+`make image-size` fell back to the size of the binary, with the screens embedded: 22.0 MB, which the Makefile's comment on `image-size` gives as
+about all the image puts on top of distroless. The image itself was not measured. team-theme, whose theme is a folder in the deck, built in 15 s.
+sales-pitch did not build: its theme `seriph` is an npm package that was not installed, so a build on the server needs each deck's
+theme and addons from npm when it builds, or every one of them in the image. design-review also has its own Vue components in
+`components/`, which a build runs. That a build on the server would make the image at least about 22 + 127 + 486 ≈ 635 MB, against about
+22 MB plus distroless today, is an inference from these numbers, not a measured image.
+
+### The options compared
+
+"Who it helps" uses the walks and the classification above. The two groups are shell-capable clients (six of the eight named clients,
+two of them a `guess`) and MCP-only clients (the two hosted chat clients). Constitution line 1 is one container with no required
+outside service, 2 is that the decks stay as the user built them and slidev-spot neither builds nor rewrites them, 3 is the separate
+decks origin, and 4 is one visibility rule for every door.
+
+| Option | Who it helps | Constitution 1 | Constitution 2 | Constitution 3 | Constitution 4 | Vision non-goal 'サーバーで資料を build しない' | Auth it needs | What it adds to the code and the image |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| (a) An MCP tool that takes a deck already built elsewhere, as the base64 of a gzip tar of `dist/` and `slides.md` in a JSON argument | No client shown. Shell-capable clients already publish with the CLI (Walk 1). For MCP-only clients, each test deck's base64 is 6.6× to 39.5× the `/mcp` body cap and 2.3× to 13.8× the largest documented output-token limit ("Does a deck fit in one tool call?"). That a chat model without code execution has no built `dist/` to send is a `guess`. A client that has the built files and can run code to encode them is, by the classification, shell-capable. | Holds: still one container, no new service. A deck over 64 KiB needs one of two things. Either the 64 KiB `maxBody` goes up toward the 200,000,000-byte publish cap, and `/mcp` reads the whole body into memory (`io.ReadAll` at `internal/mcp/server.go:147`, while `POST /api/decks` streams to disk). Or the deck goes in chunks of less than 64 KiB, at least 7, 40 and 7 calls for the test decks, and `/mcp` is stateless (no `Mcp-Session-Id`, docs/reference.md:311), so the chunks need new staging state under `DATA_DIR` or in the database. | Holds: the author built the deck. | Holds if the tool goes through the same deck service as `POST /api/decks`, which serves the SPA from the decks origin. | Holds if the tool goes through the same deck service. It is one more door that publishes, so it needs the same visibility tests. | No conflict: the server does not build. | The existing OAuth access token for `/mcp` and the one scope, `decks` (docs/reference.md, OAuth for AI agents). Nothing new. | A new tool in `internal/mcp/tools.go` (the tool list is "a contract with the clients", `tools.go:68-69`). A base64 and gzip tar decode into the existing upload path (Go standard library, no new dependency). A raised `maxBody`, or a chunk table and migrations for SQLite and PostgreSQL. The image: no new package. |
+| (b) Markdown-only publish, shown without a per-deck build: a tool or CLI flag that sends only `slides.md`, and either (b1) the server builds it, or (b2) a generic Slidev viewer in the image renders the Markdown in the browser | MCP-only clients, in part: each `slides.md` is 486 to 1,311 bytes and fits one tool call. The hosted clients still need the server to be reachable from the provider's cloud (classification). | (b1) Still one container, but a build needs npm for the deck's theme and addons (sales-pitch did not build without `@slidev/theme-seriph`). That is an outside service the server needs at publish time. (b2) Holds. | Contradicted. (b1): "slidev-spot は資料を build も書き換えもしない". (b2): "資料の正本は、利用者が置いた SPA と slides.md のままにする". The SPA shown would be slidev-spot's viewer, not one the author built. team-theme's `theme/` folder and design-review's `components/` are not in `slides.md`, so those decks would look different. | (b1) The build runs the deck's code on the server (design-review's Vue components, themes from npm). Line 3 is about the decks origin, so it still holds. Isolating that build is new work. (b2) Holds. | Holds if it goes through the same deck service. | (b1) Contradicted, word for word. (b2) No build, but it contradicts the vision's "資料は、手元で slidev build した SPA と、そのもとの slides.md を組で置きます" and "theme もアドオンも SPA の中にあるので、slidev-spot は資料の見た目に口を出しません". | The existing OAuth token and `decks` scope. Nothing new. | (b1) Node and Slidev in the image: 126,891,984 + 486,176,433 bytes measured above, against the 22.0 MB binary today. Also a build queue, time limits and network access to npm. (b2) A Slidev viewer that renders Markdown at run time, kept in step with Slidev's own syntax. Whether Slidev ships one was not looked up (`guess`: it does not), and its size was not measured. |
+| (c) Do nothing in the code. README.md `## For AI clients` and README.ja.md `## AI から使う` say which kinds of clients can publish and what MCP-only users do instead | MCP-only users learn it before they try. Walk 2 found it out only from the `Unknown tool` error. Shell-capable clients: no change, they already publish (Walk 1). | Holds | Holds | Holds | Holds | No conflict | None new | Matched English and Japanese text in the two READMEs. The image is unchanged. |
+| (d) An MCP tool that only returns the CLI command to run | A shell-capable agent that has slidev-spot as an MCP server but has not read the README. MCP-only clients cannot run what it returns. | Holds | Holds | Holds | Holds: it returns no deck. | No conflict | None new for the tool. The command also needs a personal `ssp_` token. To hand one out, the tool would have to make tokens through MCP, a new way to get a credential. Without that, the agent still gets one from Settings or `token create`, as in Walk 1. | One tool with fixed text in `internal/mcp/tools.go`. The image: no new package. |
+| (e) An MCP tool that returns a short-lived upload URL, and the client POSTs the deck to it | A client that can send a multipart upload outside MCP, which is a shell or code execution. Shell-capable agents already have the CLI. That a hosted client's code execution can reach a self-hosted server is a `guess` (probably not, classification). | Holds, with new state: a table of one-time upload grants, with migrations for SQLite and PostgreSQL. | Holds: the author built the deck. | Holds if the URL is on the app origin, not the decks origin. | Holds if each grant carries its user and goes through the same deck service. | No conflict | A new kind of credential, carried in a URL. Today's tokens travel only in `Authorization` and are never logged (docs/reference.md, OAuth for AI agents), and a URL can end up in a proxy's log. | A new tool, a new upload endpoint and the grant table. The image: no new package. |
+| (f) A hosted client's code execution calls `POST /api/decks` with the user's OAuth token | `guess`: none. Whether a hosted client gives its code-execution sandbox the connector's OAuth token, and network access to a self-hosted server, was not found in the documentation. That sandbox would also have to build the deck: Slidev is 486 MB and took 1 min 10 s to install above. Not walked. | Holds | Holds | Holds | Holds | No conflict | `/api` already takes an OAuth access token issued without `resource` or for `PUBLIC_URL/api` (`internal/appserver/api.go:151-167`, `internal/oauth/service.go:132`). The integration test `TestMCP` publishes a deck with one (`test/integration/mcp_test.go:349-353`), and it passes in `make test-integration` below. | Nothing on the server. |
+
+### Recommendation (FR-006)
+
+**(c): change no code, and say in both READMEs which kinds of clients can publish and what MCP-only users do instead.** It is the
+smallest change, and the evidence gives no reason for a larger one:
+
+- A client that can run a shell can already publish with the CLI. Walk 1 showed it for one stand-in shell agent: with a personal token
+  made with the binary directly (the sandbox has no docker for the README's `docker exec`), the README's `publish .` built and published
+  team-theme. By the documentation, six of the eight named clients can run a shell (two of them a `guess`), and nothing was run for
+  them. Codex CLI would first need a changed sandbox setting or the user's approval, because its default sandbox has no network access.
+- The only clients that cannot publish are MCP-only. (a), (d), (e) and (f) do not help them. A deck does not fit in what a chat
+  model can write into tool calls: 2.3× to 13.8× the largest documented output-token limit for the test decks, counted with
+  `o200k_base` as a stand-in for the chat models' tokenizers (an inference for GPT-5, a `guess` for Claude). That the model has no
+  built SPA to send is a `guess`. (d) and (e) hand the work to a shell or to code execution, and a shell-capable agent already
+  has the CLI.
+- Only (b) would let an MCP-only client publish, and it needs a build on the server or a viewer for decks their author did not
+  build. (b1) contradicts constitution line 2 ("slidev-spot は資料を build も書き換えもしない") and the vision's non-goal "サーバーで資料を
+  build しない". (b2) contradicts constitution line 2 ("資料の正本は、利用者が置いた SPA と slides.md のままにする"). No evidence found
+  here says those lines are wrong. The measurement above points the other way. A build on the server needs about 486 MB of Slidev and
+  a 127 MB Node binary next to today's 22.0 MB binary, and npm at publish time for themes such as `seriph`. Decks with their own theme folder or
+  Vue components would not look the same in a generic viewer.
+- For the two hosted MCP-only clients, publishing is not the first obstacle. By their documentation, they reach a custom MCP server
+  from the provider's cloud, or for ChatGPT through OpenAI's tunnel, so a deck server inside a company network is out of their reach.
+  No publish tool changes that.
+- Constitution line 5 and the tenets' "迷ったら足さない": the same result is already possible with the CLI.
+
+(c) does not fix what Walk 1 found about MCP: an agent with only a personal `ssp_` token gets `401` on `/mcp`, and getting an
+OAuth token needs a person to sign in and allow the client in a browser. That is how docs/reference.md describes `/mcp`, and this report
+does not change it.
+
+(c) also leaves a gap against slidev-spot's own tenets. They say "置くのも読むのも AI です" and "AI が人の手を借りずに、置き、探し、ページを
+引用し、見せる範囲を変えられることを、どの機能でも崩しません". With (c), an AI that only speaks MCP still cannot publish by itself: a person
+or a shell-capable agent publishes for it. The tenets' Evaluation measures that line with "AI が CLI で資料を置き、MCP で探して", so the
+measure itself puts publishing on the CLI, and the walks meet it for a shell agent. This report recommends accepting the gap for MCP-only
+clients, because closing it needs (b), which contradicts constitution line 2. Whether to accept it is for a human to decide on #74.
+
+FR-009 asks for the follow-up issue text only when the recommendation is a build option. (c) is not one, so this report has no such
+text, and no issue was written or opened.
+
+The README change for (c) is in this commit. It is one paragraph under the first line of README.md `## For AI clients` and one under
+the first line of README.ja.md `## AI から使う`, with the same meaning. It adds no heading, code block or link.
+
+### Checks for this part (SC-006)
+
+Run at `8c3508b` with this report's changes and the README change, with the rig's PostgreSQL and S3-compatible test services
+(`TEST_DATABASE_URL` and `TEST_S3_*` from the rig):
+
+```console
+$ time make test; echo "exit $?"
+…
+ok  	github.com/riita10069/slidev-spot/cmd/slidev-spot	0.571s
+…
+ Test Files  32 passed (32)
+      Tests  361 passed (361)
+…
+ℹ pass 89
+ℹ fail 0
+…
+ℹ pass 99
+ℹ fail 0
+real	0m50.027s
+exit 0
+$ time make storybook; echo "exit $?"
+…
+└  Storybook build completed successfully
+real	0m2.823s
+exit 0
+$ python3 -c "import json;print(len(json.load(open('ui/storybook-static/index.json'))['entries']))"
+300
+$ time make test-integration; echo "exit $?"
+…
+ok  	github.com/riita10069/slidev-spot/test/integration	12.174s
+== integration sqlite/volume: 13 s
+…
+ok  	github.com/riita10069/slidev-spot/test/integration	12.774s
+== integration postgres/volume: 13 s
+…
+ok  	github.com/riita10069/slidev-spot/test/integration	12.428s
+== integration sqlite/s3: 13 s
+…
+ok  	github.com/riita10069/slidev-spot/test/integration	12.596s
+== integration postgres/s3: 13 s
+…
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	6.064s
+== PostgreSQL store: 6 s
+…
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.034s
+== S3 deck files: 1 s
+real	1m1.348s
+exit 0
+$ cd test/e2e && node tools/readme-check.ts; echo "exit $?"
+exit 0
+$ cd /workspace && go test -count=1 -tags integration -run '^TestMCP$' -v ./test/integration/... | grep -E '^(--- |ok)'
+--- PASS: TestMCP (1.69s)
+ok  	github.com/riita10069/slidev-spot/test/integration	1.695s
+```
+
+Finished: all three exited `0`. `make test`: 14 Go packages `ok`, the UI's 361 tests, the CLI's 89 and the tools' 99 pass, in 50 s.
+`make storybook` built 300 index entries in 2.8 s. `make test-integration` passed all four combinations and the PostgreSQL and S3 store
+tests in 61 s. `TestMCP`, which publishes with an OAuth token on `POST /api/decks` (option (f)), passes on its own too.
+`node tools/readme-check.ts`, which checks the two READMEs' headings, code blocks and links, printed nothing and exited `0` with the
+README change.
+
+## Appendix: proposed text for the rig's `manual/ai-agent.md`
+
+The rig's playbook is in `.formica/`, which the builder does not edit. This is the text proposed for a human to add to
+`manual/ai-agent.md`, after its five steps. It repeats both walks above. It uses Chika for Walk 1, because the playbook's `token.mjs`
+cannot get an MCP token for the local admin (Walk 1). It uses the playbook's probes `publish` and `mcp-as`. Like that
+file, it has numbered steps, says what to record and what counts as a failure.
+
+Steps 2 to 6 and step 9 were run once as written, at `8c3508b` with this report's changes, on the rig's running product, with
+`BASE=http://127.0.0.1:3000`. The token is cut to its prefix, and long answers are cut where a line says `…`:
+
+```console
+$ MCP_USER=u-chika node $FORMICA_PLAYBOOK/mcp/call.mjs $BASE tools/list; echo "exit $?"
+search_decks
+read_deck
+set_visibility
+exit 0
+$ T=$(bin/slidev-spot token create --user chika@example.com --name walk1 --sso); echo "exit $? ${T:0:4}…"
+exit 0 ssp_…
+$ cd /tmp/w1/team-theme && ls
+dist
+slides.md
+theme
+$ export SLIDEV_SPOT_URL=http://localhost:3000 SLIDEV_SPOT_TOKEN=$T
+$ time (timeout 500 npx http://localhost:3000/cli/slidev-spot.tgz publish . 2>&1 | tail -3; echo "exit ${PIPESTATUS[0]}")
+✓ built in 1.84s
+slidev-spot: published "四半期の振り返り" as the new deck team-theme (version 1)
+http://127.0.0.1:3000/decks/5eb9dff8f8e3ce7f
+exit 0
+
+real	0m7.695s
+$ npx http://localhost:3000/cli/slidev-spot.tgz search 振り返り; echo "exit $?"
+四半期の振り返り [quarterly, 振り返り, team]
+  http://127.0.0.1:3000/decks/5eb9dff8f8e3ce7f
+  四半期の振り返り 2026 Q3 · Quarterly review よかったこと 障害の数が半分になった 新しい人が二週間で一人立ちした 次にやること 夜間の当番を減らす 設計レビューを週一にする
+exit 0
+$ export MCP_USER=u-chika
+$ node $FORMICA_PLAYBOOK/mcp/call.mjs $BASE search_decks '{"query":"振り返り"}'; echo "exit $?"
+{"decks":[{"id":"5eb9dff8f8e3ce7f","title":"四半期の振り返り","tags":["quarterly","振り返り","team"],"url":"http://127.0.0.1:3000/decks/5eb9dff8f8e3ce7f",…}],"more":false}
+exit 0
+$ node $FORMICA_PLAYBOOK/mcp/call.mjs $BASE read_deck '{"deck_id":"5eb9dff8f8e3ce7f","from_page":1,"to_page":2}' | cut -c1-200; echo "exit ${PIPESTATUS[0]}"
+{"id":"5eb9dff8f8e3ce7f","title":"四半期の振り返り","url":"http://127.0.0.1:3000/decks/5eb9dff8f8e3ce7f","page_count":3,"pages":[{"page":1,"url":"http://127.0.0.1:3000/decks/5eb9dff8f8e3ce7f/1
+exit 0
+$ unset MCP_USER; MCP_TOKEN=ssp_… node $FORMICA_PLAYBOOK/mcp/call.mjs $BASE tools/list; echo "exit $?"
+initialize: HTTP 401 {"error":"invalid_token","error_description":"The access token is malformed, expired or revoked, or not for this server. Authorize again."}
+
+exit 1
+$ MCP_USER=u-aiko node $FORMICA_PLAYBOOK/mcp/call.mjs $BASE publish_deck '{"name":"sales-pitch"}'; echo "exit $?"
+tools/call: Unknown tool. The tools are search_decks, read_deck and set_visibility.
+exit 1
+```
+
+The output was what the steps expect. The publish took 7.7 s here, not Walk 1's 1 min 38 s. That npm's cache was warm from the
+Slidev measurement above is the likely reason, an inference. The `read_deck` answer was cut to 200 characters by `cut`, so only the
+first page's URL shows above. Steps 7, 8 and 10 were not run again here: Walk 2 above ran them. Step 11 checks the README change of this
+commit.
+
+````markdown
+## 二つの AI の client で、置けるかどうかを確かめる
+
+シェルを動かせる agent と、MCP しか話せない client の二つを歩き、README の `## For AI clients` と `## AI から使う` に書かれたとおりに置けるか、置けないかを確かめる。どちらも、README と違う振る舞いを落ちとする。README に書かれた制約は、そのとおりなら落ちとしない。
+
+### シェルを動かせる agent
+
+1. `data/decks` を新しい directory に展開し、team-theme の資料の directory に入る。`package.json` が無く、`slides.md` と `theme/` と `dist/` があることを記録する。
+2. Chika として一度 `mcp-as u-chika tools/list` を呼び、SSO の利用者を作る。作業ツリーの `bin/slidev-spot token create --user chika@example.com --name walk1 --sso` で個人の API token を作る。token は `ssp_` までだけを記録する。
+3. README の `### Publishing with the CLI` のとおりに、`SLIDEV_SPOT_URL` と `SLIDEV_SPOT_TOKEN` を決め、`npx <本体の URL>/cli/slidev-spot.tgz publish .` を `--prebuilt` を付けずに流す。終了コード、全体の秒数、build の秒数、標準出力の最後の行を記録する。終了コードが 0 でないか、最後の行が資料の URL だけでなければ落ちとする。
+4. 同じ CLI で `search 振り返り` を流し、置いた資料の題と URL が出ることを見る。出なければ落ちとする。
+5. `mcp-as u-chika search_decks '{"query":"振り返り"}'` と、見つけた資料の `read_deck` の 1 ページ目から 2 ページ目を呼び、MCP からも同じ資料が見つかり、ページの URL が付くことを見る。見つからなければ落ちとする。
+6. 個人の token のまま MCP を呼ぶ (`MCP_TOKEN=<ssp_ の token> mcp/call.mjs <本体の URL> tools/list`)。`401` と `invalid_token` が返ることを記録する。docs/reference.md のとおりなので落ちとしない。`/mcp` の OAuth には人がブラウザでログインして許可する手順が要ることも、そのまま記録する。
+
+### MCP しか話せない client
+
+7. 準備として、`publish u-aiko sales-pitch` で Aiko の資料を一つ置く。これは client がしたことではないと記録する。
+8. `mcp-as u-aiko tools/list` を呼び、tool の名前を記録する。資料を置く tool も、ファイルを受け取る引数も無いことを見る。
+9. 置くつもりで、`mcp-as u-aiko publish_deck '{"name":"sales-pitch"}'` を呼ぶ。断られ、その誤りが今ある tool の名前を挙げることを見る。名前を挙げなければ落ちとする。置けてしまったら、README と違うので落ちとする。
+10. `mcp-as u-aiko search_decks '{"query":"導入","tag":"sales"}'` で探し、`read_deck` で 2 ページ目を読み、その文とページの URL を引用する。`set_visibility` で everyone のグループにだけ見せる範囲に変える。どれかができなければ落ちとする。
+11. README の `## For AI clients` と `## AI から使う` が、MCP しか話せない client は置けないことと、代わりに CLI で置いてから MCP で探して読むことを、英語と日本語で同じに書いているかを見る。書いていなければ落ちとする。
+
+### 記録すること
+
+- 歩いた commit、Node と npm の版、それぞれの命令の終了コード。
+- 三つの資料の `dist/` と `slides.md` の file の数と bytes、その `tar -cz` の bytes と、その base64 の bytes。`/mcp` の 64 KiB の上限の何倍かを添える。
+- どこかで人に聞かないと進めなかった所と、tool の説明だけでは引数を決められなかった所。README に書かれていない所で人が要ったら落ちとする。
+````
