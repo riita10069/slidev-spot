@@ -215,7 +215,7 @@ async function startImage(o: LaunchOptions, decksHost: string): Promise<Starting
       'docker',
       [
         'run', '-d', '--name', name,
-        '-p', `${ports.app}:3000`, '-p', `${ports.decks}:3001`,
+        '-p', `127.0.0.1:${ports.app}:3000`, '-p', `127.0.0.1:${ports.decks}:3001`,
         '-v', `${volume}:/data`,
         ...Object.keys(env).flatMap((k) => ['-e', k]),
         image,

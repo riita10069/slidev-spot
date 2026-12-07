@@ -2,13 +2,15 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { chromePaths, findChrome, screenshotName } from '../harness/browser.ts'
 import { contextEnv, contextFrom, tokenCommand, type Context } from '../harness/context.ts'
-import { image, needDocker, parseLedger, repo, skipBuild, sweep } from '../harness/launch.ts'
+import { image, launch, needDocker, parseLedger, repo, skipBuild, sweep } from '../harness/launch.ts'
 import { leaks, masked } from '../harness/leak.ts'
 import { errorMessage, resultOf } from '../harness/reporter.ts'
 import { parseImageSize, parseRecorded, parseResults, passed, summaryMarkdown, tally, type Measurements } from '../harness/report.ts'
@@ -85,6 +87,35 @@ test('the image target stops at once, naming E2E_TARGET=binary, when docker is n
   await assert.rejects(needDocker(env), /needs docker, but it is not reachable \(docker info: exit 1\).*make e2e E2E_TARGET=binary/)
   // No docker at all: spawn fails (exec reports it as a negative exit code).
   await assert.rejects(needDocker({ ...process.env, PATH: dir.replace(/$/, '-missing') }), /needs docker, but it is not reachable \(docker is not installed\)/)
+})
+
+test('the image publishes its ports on loopback only, and localhost reaches them', async (t) => {
+  // A docker on PATH that notes its arguments and says the container runs;
+  // /healthz answers on 127.0.0.1 only, as a port published on loopback does.
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-docker-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const calls = join(dir, 'calls')
+  writeFileSync(join(dir, 'docker'), `#!/bin/sh\necho "$*" >> '${calls}'\n[ "$1" = inspect ] && echo true\nexit 0\n`)
+  chmodSync(join(dir, 'docker'), 0o755)
+  const path = process.env.PATH
+  process.env.PATH = `${dir}:${path}`
+  t.after(() => { process.env.PATH = path })
+  const server = createServer((_req, res) => res.end('ok'))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const app = (server.address() as AddressInfo).port
+  const launched = await launch({
+    target: 'image',
+    admin: { username: 'admin', password: 'secret' },
+    logFile: join(dir, 'log'),
+    ledger: join(dir, 'ledger'),
+    ports: { app, decks: app + 1 },
+  })
+  assert.equal(launched.site.appUrl, `http://localhost:${app}`)
+  await launched.stop()
+  const run = readFileSync(calls, 'utf8').split('\n').find((l) => l.startsWith('run '))
+  assert.ok(run, 'docker run was called')
+  assert.match(run, new RegExp(` -p 127\\.0\\.0\\.1:${app}:3000 -p 127\\.0\\.0\\.1:${app + 1}:3001 `))
 })
 
 test('make image-size with E2E_SKIP_BUILD=1 measures the image there without building it', (t) => {
