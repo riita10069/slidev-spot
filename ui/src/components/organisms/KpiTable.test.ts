@@ -176,6 +176,8 @@ describe('KpiTable', () => {
     expect(w.find('table').exists()).toBe(false)
     expect(w.get('.empty-title').text()).toBe('Nothing counted yet.')
     expect(w.get('.empty-hint').text()).toContain('by week and by screen, CLI or MCP')
+    // Deleting a deck is counted too (#78), so the hint names it.
+    expect(w.get('.empty-hint').text()).toContain('restore and delete')
   })
 
   it('speaks Japanese', () => {
@@ -195,5 +197,6 @@ describe('KpiTable', () => {
     expect(open.findAll('.kind-name').map((k) => k.text())).toEqual(['置く', '開く', '検索', '見せる範囲', '版を戻す', '削除'])
     expect(open.get('li').findAll('dt').map((dt) => dt.text())).toEqual(['画面', 'CLI', 'MCP'])
     expect(show(emptyKpiWeeks).get('.empty-title').text()).toBe('まだ何も数えていません。')
+    expect(show(emptyKpiWeeks).get('.empty-hint').text()).toContain('版を戻す、消すたびに')
   })
 })
