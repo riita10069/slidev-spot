@@ -33,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseTable } from './env-table.ts'
 import { demoBudgetBytes, stillBudgetBytes } from './readme-assets/matrix.ts'
 
-export const docs: string[] = ['README.md', 'README.ja.md', 'docs/reference.md', 'CONTRIBUTING.md', 'cli/README.md', 'docs/releases/v0.1.0.md']
+export const docs: string[] = ['README.md', 'README.ja.md', 'docs/reference.md', 'CONTRIBUTING.md', 'cli/README.md', 'docs/releases/v0.1.0.md', 'docs/releases/v0.2.0.md']
 
 export const uiSources = 'ui/src'
 
