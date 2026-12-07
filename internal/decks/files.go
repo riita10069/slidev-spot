@@ -20,9 +20,9 @@ type Files interface {
 	// the stage is gone afterwards. It fails when the content already has
 	// files.
 	Install(ctx context.Context, stage, deckID, contentID string) error
-	// RemoveContent removes the files of one content. Only a failed
-	// publish removes its own new files this way; a stored version's files
-	// are never removed.
+	// RemoveContent removes the files of one content. A failed publish
+	// removes its own new files this way, and Service.Delete the files of
+	// a deleted deck; no other stored version's files are removed.
 	RemoveContent(ctx context.Context, deckID, contentID string) error
 	// ReadSlides returns the content's slides.md byte for byte, or an
 	// fs.ErrNotExist error when there is none.

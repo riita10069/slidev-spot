@@ -688,3 +688,161 @@ func TestReindex(t *testing.T) {
 
 // as is the viewer of the user with no groups.
 func as(u identity.User) decks.Viewer { return decks.Viewer{UserID: u.ID} }
+
+// gone checks that every way to the deck gives ErrNotFound to its owner.
+func (f *fixture) gone(t *testing.T, owner identity.User, d decks.Deck) {
+	t.Helper()
+	if _, err := f.svc.Get(f.ctx, as(owner), d.ID); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("Get() error = %v, want ErrNotFound", err)
+	}
+	if _, err := f.svc.Versions(f.ctx, as(owner), d.ID); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("Versions() error = %v, want ErrNotFound", err)
+	}
+	if _, err := f.svc.Version(f.ctx, as(owner), d.ID, 1); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("Version(1) error = %v, want ErrNotFound", err)
+	}
+	if rs, err := f.svc.Search(f.ctx, as(owner), d.Title, ""); err != nil || slices.Contains(resultIDs(rs), d.ID) {
+		t.Errorf("Search(%q) = %v, %v; want no deleted deck", d.Title, resultIDs(rs), err)
+	}
+	g := decks.Grant{DeckID: d.ID, Version: 1, OwnerID: owner.ID, UserID: owner.ID}
+	if _, _, err := f.svc.ForGrant(f.ctx, g); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("ForGrant(user) error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	f := setup(t)
+	files := &recordingRemove{Storage: f.storage}
+	f.svc = decks.New(f.store, files, func() time.Time { return f.now }, slog.New(slog.DiscardHandler))
+	alice, bob := f.user(t, "alice"), f.user(t, "bob")
+	d, _ := f.publish(t, alice, "plans", "# Plans")
+	v2, _ := f.publish(t, alice, "plans", "# Plans again")
+	// Version 3 shares version 1's files.
+	if _, err := f.svc.Rollback(f.ctx, alice, d.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	l, token := f.link(t, alice, d.ID, decks.MinLinkTTL)
+	other, _ := f.publish(t, bob, "other", "# Other")
+	before := f.tree(t)
+
+	if err := f.svc.Delete(f.ctx, alice, d.ID); err != nil {
+		t.Fatalf("Delete() = %v", err)
+	}
+	removed := files.removed
+	slices.Sort(removed)
+	want := []string{d.ID + "/" + d.ContentID, d.ID + "/" + v2.ContentID}
+	slices.Sort(want)
+	if !slices.Equal(removed, want) {
+		t.Errorf("Delete() removed %v, want each content once: %v", removed, want)
+	}
+	f.gone(t, alice, d)
+	linked := decks.Grant{DeckID: d.ID, Version: 1, OwnerID: alice.ID, LinkID: l.ID}
+	if _, _, err := f.svc.ForGrant(f.ctx, linked); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("ForGrant(link) error = %v, want ErrNotFound", err)
+	}
+	if f.opens(t, token, l, d.ID) {
+		t.Error("the share link still opens the deleted deck")
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "decks", d.ID)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the deck's directory is still there: %v", err)
+	}
+	// The other deck keeps its rows and files.
+	want = nil
+	for _, p := range before {
+		if !strings.HasPrefix(p, d.ID) {
+			want = append(want, p)
+		}
+	}
+	if got := f.tree(t); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("after Delete() the decks dir holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got, err := f.svc.Get(f.ctx, as(bob), other.ID); err != nil || got.ContentID != other.ContentID {
+		t.Errorf("Get() of the other deck = %+v, %v", got, err)
+	}
+	if _, err := f.storage.ReadSlides(f.ctx, other.ID, other.ContentID); err != nil {
+		t.Errorf("the other deck's slides.md: %v", err)
+	}
+	if err := f.svc.Delete(f.ctx, alice, d.ID); !errors.Is(err, decks.ErrNotFound) {
+		t.Errorf("second Delete() = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteRefuses(t *testing.T) {
+	f := setup(t)
+	alice, bob := f.user(t, "alice"), f.user(t, "bob")
+	admin, err := f.store.CreateUser(f.ctx, "root", identity.RoleAdmin, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := f.publish(t, alice, "plans", "# Plans")
+	f.publish(t, alice, "plans", "# Plans again")
+	before := f.tree(t)
+
+	for name, tt := range map[string]struct {
+		actor identity.User
+		id    string
+	}{
+		"another user":  {bob, d.ID},
+		"an admin":      {admin, d.ID},
+		"the zero user": {identity.User{}, d.ID},
+		"a random id":   {alice, "0123456789abcdef"},
+	} {
+		if err := f.svc.Delete(f.ctx, tt.actor, tt.id); !errors.Is(err, decks.ErrNotFound) {
+			t.Errorf("%s: Delete() = %v, want ErrNotFound", name, err)
+		}
+	}
+	if vs, err := f.svc.Versions(f.ctx, as(alice), d.ID); err != nil || len(vs) != 2 {
+		t.Errorf("Versions() = %d versions, %v; want 2", len(vs), err)
+	}
+	if got := f.tree(t); strings.Join(got, "\n") != strings.Join(before, "\n") {
+		t.Errorf("after refused deletes the decks dir holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(before, "\n"))
+	}
+}
+
+// recordingRemove is the volume, recording each content it removes.
+type recordingRemove struct {
+	*decks.Storage
+	removed []string
+}
+
+func (r *recordingRemove) RemoveContent(ctx context.Context, deckID, contentID string) error {
+	r.removed = append(r.removed, deckID+"/"+contentID)
+	return r.Storage.RemoveContent(ctx, deckID, contentID)
+}
+
+// failingRemove is the volume, except that no file can be removed.
+type failingRemove struct{ *decks.Storage }
+
+func (failingRemove) RemoveContent(context.Context, string, string) error {
+	return errors.New("disk on fire")
+}
+
+func TestDeleteFileRemovalFails(t *testing.T) {
+	f := setup(t)
+	var logs bytes.Buffer
+	f.svc = decks.New(f.store, failingRemove{f.storage}, func() time.Time { return f.now }, slog.New(slog.NewTextHandler(&logs, nil)))
+	alice := f.user(t, "alice")
+	d, _ := f.publish(t, alice, "plans", "# Plans")
+	v2, _ := f.publish(t, alice, "plans", "# Plans again")
+
+	if err := f.svc.Delete(f.ctx, alice, d.ID); err != nil {
+		t.Fatalf("Delete() = %v, want nil though the files stay", err)
+	}
+	f.gone(t, alice, d)
+	for _, c := range []string{d.ContentID, v2.ContentID} {
+		if _, err := f.storage.ReadSlides(f.ctx, d.ID, c); err != nil {
+			t.Errorf("content %s should be left behind: %v", c, err)
+		}
+	}
+	if log := logs.String(); !strings.Contains(log, "level=ERROR") || !strings.Contains(log, "deck="+d.ID) || !strings.Contains(log, "disk on fire") {
+		t.Errorf("log = %q, want an error with the deck id", log)
+	}
+
+	// The deck directory goes as one.
+	if n, err := f.svc.Sweep(f.ctx); err != nil || n != 1 {
+		t.Errorf("Sweep() = %d, %v; want 1 removed", n, err)
+	}
+	if got := f.tree(t); len(got) != 1 || got[0] != ".staging" {
+		t.Errorf("after Sweep() the decks dir holds %v", got)
+	}
+}
