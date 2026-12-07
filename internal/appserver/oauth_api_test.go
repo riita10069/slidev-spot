@@ -162,6 +162,8 @@ func TestOAuthTokenOnTheAPI(t *testing.T) {
 		{"GET", "/api"},
 		{"GET", "/api/"},
 		{"DELETE", "/api/decks"},
+		{"DELETE", "/api/decks/" + d.ID},
+		{"DELETE", "/api/decks/" + missingDeck},
 		{"POST", "/api/me"},
 		{"GET", "/api/me/tokens"},
 		{"GET", "/api/decks/../tokens"},
@@ -179,6 +181,8 @@ func TestOAuthTokenOnTheAPI(t *testing.T) {
 		t.Errorf("users = %s", list.body)
 	}
 	want(t, f.send("GET", "/api/tokens", nil, admin), http.StatusOK, `{"tokens":[]}`)
+	// Nor was the deck deleted.
+	want(t, f.bearer("GET", "/api/decks/"+d.ID, nil, tok), http.StatusOK, "")
 }
 
 func TestOAuthTokenForMCPOnlyIsRefusedOnTheAPI(t *testing.T) {

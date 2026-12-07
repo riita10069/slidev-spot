@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -157,12 +158,34 @@ type product struct {
 	app, decks string
 	dataDir    string
 	logs       *syncBuffer
+	files      *deckFiles
+	issuer     string
+	env        []string
+	stop       func(t *testing.T)
 }
 
 // startProduct runs the binary with SSO through issuer (none when issuer is
 // "") and the local admin, on free ports and a fresh DATA_DIR, until the
 // test ends.
 func startProduct(t *testing.T, issuer string) *product {
+	t.Helper()
+	dataDir := filepath.Join(t.TempDir(), "data")
+	files, env := newDeckFiles(t, dataDir)
+	return launch(t, dataDir, files, env, issuer)
+}
+
+// restart stops p with SIGTERM, as an operator stopping the container
+// does, and starts the binary again on the same DATA_DIR, database and
+// deck files, on new free ports. It returns the new product.
+func (p *product) restart(t *testing.T) *product {
+	t.Helper()
+	p.stop(t)
+	return launch(t, p.dataDir, p.files, p.env, p.issuer)
+}
+
+// launch runs the binary with env (that of newDeckFiles for dataDir) as
+// startProduct says, until the test ends or the product is stopped.
+func launch(t *testing.T, dataDir string, files *deckFiles, env []string, issuer string) *product {
 	t.Helper()
 	bin, err := filepath.Abs(binary)
 	if err != nil {
@@ -171,11 +194,9 @@ func startProduct(t *testing.T, issuer string) *product {
 	appPort, decksPort := freePorts(t)
 	app := "http://127.0.0.1:" + strconv.Itoa(appPort)
 	decks := "http://127.0.0.1:" + strconv.Itoa(decksPort)
-	dataDir := filepath.Join(t.TempDir(), "data")
-	_, env := newDeckFiles(t, dataDir)
 	logs := &syncBuffer{}
 	cmd := exec.Command(bin)
-	cmd.Env = append(env,
+	cmd.Env = append(slices.Clip(env),
 		"PORT="+strconv.Itoa(appPort),
 		"DECKS_PORT="+strconv.Itoa(decksPort),
 		"PUBLIC_URL="+app,
@@ -206,7 +227,21 @@ func startProduct(t *testing.T, issuer string) *product {
 		}
 	})
 	waitHealthy(t, &http.Client{Timeout: 5 * time.Second}, app+"/healthz", exited, &waitErr)
-	return &product{app: app, decks: decks, dataDir: dataDir, logs: logs}
+	stop := func(t *testing.T) {
+		t.Helper()
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatalf("SIGTERM to the product: %v", err)
+		}
+		select {
+		case <-exited:
+		case <-time.After(stopTimeout):
+			t.Fatalf("the product did not stop within %s of SIGTERM", stopTimeout)
+		}
+		if waitErr != nil {
+			t.Errorf("the product exited with %v after SIGTERM, want a clean stop", waitErr)
+		}
+	}
+	return &product{app: app, decks: decks, dataDir: dataDir, logs: logs, files: files, issuer: issuer, env: env, stop: stop}
 }
 
 // browser is a cookie-jar client that follows redirects, as a browser

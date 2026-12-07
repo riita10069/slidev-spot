@@ -239,6 +239,12 @@ const versionColumns = `v.deck_id, v.version, v.content_id, v.title, v.tags, v.p
 const versionsQuery = `SELECT ` + versionColumns + ` FROM deck_versions v
 	JOIN users u ON u.id = v.published_by WHERE v.deck_id = $1`
 
+// DeleteDeck implements decks.Repository. The foreign keys remove the
+// deck's versions with their views, its share links and its groups; deck_search has its own cascade.
+func (s *Store) DeleteDeck(ctx context.Context, id string) error {
+	return s.execOne(ctx, `DELETE FROM decks WHERE id = $1`, id)
+}
+
 func scanVersion(row scanner) (decks.Version, error) {
 	var (
 		v         decks.Version

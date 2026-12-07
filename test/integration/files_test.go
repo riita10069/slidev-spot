@@ -157,13 +157,17 @@ func productEnv(dataDir string) []string {
 }
 
 // list returns the names, relative to dir and slash-separated, of every
-// file the product keeps under dir (as "decks/<id>"), sorted.
+// file the product keeps under dir (as "decks/<id>"), sorted; none when
+// dir is not there.
 func (f *deckFiles) list(t *testing.T, dir string) []string {
 	t.Helper()
 	var names []string
 	if f.backend == volumeFiles {
 		root := filepath.Join(f.dataDir, filepath.FromSlash(dir))
 		err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+			if p == root && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}

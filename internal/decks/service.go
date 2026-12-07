@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,6 +33,10 @@ type Repository interface {
 	// ListVersions returns the deck's versions, the newest first; none for
 	// a missing deck.
 	ListVersions(ctx context.Context, deckID string) ([]Version, error)
+	// DeleteDeck removes the deck row in one transaction. Its versions,
+	// share links, groups, views and searchable text go with it through
+	// the foreign-key cascades. A missing deck returns ErrNotFound.
+	DeleteDeck(ctx context.Context, id string) error
 	// GetVersion returns version n of the deck.
 	GetVersion(ctx context.Context, deckID string, n int) (Version, error)
 	// AddVersion adds v (its DeckID and Number are ignored) as the deck's
@@ -377,7 +382,8 @@ func (s *Service) Reindex(ctx context.Context) (int, error) {
 }
 
 // Sweep removes the files no version of a deck points at: uploads cut off
-// by a crash, files a failed removal left, and the decks of deleted users.
+// by a crash, files a failed removal left (a deleted deck's too), and the
+// decks of deleted users.
 // It returns how many it removed (see Files.Sweep). Run it before
 // serving, while no publish is writing.
 func (s *Service) Sweep(ctx context.Context) (int, error) {
@@ -388,4 +394,44 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	return s.files.Sweep(ctx, keep)
+}
+
+// Delete removes the actor's deck: its rows (versions, share links, views,
+// groups and search text go with it), then its files. Only the owner may
+// delete; anyone else, an admin too, gets ErrNotFound, as for a missing
+// deck. The deck is unreachable once its rows are gone, so a failure to
+// remove its files is only logged, and the startup Sweep removes what it
+// left. It cannot be undone.
+func (s *Service) Delete(ctx context.Context, actor identity.User, id string) error {
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
+	d, err := s.owned(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	versions, err := s.repo.ListVersions(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.DeleteDeck(ctx, d.ID); err != nil {
+		return err
+	}
+	// The rows are gone, every version under the id with them, and the
+	// files of a deck sit under its id, so no version names them now. From
+	// here on nothing fails the delete. Versions brought back by a rollback
+	// share their content, which is removed once.
+	ctx = context.WithoutCancel(ctx)
+	var done []string
+	var errs []error
+	for _, v := range versions {
+		if slices.Contains(done, v.ContentID) {
+			continue
+		}
+		done = append(done, v.ContentID)
+		errs = append(errs, s.files.RemoveContent(ctx, d.ID, v.ContentID))
+	}
+	if err := errors.Join(errs...); err != nil {
+		s.log.Error("remove deleted deck's files", "deck", d.ID, "err", err)
+	}
+	return nil
 }

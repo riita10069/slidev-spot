@@ -94,6 +94,7 @@ func newAPI(o Options, log *slog.Logger) *api {
 	m.HandleFunc("GET /api/decks", a.listDecks)
 	m.HandleFunc("POST /api/decks", a.publishDeck)
 	m.HandleFunc("GET /api/decks/{id}", a.getDeck)
+	m.HandleFunc("DELETE /api/decks/{id}", a.deleteDeck)
 	m.HandleFunc("GET /api/decks/{id}/versions", a.listVersions)
 	m.HandleFunc("GET /api/decks/{id}/versions/{n}", a.getVersion)
 	m.HandleFunc("POST /api/decks/{id}/rollback", a.rollback)
@@ -218,9 +219,11 @@ func (a *api) oauthUser(ctx context.Context, raw string) (identity.User, error) 
 }
 
 // oauthPath reports whether r is one an OAuth access token may make: GET or
-// POST /api/decks, anything under /api/decks/ (the routes of one deck), and
-// GET /api/me and /api/me/groups. The path must be clean, so a dot segment
-// cannot lead elsewhere.
+// POST /api/decks, anything under /api/decks/ (the routes of one deck)
+// except DELETE of the deck itself, and GET /api/me and /api/me/groups.
+// Deleting a whole deck is left to its owner's session and personal token,
+// so a client the owner approved cannot destroy what it was given to work
+// on. The path must be clean, so a dot segment cannot lead elsewhere.
 func oauthPath(r *http.Request) bool {
 	p := r.URL.Path
 	if path.Clean(p) != p {
@@ -231,7 +234,10 @@ func oauthPath(r *http.Request) bool {
 	case p == "/api/decks":
 		return get || r.Method == http.MethodPost
 	case strings.HasPrefix(p, "/api/decks/"):
-		return true
+		// The mux splits the escaped path, so an id with an escaped slash
+		// (%2F) still reaches DELETE /api/decks/{id}: count the escaped
+		// path's elements, not the decoded one's.
+		return r.Method != http.MethodDelete || strings.Count(r.URL.EscapedPath(), "/") > 3
 	case p == "/api/me", p == "/api/me/groups":
 		return get
 	}

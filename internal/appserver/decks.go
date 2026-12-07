@@ -277,6 +277,19 @@ func (a *api) publishDeck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, out)
 }
 
+// deleteDeck deletes the deck with every version, share link and view, and
+// its files. Only the owner may: a missing deck and anyone else's, an
+// admin's included, are the same 404, so the reply never tells that a deck
+// exists. It cannot be undone. It answers 204 with no body.
+func (a *api) deleteDeck(w http.ResponseWriter, r *http.Request) {
+	if err := a.decks.Delete(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.count(r, usage.Delete)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // multipartPublish reports whether r is a publish with a multipart body,
 // the one write a cookie request may send without a JSON body.
 func multipartPublish(r *http.Request) bool {
