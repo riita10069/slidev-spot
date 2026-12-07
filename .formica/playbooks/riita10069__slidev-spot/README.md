@@ -13,7 +13,7 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 | storybook | 画面の部品の Storybook を build する |
 | test-integration | 起動した製品に、SQLite と TEST_DATABASE_URL の PostgreSQL、DATA_DIR と TEST_S3_ENDPOINT の S3 互換 (sandbox では rclone serve s3) の四つの組み合わせで同じ試験を流す |
 | run | 本体と資料の origin を、上の環境変数で起動する |
-| bin/slidev-spot token create --user <username> | make build が作るバイナリの命令。その利用者の個人の API token を作り、token だけを一行で書く |
+| bin/slidev-spot token create --user <username> --name <name> | make build が作るバイナリの命令。その利用者の個人の API token を作り、token だけを一行で書く |
 | image-size | 一行で `<N>MB image` か `<N>MB contents` と書く。docker で Dockerfile から image を作れたら image の大きさ、作れない sandbox では image に入る中身 (バイナリと埋め込んだ画面) の大きさを contents として書く。judge は種類の違う値どうしを比べない |
 
 | 名前 | 中身 |
@@ -30,7 +30,7 @@ riita10069/slidev-spot の動作確認の playbook。rig の files がこの下�
 - `GET /healthz` は、起動して要求を受けられるようになったら 200 と `ok` を返す。
 - MCP は `POST /mcp` で、Streamable HTTP の JSON-RPC を受ける。名乗るのは MCP の仕様の OAuth で、`/.well-known/oauth-authorization-server` と `/.well-known/oauth-protected-resource` を出す。
 - CLI は製品のリポジトリの `cli/` にあり、本体が `/cli/slidev-spot.tgz` で配る。v0.1.0 では npm に出さないと決めたので、`npx <本体の URL>/cli/slidev-spot.tgz publish <dir>` で動かし、素の `npx slidev-spot` は案内しない。npm の registry の同じ名前の別物を取ってしまうから。publish は、そのディレクトリの slides.md を slidev build して、SPA と slides.md を組で上げる。`--prebuilt <dist>` を渡せば build しない。
-- 試験の token は e2e/token.mjs が取る。本体が OAuth の metadata (`/.well-known/oauth-authorization-server`) を出していれば、twin の IdP の利用者として OAuth で取る。出していない古い作業ツリーでは、本体のバイナリの `bin/slidev-spot token create --user <username>` で、rig の ADMIN_USERNAME の個人の API token を作る。この命令は DATA_DIR の data に直に書き、作った token を一行だけ標準出力に書く。人がブラウザを使わずに AI の token を作るのにも使う。
+- 試験の token は e2e/token.mjs が取る。本体が OAuth の metadata (`/.well-known/oauth-authorization-server`) を出していれば、twin の IdP の利用者として OAuth で取る。出していない古い作業ツリーでは、本体のバイナリの `bin/slidev-spot token create --user <username> --name <name>` で、rig の ADMIN_USERNAME の個人の API token を作る。この命令は DATA_DIR の data に直に書き、作った token を一行だけ標準出力に書く。人がブラウザを使わずに AI の token を作るのにも使う。
 
 ## 段
 
@@ -61,6 +61,7 @@ builder は、まだ作っていない Storybook や画面や共有リンクの 
 | share-link の charter | Go に `/s/` の経路があり、画面に共有の操作がある。画面の操作は、名前に Share を含む `.vue` があるか、ui/src の `.vue` か `.ts` が `/s/` の URL を作ることで見る |
 | permissions の charter | Go のコードに閲覧範囲 (visibility) がある |
 | versions-and-views の charter | Go に版の一覧 (`/versions`) と見られ方 (`/stats`) の経路があり、画面に版の表示がある |
+| admin-usage の charter | Go に `/api/admin/kpis` の経路があり、画面の `.vue` に KPI の表示がある |
 | ai-agent の charter | CLI の package があり、Go に MCP の OAuth の resource metadata と、tools/call を受ける MCP の package があり、その package に探す tool と見せる範囲の tool がある |
 
 unit の check と health の手順は、いつも求める。機能を足す Issue は、その機能の段の `when` が成り立つところまで作る。成り立たない
@@ -75,6 +76,7 @@ tenets の Evaluation の四つを、探索の charter で毎回測る。
 - 権限の漏れ: manual/permissions.md。画面、API、MCP、CLI、資料の origin のどこからも漏れないか。
 - 版と見られ方: manual/versions-and-views.md。置き直しても前の版が残って戻せるか。見られ方が持ち主だけに見え、そこに着くまでが五回の操作以内か。
 - 重さと速さ: e2e/measure.sh。image の大きさ、起動の秒数、資料を開くまでの秒数を記録する。上限は無い。
+- KPI が測れているか: manual/admin-usage.md。vision の三つの KPI が、画面、CLI、MCP で歩いた操作と同じ数で管理者に見え、利用者と資料の名を持たないか。
 - 見た目: manual/design.md。tenets の画面の決まりに合っているか。
 
 ## テストのデータ
@@ -106,6 +108,12 @@ publish u-ben team-theme ben-theme
 
 MCP を利用者として呼ぶときは、mcp-as の probe を使う。args は利用者 (u-aiko、u-ben、u-chika か admin)、tool の名前 (tools/list なら一覧)、JSON の引数の順。token は e2e/token.mjs が MCP の OAuth で取る。名乗らずに呼ぶときは mcp の probe で、断られること (401 と WWW-Authenticate) を確かめる。
 
+CLI を、人が使うのと同じ個人の API token (ssp_ で始まる) で動かすときは、cli-personal の probe を使う。args は cli の probe と同じ CLI の引数で、token は作業ツリーの `bin/slidev-spot token create` が rig の ADMIN_USERNAME に作る。cli の probe は e2e/token.mjs の OAuth の token を使うので、本体はその操作を MCP からのものとして数える。KPI の入口の数え分けを確かめるときは cli-personal を使う。
+
+```
+cli-personal publish "$DECKS/team-theme" --prebuilt "$DECKS/team-theme/dist"
+```
+
 名乗った人ごとの振る舞いを確かめるときは、as の probe で、決めた利用者として API に一つ要求を送る。args は利用者 (admin か u-aiko、u-ben、u-chika)、method、path、JSON の本文の順。自分の資料の版の一覧、版を戻す、見せる範囲を変える、ほかの人には見えない、といった振る舞いに使う。2xx でなければ exit 1 で終わるので、断られることを確かめる step は expect に failed を書く。
 
 ```
@@ -126,6 +134,26 @@ keep-data
 ```
 
 たとえば、検索の索引ができる前に上げた資料は、publish で上げ、sql で索引の行を消し、keep-data を呼んで relaunch すると作れる。起動し直したあとの検索で、その資料が見つかるかを見る。
+
+## 前の版から上げる
+
+版を出す Issue と、migration に触る Issue では、前の版のデータのまま新しい版が起動し、前のデータが見えることを確かめる。sandbox には前の版の tag もコンテナも無いので、前の版が作ったデータディレクトリを `data/<版>-data.tgz.b64` に持つ。
+
+| データ | 作り方 | 中身 |
+|---|---|---|
+| v0.1.0 | v0.1.0 の tag (9b1ec3f) を build したバイナリを rig と同じ環境変数で起こし、publish の probe で上げた | admin と、admin の sales-pitch (版 1 と版 2、見せる範囲は private)。design-review は大きいので入れていない |
+
+```
+old-data v0.1.0
+```
+
+old-data は $DATA_DIR をそのデータに置き換え、keep-data と同じ印を置く。続けてブラウザの open に relaunch: true を付けて作業ツリーの本体を起こし直すと、前の版のデータのまま新しい版が起動する。確かめるのは、起動して `/healthz` が 200 を返すこと、admin (rig の ADMIN_PASSWORD) で名乗れること、`as admin GET /api/decks` に sales-pitch が出て版が二つあること、その資料が開けること。
+
+版を出したら、その版のデータを人がこの形で足す。次の版の Issue が、一つ前の版から上がることを確かめられるように。
+
+## CLI の版
+
+CLI に `--version` は無い。CLI の版は、本体が `/cli/slidev-spot.tgz` で配る package の package.json の version で、cli-version の probe が `CLI_VERSION 0.2.0` の形で一行に書く。版を上げる Issue の scenario は、この probe で版を見る。
 
 ## 更新の決まり
 
