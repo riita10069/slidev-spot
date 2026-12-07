@@ -32,6 +32,10 @@ type Repository interface {
 	// ListVersions returns the deck's versions, the newest first; none for
 	// a missing deck.
 	ListVersions(ctx context.Context, deckID string) ([]Version, error)
+	// DeleteDeck removes the deck row in one transaction. Its versions,
+	// share links, groups, views and searchable text go with it through
+	// the foreign-key cascades. A missing deck returns ErrNotFound.
+	DeleteDeck(ctx context.Context, id string) error
 	// GetVersion returns version n of the deck.
 	GetVersion(ctx context.Context, deckID string, n int) (Version, error)
 	// AddVersion adds v (its DeckID and Number are ignored) as the deck's

@@ -47,6 +47,7 @@ func Run(t *testing.T, open func(t *testing.T) Store) {
 		{"Versions", testVersions},
 		{"AddVersion", testAddVersion},
 		{"DeleteUserRemovesDecks", testDeleteUserRemovesDecks},
+		{"DeleteDeck", testDeleteDeck},
 		{"ShareLinks", testShareLinks},
 		{"ShareLinkVersion", testShareLinkVersion},
 		{"AddView", testAddView},
@@ -672,6 +673,148 @@ func testDeleteUserRemovesDecks(t *testing.T, s Store) {
 	}
 	if got := hitIDs(search(t, s, viewerOf(t, s, alice), []string{"word"}, "")); !slices.Equal(got, []string{"alices"}) {
 		t.Errorf("search after DeleteUser = %v", got)
+	}
+}
+
+// DeleteDeck takes the deck with its versions, links, groups, views and
+// searchable text, and nothing of the owner's other decks; the name is free
+// for a fresh deck afterwards.
+func testDeleteDeck(t *testing.T, s Store) {
+	ctx := t.Context()
+	alice := mustUser(t, s, "alice", identity.RoleUser)
+	bob := mustUser(t, s, "bob", identity.RoleUser)
+	g := mustGroup(t, s, "team")
+	addMember(t, s, g, alice, bob)
+	now := t0.Add(2 * time.Hour)
+
+	putDeck(t, s, alice, "a", t0)
+	if _, err := s.AddVersion(ctx, "a", decks.Version{ContentID: "c-a2", Title: "Title a", Tags: []string{"t"},
+		PublishedBy: alice.ID, PublishedAt: t0.Add(time.Hour)}, "the word is here"); err != nil {
+		t.Fatalf("AddVersion(a) = %v", err)
+	}
+	setVisibility(t, s, "a", decks.VisibilityGroups, g.ID)
+	link := func(deckID string, version int64, hash string) decks.ShareLink {
+		t.Helper()
+		l, err := s.CreateShareLink(ctx, decks.ShareLink{DeckID: deckID, Version: version, CreatedAt: t0,
+			ExpiresAt: t0.Add(24 * time.Hour)}, hash)
+		if err != nil {
+			t.Fatalf("CreateShareLink(%s, %s) = %v", deckID, hash, err)
+		}
+		return l
+	}
+	pinned := link("a", 1, "h-a-pinned")
+	latest := link("a", 0, "h-a-latest")
+	mustView(t, s, decks.View{DeckID: "a", Version: 1, ViewedAt: t0, UserID: bob.ID})
+	mustView(t, s, decks.View{DeckID: "a", Version: 2, ViewedAt: t0.Add(time.Hour)})
+
+	putDeck(t, s, alice, "b", t0)
+	setVisibility(t, s, "b", decks.VisibilityGroups, g.ID)
+	bLink := link("b", 0, "h-b")
+	mustView(t, s, decks.View{DeckID: "b", Version: 1, ViewedAt: t0, UserID: bob.ID})
+	bDeck := must(s.GetDeck(ctx, "b"))
+	bVersions := must(s.ListVersions(ctx, "b"))
+	bStats := must(s.ViewStats(ctx, "b", decks.ViewFilter{}, t0, 0))
+	if bStats.Total != 1 {
+		t.Fatalf("ViewStats(b) before DeleteDeck = %+v, want 1 view", bStats)
+	}
+	if got := hitIDs(search(t, s, viewerOf(t, s, alice), []string{"word"}, "")); len(got) != 2 {
+		t.Fatalf("search before DeleteDeck = %v, want a and b", got)
+	}
+
+	if err := s.DeleteDeck(ctx, "a"); err != nil {
+		t.Fatalf("DeleteDeck(a) = %v", err)
+	}
+
+	// Nothing of a is left.
+	_, err := s.GetDeck(ctx, "a")
+	wantNotFound(t, "GetDeck(a)", err)
+	for _, n := range []int{1, 2} {
+		_, err := s.GetVersion(ctx, "a", n)
+		wantNotFound(t, fmt.Sprintf("GetVersion(a, %d)", n), err)
+	}
+	if got, err := s.ListVersions(ctx, "a"); err != nil || len(got) != 0 {
+		t.Errorf("ListVersions(a) = %+v, %v; want none", got, err)
+	}
+	for _, l := range []struct {
+		hash string
+		id   int64
+	}{{"h-a-pinned", pinned.ID}, {"h-a-latest", latest.ID}} {
+		_, err := s.GetShareLinkByHash(ctx, l.hash, now)
+		wantNotFound(t, "GetShareLinkByHash("+l.hash+")", err)
+		_, err = s.GetShareLink(ctx, l.id, now)
+		wantNotFound(t, "GetShareLink("+l.hash+")", err)
+	}
+	if got, err := s.ListShareLinks(ctx, "a", now); err != nil || len(got) != 0 {
+		t.Errorf("ListShareLinks(a) = %+v, %v; want none", got, err)
+	}
+	if got, err := s.DeckGroups(ctx, "a"); err != nil || len(got) != 0 {
+		t.Errorf("DeckGroups(a) = %+v, %v; want none", got, err)
+	}
+	noViews := decks.ViewCounts{Days: []decks.DayCount{}, Recent: []decks.RecentView{}}
+	if got, err := s.ViewStats(ctx, "a", decks.ViewFilter{}, time.Time{}, 0); err != nil || !reflect.DeepEqual(got, noViews) {
+		t.Errorf("ViewStats(a) = %+v, %v; want no views", got, err)
+	}
+	if ids := must(s.ContentIDs(ctx)); !reflect.DeepEqual(ids, map[string][]string{"b": {"c-b"}}) {
+		t.Errorf("ContentIDs() = %v, want b's only", ids)
+	}
+	for _, u := range []identity.User{alice, bob} {
+		v := viewerOf(t, s, u)
+		if got := hitIDs(search(t, s, v, []string{"word"}, "")); !slices.Equal(got, []string{"b"}) {
+			t.Errorf("search(word) as %s = %v, want b only", u.Username, got)
+		}
+		if got := hitIDs(search(t, s, v, nil, "t")); !slices.Equal(got, []string{"b"}) {
+			t.Errorf("search(tag t) as %s = %v, want b only", u.Username, got)
+		}
+		if got := deckIDs(list(t, s, v)); !slices.Equal(got, []string{"b"}) {
+			t.Errorf("ListVisibleDecks() as %s = %v, want b only", u.Username, got)
+		}
+	}
+
+	wantNotFound(t, "second DeleteDeck(a)", s.DeleteDeck(ctx, "a"))
+	wantNotFound(t, "DeleteDeck(missing)", s.DeleteDeck(ctx, "0123456789abcdef"))
+
+	// b is untouched.
+	if got, err := s.GetDeck(ctx, "b"); err != nil || !reflect.DeepEqual(got, bDeck) {
+		t.Errorf("GetDeck(b) = %+v, %v; want %+v", got, err, bDeck)
+	}
+	if got, err := s.ListVersions(ctx, "b"); err != nil || !reflect.DeepEqual(got, bVersions) {
+		t.Errorf("ListVersions(b) = %+v, %v; want %+v", got, err, bVersions)
+	}
+	if l, err := s.GetShareLinkByHash(ctx, "h-b", now); err != nil || l != bLink {
+		t.Errorf("GetShareLinkByHash(h-b) = %+v, %v; want %+v", l, err, bLink)
+	}
+	if got := must(s.ListShareLinks(ctx, "b", now)); !reflect.DeepEqual(got, []decks.ShareLink{bLink}) {
+		t.Errorf("ListShareLinks(b) = %+v, want %+v", got, bLink)
+	}
+	if got := must(s.DeckGroups(ctx, "b")); len(got) != 1 || got[0].ID != g.ID {
+		t.Errorf("DeckGroups(b) = %+v, want team", got)
+	}
+	if got := must(s.ViewStats(ctx, "b", decks.ViewFilter{}, t0, 0)); !reflect.DeepEqual(got, bStats) {
+		t.Errorf("ViewStats(b) = %+v, want %+v", got, bStats)
+	}
+
+	// The name is free again: a fresh deck starts at version 1. It even
+	// takes the old ID, to show no row of the deleted deck was left behind.
+	fresh := publish(t, s, decks.Deck{ID: "a", OwnerID: alice.ID, Name: "a", Title: "Title a",
+		ContentID: "c-a3", CreatedAt: now, UpdatedAt: now}, "the word is here")
+	if fresh.Version != 1 || fresh.CreatedAt != now || fresh.Visibility != decks.VisibilityPrivate {
+		t.Errorf("UpsertDeck(a) after DeleteDeck = %+v; want a fresh private deck at version 1", fresh)
+	}
+	if got := must(s.ListVersions(ctx, "a")); len(got) != 1 || got[0].Number != 1 || got[0].ContentID != "c-a3" {
+		t.Errorf("ListVersions() of the fresh deck = %+v, want its version 1 only", got)
+	}
+	_, err = s.GetVersion(ctx, "a", 2)
+	wantNotFound(t, "GetVersion(2) of the fresh deck", err)
+	if got := must(s.ListShareLinks(ctx, "a", now)); len(got) != 0 {
+		t.Errorf("the fresh deck has links %+v", got)
+	}
+	_, err = s.GetShareLinkByHash(ctx, "h-a-pinned", now)
+	wantNotFound(t, "GetShareLinkByHash(h-a-pinned) after the fresh upload", err)
+	if got := must(s.DeckGroups(ctx, "a")); len(got) != 0 {
+		t.Errorf("the fresh deck has groups %+v", got)
+	}
+	if got := must(s.ViewStats(ctx, "a", decks.ViewFilter{}, time.Time{}, 0)); !reflect.DeepEqual(got, noViews) {
+		t.Errorf("ViewStats() of the fresh deck = %+v, want no views", got)
 	}
 }
 
