@@ -1,4 +1,0 @@
-# The answer of the rig's verify tool (checks and playbook), run after the Release checks section was first written; it ended at about 03:50 UTC (the home-loads screenshot's time). Copied from the tool's answer, which has no exit code.
-Checks passed: unit, storybook, backends.
-
-Playbook passed: health, measure, home-loads.
