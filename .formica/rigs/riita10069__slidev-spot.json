@@ -48,7 +48,11 @@
     "manual/versions-and-views.md",
     "manual/delete.md",
     "manual/admin-usage.md",
-    "data/v0.1.0-data.tgz.b64"
+    "data/v0.1.0-data.tgz.b64",
+    "e2e/vars.mjs",
+    "e2e/count.mjs",
+    "e2e/tty.sh",
+    "e2e/repo.sh"
   ],
   "services": [
     {
@@ -101,90 +105,147 @@
     {
       "name": "api",
       "kind": "http",
-      "baseUrl": "http://127.0.0.1:3000"
+      "baseUrl": "http://127.0.0.1:3000",
+      "description": "Anonymous HTTP to the app origin (port 3000), with no session or token."
     },
     {
       "name": "decks",
       "kind": "http",
-      "baseUrl": "http://127.0.0.1:3001"
+      "baseUrl": "http://127.0.0.1:3001",
+      "description": "Anonymous HTTP to the decks origin (port 3001), where deck pages are served."
     },
     {
       "name": "mcp",
       "kind": "exec",
       "command": "node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "description": "Calls the MCP endpoint with no token unless MCP_TOKEN is set; use it to see the 401 and WWW-Authenticate. Args: tool name (tools/list for the list), JSON arguments."
     },
     {
       "name": "mcp-as",
       "kind": "exec",
-      "command": "MCP_USER={0} node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
-      "timeoutSeconds": 120
+      "command": "MCP_USER={0} node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
+      "timeoutSeconds": 120,
+      "description": "Calls MCP as a user (u-aiko, u-ben, u-chika or admin) with that user's OAuth access token. Args: user, tool name, JSON arguments. @{deck.id} in an argument becomes the id the publish probe recorded earlier in the scenario."
     },
     {
       "name": "cli",
       "kind": "exec",
-      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
-      "timeoutSeconds": 300
+      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300,
+      "description": "Runs the CLI with an OAuth access token of u-aiko (or $CLI_USER), the token an AI client gets; the product counts these calls under the mcp entry. Args: the CLI's arguments. @{deck.id} or @{deck.url} becomes the deck the publish probe recorded earlier in the scenario."
     },
     {
       "name": "cli-personal",
       "kind": "exec",
-      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
-      "timeoutSeconds": 300
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300,
+      "description": "Runs the CLI with a personal API token (ssp_...) of the rig's admin, as a person does; the product counts these under the cli entry. Args and @{deck.id} as for cli."
+    },
+    {
+      "name": "cli-as",
+      "kind": "exec",
+      "command": "CLI_USER={0}; T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"$CLI_USER\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300,
+      "description": "Runs the CLI with the OAuth access token of the user in the first arg (u-aiko, u-ben, u-chika); use it to see what another user's CLI gets for someone else's deck. Further args are the CLI's. @{deck.id} works as for cli."
+    },
+    {
+      "name": "cli-ja",
+      "kind": "exec",
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && LC_ALL= LC_MESSAGES= LANG=ja_JP.UTF-8 SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300,
+      "description": "Runs the CLI like cli-personal with LANG=ja_JP.UTF-8, so its messages come in Japanese. Args and @{deck.id} as for cli."
+    },
+    {
+      "name": "cli-tty",
+      "kind": "exec",
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" sh \"$FORMICA_PLAYBOOK/e2e/tty.sh\" {0} npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300,
+      "description": "Runs the CLI like cli-personal on a pseudo-terminal and types the first arg and Enter as the answer to its prompt (such as delete's confirmation). The output includes the prompt. Further args are the CLI's; @{deck.id} works."
     },
     {
       "name": "cli-version",
       "kind": "exec",
       "command": "curl -sf \"$BASE/cli/slidev-spot.tgz\" | tar -xzOf - package/package.json | node -e 'let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>console.log(\"CLI_VERSION \"+JSON.parse(s).version))'",
-      "timeoutSeconds": 60
+      "timeoutSeconds": 60,
+      "description": "Prints CLI_VERSION <version> of the CLI package the product serves."
     },
     {
       "name": "measure",
       "kind": "exec",
       "command": "sh \"$FORMICA_PLAYBOOK/e2e/measure.sh\" \"$BASE\"",
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "description": "Measures the single container's weight and speed (image or contents size, memory, time to answer) and prints them; there is no limit, the judge records the values."
     },
     {
       "name": "web",
       "kind": "browser",
       "baseUrl": "http://127.0.0.1:3000",
-      "timeoutSeconds": 180
+      "timeoutSeconds": 180,
+      "description": "The browser at the app origin, to walk the screens as a person does."
     },
     {
       "name": "publish",
       "kind": "exec",
       "command": "DECKS=\"$DECKS\" node \"$FORMICA_PLAYBOOK/e2e/publish.mjs\" \"$BASE\" {*}",
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "description": "Uploads a playbook deck as a user straight to the API, not through the CLI. Args: user (admin, u-aiko, u-ben, u-chika), deck dir under $DECKS (sales-pitch, design-review, team-theme), optional name. Records the answer for later steps: @{deck.id}, @{deck.url}, @{deck.frameUrl}, and @{deck-<name>.id} for the deck of that name."
     },
     {
       "name": "timed",
       "kind": "exec",
       "command": "node \"$FORMICA_PLAYBOOK/e2e/timed.mjs\" \"$BASE\" {*}",
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "description": "Times a GET as a signed-in user. Args: user, path, optional count (5). Prints TIMED status=<status> median_ms=<median> max_ms=<max> n=<count>; the first call is dropped."
     },
     {
       "name": "as",
       "kind": "exec",
-      "command": "node \"$FORMICA_PLAYBOOK/e2e/as.mjs\" \"$BASE\" {*}",
-      "timeoutSeconds": 120
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/e2e/as.mjs\" \"$BASE\" {*}",
+      "timeoutSeconds": 120,
+      "description": "Sends one API request as a signed-in user and prints AS status=<status> and the body; exits 1 on a non-2xx answer. Args: user, method, path, JSON body. @{deck.id} works in the path."
     },
     {
       "name": "sql",
       "kind": "exec",
       "command": "node \"$FORMICA_PLAYBOOK/e2e/sql.mjs\" {0}",
-      "timeoutSeconds": 60
+      "timeoutSeconds": 60,
+      "description": "Runs one SQL statement on the product's SQLite ($DATA_DIR/slidev-spot.db)."
     },
     {
       "name": "keep-data",
       "kind": "exec",
       "command": "mkdir -p \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"the next relaunch keeps $DATA_DIR\"",
-      "timeoutSeconds": 10
+      "timeoutSeconds": 10,
+      "description": "Keeps $DATA_DIR for the next start; the next step with relaunch restarts the product on the same data."
     },
     {
       "name": "old-data",
       "kind": "exec",
       "command": "f=\"$FORMICA_PLAYBOOK/data/{0}-data.tgz.b64\"; [ -f \"$f\" ] || { echo \"old-data probe: no data for {0}\" >&2; exit 2; }; rm -rf \"$DATA_DIR\" && mkdir -p \"$DATA_DIR\" && base64 -d \"$f\" | tar -xzf - -C \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"OLD_DATA {0} ready; open with relaunch: true\"",
-      "timeoutSeconds": 60
+      "timeoutSeconds": 60,
+      "description": "Replaces $DATA_DIR with a previous release's data; only v0.1.0 is there (see the playbook README). The product sees it only after a restart, so the next step must set relaunch."
+    },
+    {
+      "name": "count",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/count.mjs\" {*}",
+      "timeoutSeconds": 60,
+      "description": "Reads the usage count of one operation kind through one entry. Args: show|save|delta, kind (publish_new, publish_version, open, search, visibility, restore, delete), entry (screen, cli, mcp), and for delta the expected change since save. delta exits 1 when the change differs."
+    },
+    {
+      "name": "repo",
+      "kind": "exec",
+      "command": "sh \"$FORMICA_PLAYBOOK/e2e/repo.sh\" {*}",
+      "timeoutSeconds": 60,
+      "description": "Runs one read-only command on the repository checkout, for what is in files rather than on screens (release notes, README versions, removed files). Args: grep, test, ls, cat, wc, or git diff|show|log|ls-files|grep, then its arguments. grep exits 1 when nothing matches, so a step that expects nothing sets failed."
+    },
+    {
+      "name": "npm-cache",
+      "kind": "exec",
+      "command": "npm cache {*}",
+      "timeoutSeconds": 120,
+      "description": "Runs npm cache with the args (such as npx ls, npx rm <key>, verify) in the same npm cache the cli probes use."
     }
   ],
   "playbook": [
