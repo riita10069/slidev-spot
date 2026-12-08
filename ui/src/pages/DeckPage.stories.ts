@@ -70,8 +70,23 @@ export const ShareOpen: Story = {
   },
 }
 
+// The owner's Delete deck button, pressed: the dialog that asks first,
+// naming the deck. Delete for good deletes it in the fake API.
+const openDelete = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  for (let i = 0; i < 50 && !canvasElement.querySelector('button.delete-open'); i++) {
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  canvasElement.querySelector<HTMLButtonElement>('button.delete-open')?.click()
+}
+
+export const DeleteOpen: Story = { play: openDelete }
+
+export const DeleteOpenJapaneseDark: Story = { play: openDelete, globals: { locale: 'ja', theme: 'dark' } }
+
+export const DeleteOpenMobile: Story = { play: openDelete, globals: { viewport: { value: 'mobile1' } } }
+
 // A public deck signed out: only the deck, with no user menu, way back,
-// Share or tags to Home.
+// Share, Delete deck or tags to Home.
 export const SignedOut: Story = {
   decorators: [
     (story) => {
@@ -86,7 +101,7 @@ export const SignedOutJapaneseDark: Story = {
   globals: { locale: 'ja', theme: 'dark' },
 }
 
-// Someone else's deck: no Share button.
+// Someone else's deck: no Share or Delete deck button.
 export const NotOwner: Story = { args: { id: sampleDecks[2]!.id } }
 
 // An older version of the viewer's own deck: the notice, a link to the

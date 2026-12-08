@@ -62,6 +62,7 @@ Titles, the text of every slide and tags, Japanese included, in the app, the CLI
 ### Visibility and share links
 
 Only you, your groups, everyone signed in or the public, and links that expire, for one version or the latest.
+The owner can also delete a deck from its page with **Delete deck** and one confirmation; every version, share link and view count goes with it, and it can't be undone.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/share-en-dark.webp">
@@ -97,9 +98,9 @@ An AI assistant signs in with OAuth and searches, reads and shares the decks you
 
 ### Usage for admins
 
-The **Usage** tab of the admin screen counts, week by week, how decks are published, opened, searched, shared and restored, and through which door. Each week shows the decks published, the deck openings, the AI client share and the total operations; pressing a week that has operations shows them by kind and by screen, CLI and MCP.
+The **Usage** tab of the admin screen counts, week by week, how decks are published, opened, searched, shared, restored and deleted, and through which door. Each week shows the decks published, the deck openings, the AI client share and the total operations; pressing a week that has operations shows them by kind and by screen, CLI and MCP.
 
-- **Counted**: a publish (a new deck or a new version), an opening, a search, a change of visibility or share links, and a restore, once each when it succeeds.
+- **Counted**: a publish (a new deck or a new version), an opening, a search, a change of visibility or share links, a restore, and a deletion, once each when it succeeds.
 - **Entry point**: taken from the credential the server checked, never from what the client says. Anything on `/mcp` is MCP, and so is an OAuth access token on `/api`; a personal `ssp_` token is the CLI; the session cookie, a deck shown from the decks origin in the app, and a share link are the screen.
 - **Not stored**: the user, the deck ID, the title, the search words and the IP address. Only a number per ISO week (in UTC), kind and entry point is kept.
 - **AI client share**: the CLI and MCP operations divided by all the operations of the week; a week with none has no share.

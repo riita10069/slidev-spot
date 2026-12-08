@@ -148,4 +148,30 @@ describe('fakeDeckFetch', () => {
     expect((await f(`/api/decks/${sampleDecks[2]!.id}/stats`)).status).toBe(404)
     expect((await f('/api/decks/missing/stats')).status).toBe(404)
   })
+
+  it('deletes the viewer\'s own deck with its links, and nobody else\'s', async () => {
+    const own = sampleDecks[0]!
+    const f = fakeDeckFetch(aiko, sampleDecks, 'about:blank', { links: { [own.id]: sampleLinks } })
+    const del = (id: string) => f(`/api/decks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    const ids = async () => ((await (await f('/api/decks')).json()) as { decks: Deck[] }).decks.map((d) => d.id)
+    expect((await f('/api/shared/fake-share-token-2')).status).toBe(200)
+    const notMine = await del(sampleDecks[2]!.id)
+    expect(notMine.status).toBe(404)
+    expect(await notMine.json()).toMatchObject({ error: { code: 'not_found' } })
+    expect((await del('missing')).status).toBe(404)
+    const res = await del(own.id)
+    expect(res.status).toBe(204)
+    expect(await res.text()).toBe('')
+    expect(await ids()).toEqual([sampleDecks[1]!.id, sampleDecks[2]!.id])
+    for (const path of ['', '/versions', '/versions/1', '/visibility', '/links', '/stats']) {
+      expect((await f(`/api/decks/${own.id}${path}`)).status, path).toBe(404)
+    }
+    expect((await f('/api/shared/fake-share-token-2')).status).toBe(404)
+    expect((await f('/api/shared/fake-share-token-1')).status).toBe(404)
+    expect((await f('/api/decks?q=checkout')).status).toBe(200)
+    expect(((await (await f('/api/decks?q=checkout')).json()) as { decks: Deck[] }).decks).toEqual([])
+    expect((await del(own.id)).status).toBe(404)
+    // The samples stay as they were.
+    expect(sampleDecks).toHaveLength(3)
+  })
 })

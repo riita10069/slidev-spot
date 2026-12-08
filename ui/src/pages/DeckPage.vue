@@ -9,6 +9,7 @@ import TagList from '../components/molecules/TagList.vue'
 import ConfirmButton from '../components/molecules/ConfirmButton.vue'
 import UserMenu from '../components/molecules/UserMenu.vue'
 import AppHeader from '../components/organisms/AppHeader.vue'
+import DeckDeleteControl from '../components/organisms/DeckDeleteControl.vue'
 import DeckFrame from '../components/organisms/DeckFrame.vue'
 import DeckStats from '../components/organisms/DeckStats.vue'
 import ShareControl from '../components/organisms/ShareControl.vue'
@@ -21,7 +22,10 @@ import { useViewRecording } from '../views'
 
 // One deck, framed. Every visit asks for the deck again, which brings a
 // fresh frameUrl: its grant lasts only a minute. Only the deck's owner gets
-// Share, next to Full screen (the server says owner false signed out).
+// Share and Delete deck, next to Full screen (the server says owner false
+// signed out, and still decides who may delete). After a delete the deck
+// list replaces this page's history entry, so Back does not return to it
+// (an earlier entry of the same deck opens as Deck not found).
 // Signed out (a public deck) the page shows only the deck: no user menu, way
 // back or tags to Home, which are all for the signed-in.
 // With version (/decks/:id/versions/:version) the page shows that version
@@ -138,6 +142,10 @@ const frameSrc = computed(() => {
 // Each load that shows the deck is one view.
 useViewRecording(() => (state.value === 'ready' && deck.value ? deck.value.viewKey : undefined))
 
+function deleted() {
+  void router.replace('/')
+}
+
 function visibilitySaved(v: Visibility) {
   if (deck.value) deck.value = { ...deck.value, visibility: v }
 }
@@ -198,6 +206,7 @@ function visibilitySaved(v: Visibility) {
             :latest-version="deck.latestVersion"
             @update:visibility="visibilitySaved"
           />
+          <DeckDeleteControl :deck-id="deck.id" :title="deck.title" @deleted="deleted" />
         </template>
         <template #below>
           <TagList :tags="deck.tags" :plain="!currentUser" class="tags" />
