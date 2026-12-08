@@ -341,6 +341,20 @@ two node test runs 107 and 99 tests with 0 failures; summary in `logs/make-test.
 - **After the upgrade, `npx` keeps running the old CLI.** This is documented behaviour, not a bug in slidev-spot, but it is the one thing
   a 0.2.0 user has to do by hand to use `delete`, so the release notes should say it next to the delete command.
 
+- **Release checks (below): no bug found.** The delete walk noted two small things that are not failures of the charter: after a
+  delete the deck list shows no message that the deck was deleted (the deck is just gone from it), and npx's spinner leaves `\|`
+  characters on the terminal before the CLI's `[y/N]` question (from npx, as far as the walker could tell; not checked further).
+- **Proposed issues from the first-visit and ai-agent walks** (both charters recorded as passed after the release checks, by helper
+  agents; not checked further here, no logs kept beyond their reports). (1) On the deck page the team-theme deck showed only a thin dark
+  band of text at the top of a white frame, both when the CLI built it and from the playbook's prebuilt `dist/`, so the CLI build is not
+  the cause; whether the deck's own theme or the frame is at fault is not known. (2) After following a tag link from a deck page the
+  list opened scrolled by about 12 px with the header cut off (`ui/src` has no router `scrollBehavior`). (3) Two decks with the same
+  title show no owner in the list or in MCP `search_decks`; in `search_decks` only the `deck_id` tells them apart. (4) The search excerpt of sales-pitch
+  starts with the speaker note rather than slide text.
+- **Proposed playbook fix: the delete charter's steps 6 and 7 conflict.** Step 6 has the walker delete a deck on the Japanese screen,
+  and step 7 then expects the Usage tab's delete count to rise by exactly two, so a walk that does both sees three. The fixed layer is
+  for a person to change; step 7 could count the decks deleted in the steps instead.
+
 ## Proposal: v0.3.0 data for the playbook
 
 The playbook's "前の版から上げる" section keeps the data directory an earlier release made as `data/<version>-data.tgz.b64`, so that a
@@ -349,3 +363,113 @@ release or migration Issue can start the new binary on old data. Today it has on
 `data/v0.3.0-data.tgz.b64`: build the v0.3.0 tag, start it with the rig's environment on an empty `DATA_DIR`, publish sales-pitch twice
 and design-review once, add a share link, open each deck (as `walk.mjs seed` does), and pack `DATA_DIR`. The README's table should name
 the commit and what the data holds. Builders cannot do this: `.formica` is the fixed layer.
+
+## Release checks
+
+The checks on the release head, run on 2026-12-08 between 03:24 and 03:52 UTC at commit `bb3fd73` (ralph: Write docs/releases/v0.3.0.md
+and link it from both READMEs), in the same sandbox, with the rig's environment (`TEST_DATABASE_URL` for the rig's PostgreSQL,
+`TEST_S3_*` for its `rclone serve s3`). The outputs are in [`logs/release/`](upgrade-0.2.0-to-0.3.0/logs/release); the full make logs
+are not kept, only their pass lines (`checks.out`). **A person still has to push the `v0.3.0` tag after the merge**: `.github/workflows/release.yml`
+builds and pushes the image on a `v*` tag and fails unless the tag is `v` plus `cli/package.json`'s version (`v0.3.0` here); builders do
+not push tags.
+
+### Tests
+
+| Command | Result | Time |
+|---|---|---|
+| `make test` (after `go clean -testcache`, 03:36:48–03:38:15) | exit 0: all 14 Go packages `ok`, vitest `Tests 378 passed (378)` in 33 files, node test runs `pass 107` / `fail 0` and `pass 99` / `fail 0` | 87 s |
+| `make storybook` (03:32:40–03:32:43) | exit 0, `Storybook build completed successfully` | 3 s |
+| `make test-integration` (03:32:43–03:33:50) | exit 0: `test/integration` `ok` on sqlite/volume, postgres/volume, sqlite/s3 and postgres/s3, and the PostgreSQL store and S3 deck-file packages `ok` | 67 s |
+
+A first `make test` at 03:32:02 (exit 0, 38 s) took the Go results from the test cache, so it was run again with the cache cleared; the
+line above is that second run. The S3 package's 0.04 s (`checks.out`) is a real run: `go test -v` of it, run again at 03:52 with the rig's environment
+(`s3-verbose.out`, `ok` in 0.034 s), lists `--- PASS` for `TestFilesContract`, `TestPingMissingBucket` and `TestPingErrorHasNoKeys`.
+
+### The playbook steps
+
+The product was the rig's launch (`make run` on an empty `DATA_DIR`, with the twin IdP), up since 03:23:06 UTC.
+
+- **health** (`health.out`): `curl http://127.0.0.1:3000/healthz` gave `ok 200`.
+- **measure** (`measure.out`): `sh .formica/playbooks/riita10069__slidev-spot/e2e/measure.sh http://127.0.0.1:3000` printed
+  `MEASURE image=22.0MB_contents healthz_ms=4 deck_open_ms=unknown`, exit 0. On a running product `healthz_ms` is one `/healthz`
+  round trip, not the startup, and without a deck URL `deck_open_ms` is `unknown`; the startup and deck-open seconds below come from the
+  rig's ready line and from `make e2e`.
+- **home-loads**: the browser opened `/` by hand, which went to the sign-in page with the `slidev-spot` name, the SSO
+  button and the password form; the console had no errors. The rig's `verify` then ran health, measure and home-loads itself (all
+  passed, with unit, storybook and backends, `verify.out`; it took the home-loads screenshot at 03:50 UTC, kept as `screens/home.webp`).
+- **The delete charter** (`manual/delete.md`, walked by a helper in the browser, with the API, MCP and the served CLI, 03:24–03:31 UTC;
+  recorded as passed). The helper kept no command logs: its report is in `delete-walk.md` and its screenshots in `screens/`.
+  Aiko (SSO) published deck 1 twice and deck 2 once, both for everyone signed in, with share links to deck 1's latest and first version;
+  Ben opened both links. Ben's deck page had no Delete deck; `DELETE /api/decks/<id>` as Ben, as Chika and for a random id each gave 404;
+  Ben's `ssp_` token with `delete <id> --yes` exited 1 (`not_found` with `--json`). Aiko deleted deck 1 from its page in 2 operations
+  (Delete deck, Delete for good; Enter, Esc and Cancel sent no DELETE) and landed on the deck list. After that, deck 1 and a random id
+  answered the same everywhere: 404 `not_found` from the API for the deck, its versions, stats, links and visibility as Aiko and Ben;
+  "Deck not found" on the deck and version pages; empty lists and searches; 404 for both share links signed out; 404 on the decks origin
+  for the old grant URL, an asset and `slides.md`; nothing from MCP `search_decks`, and `read_deck` said no deck with this `deck_id` was
+  found. Aiko deleted deck 2 with the CLI and her `ssp_` token: without a terminal and without `--yes` it exited 2; on a terminal it named
+  the deck and asked, `n`, an empty answer and `nope` deleted nothing (exit 1), `y` deleted it (204, exit 0); an OAuth access token got 403
+  `forbidden`. The Japanese screen showed 資料を削除 and 完全に削除する; one more deck was deleted there. Admin's Usage tab counted
+  delete 0 → 3 (screen 2, CLI 1), without deck titles or owner names. Step 7 asks for a rise of exactly two; it was 2 after steps 3 and 5,
+  and the third is the deck the walker deleted in step 6 to see deleting work on the Japanese screen. Step 6 asks for that delete
+  (手順 3 と同じく迷わず消せること) while step 7 expects a rise of two, so the two steps conflict as written; the playbook is the fixed layer,
+  so a person should reword step 7 (for example, "by the number of decks deleted in these steps").
+
+### SC-002: the served CLI is 0.3.0 and has `delete` (`cli-version.out`)
+
+```console
+$ curl -sf "$BASE/cli/slidev-spot.tgz" | tar -xzOf - package/package.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log("CLI_VERSION "+JSON.parse(s).version))'
+CLI_VERSION 0.3.0
+exit 0 0 0  (BASE=http://127.0.0.1:3000)
+$ cd "$(mktemp -d)" && npx -y http://127.0.0.1:3000/cli/slidev-spot.tgz --help
+Usage: slidev-spot publish <dir> [options]
+       slidev-spot search [<words>...] [--tag <tag>] [options]
+       slidev-spot delete <deck> [--yes] [options]
+…
+delete deletes one of your decks with all its versions, share links and views; it cannot be undone.
+…
+  -y, --yes          delete: delete without asking
+…
+exit 0
+```
+
+The npx cache entry for that URL (`57aff38927fec148`) held `"version": "0.3.0"`, so the help came from the 0.3.0 CLI.
+
+### SC-003: what `git grep -n '0\.2\.0'` still finds (`grep.out`)
+
+Run before this section was added. Every hit is one of these, none states the current version:
+
+| Where | Hits | Why it stays |
+|---|---|---|
+| `docs/releases/v0.2.0.md` | 7 | the 0.2.0 release notes |
+| `README.md:440`, `README.ja.md:440` | 1 each | the "License and more" links to the 0.2.0 notes |
+| `test/e2e/tools/readme-check.ts:36` | 1 | the `docs` list names `docs/releases/v0.2.0.md`, so its links and anchors are checked |
+| `docs/releases/v0.3.0.md` | 15 | all in "Upgrading from 0.2.0" and "0.2.0 から上げる" |
+| `docs/investigations/upgrade-0.2.0-to-0.3.0.md` and its `run.sh`, `walk.mjs` and `logs/` | 58 + 64 | this record of the upgrade (and, after this section, the section itself) |
+| `go.sum:94-95,102-103` | 4 | third-party modules `modernc.org/goabi0 v0.2.0` and `modernc.org/opt v0.2.0` |
+| `ui/package-lock.json:3655-3656,4245,4263` | 4 | third-party packages: `open` 10.2.0 (the pattern matches `10.2.0`) and vite-plus's peer range `^0.1.15 \|\| ^0.2.0` |
+| `.formica/playbooks/riita10069__slidev-spot/README.md:158` | 1 | the playbook's example of the probe's output format (`CLI_VERSION 0.2.0`); the fixed layer, which builders do not edit |
+
+No miss was found, so nothing was changed.
+
+### SC-006: size and speed (`measure.out`, `e2e-0.3.0.out`, `v0.2.0.out`, `sizes.out`)
+
+There is no docker in the sandbox, so **the image size could not be measured**; `make image-size` printed `22.0MB contents` (the binary
+with the UI embedded). For the comparison, v0.2.0 was built again from `1cd33a2` in a fresh worktree (`/tmp/spot-0.2.0`, `make deps` and
+`make build`, both exit 0; its served CLI says `"version": "0.2.0"`), and `make e2e E2E_TARGET=binary` ran in each tree. Each number is one
+run.
+
+| | 0.2.0 (`1cd33a2`) | 0.3.0 (`bb3fd73`) |
+|---|---|---|
+| `make image-size` | `22.0MB contents` | `22.0MB contents` |
+| `bin/slidev-spot` | 22,007,970 bytes | 22,024,354 bytes (+16,384) |
+| served CLI `slidev-spot.tgz` | 21,675 bytes | 25,338 bytes (+3,663) |
+| `internal/web/dist` (the UI) | 286,472 bytes | 295,285 bytes (+8,813) |
+| e2e `startup_seconds` (launch to the first 200 of `/healthz`) | 0.945 | 0.426 |
+| e2e `deck_open_seconds` (navigation to the deck's content in its frame) | 0.254 | 0.253 |
+| e2e tests | 83 passed, 0 failed, 88.6 s | 95 passed, 0 failed, 97.8 s |
+| rig launch on an empty `DATA_DIR` (`startup_ms` in the ready line) | not run | 361 |
+
+The binary grew by 16,384 bytes (0.07 %). The reason is `delete`: the UI's Delete deck control and its strings (+8,813 bytes of
+embedded UI), the CLI's `delete` command in the embedded tarball (+3,663), and the server's `DELETE /api/decks/{id}` and store query
+(the rest; that the Go part accounts for the remainder, rounded up to a whole number of 4 KiB, is an inference). The startup and
+deck-open times did not grow; the startup difference is within what one sample of each can say.
