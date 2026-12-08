@@ -61,6 +61,7 @@ builder は、まだ作っていない Storybook や画面や共有リンクの 
 | share-link の charter | Go に `/s/` の経路があり、画面に共有の操作がある。画面の操作は、名前に Share を含む `.vue` があるか、ui/src の `.vue` か `.ts` が `/s/` の URL を作ることで見る |
 | permissions の charter | Go のコードに閲覧範囲 (visibility) がある |
 | versions-and-views の charter | Go に版の一覧 (`/versions`) と見られ方 (`/stats`) の経路があり、画面に版の表示がある |
+| delete の charter | Go に資料を消す `DELETE /api/decks/{id}` の経路があり、画面に資料を消す操作 (`deck.delete.open`) があり、CLI に delete の command がある |
 | admin-usage の charter | Go に `/api/admin/kpis` の経路があり、画面の `.vue` に KPI の表示がある |
 | ai-agent の charter | CLI の package があり、Go に MCP の OAuth の resource metadata と、tools/call を受ける MCP の package があり、その package に探す tool と見せる範囲の tool がある |
 
@@ -75,6 +76,7 @@ tenets の Evaluation の四つを、探索の charter で毎回測る。
 - 人の操作の数: manual/first-visit.md と manual/share-link.md。探して開くまでと、共有リンクを作るまでが、それぞれ五回の操作以内か。
 - 権限の漏れ: manual/permissions.md。画面、API、MCP、CLI、資料の origin のどこからも漏れないか。
 - 版と見られ方: manual/versions-and-views.md。置き直しても前の版が残って戻せるか。見られ方が持ち主だけに見え、そこに着くまでが五回の操作以内か。
+- 消したものが残らないか: manual/delete.md。持ち主だけが確かめてから消せ、消した資料が版、共有リンク、見られ方ごと、画面、API、MCP、CLI、資料の origin のどこからも、初めから無かった資料と同じに見えるか。
 - 重さと速さ: e2e/measure.sh。image の大きさ、起動の秒数、資料を開くまでの秒数を記録する。上限は無い。
 - KPI が測れているか: manual/admin-usage.md。vision の三つの KPI が、画面、CLI、MCP で歩いた操作と同じ数で管理者に見え、利用者と資料の名を持たないか。
 - 見た目: manual/design.md。tenets の画面の決まりに合っているか。
