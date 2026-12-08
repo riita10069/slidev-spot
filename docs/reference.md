@@ -234,7 +234,7 @@ An operation is counted once, when it succeeds, right before its `2xx` answer; a
 | `search` | `GET /api/decks` with `q` or `tag` (the CLI's `search` too); the MCP tool `search_decks` |
 | `visibility` | `PUT /api/decks/{id}/visibility`, `POST /api/decks/{id}/links`, `DELETE /api/decks/{id}/links/{linkId}`; the MCP tool `set_visibility` |
 | `restore` | `POST /api/decks/{id}/rollback` |
-| `delete` | `DELETE /api/decks/{id}` (`204`), once per deletion; the entry point is the credential's, as above |
+| `delete` | `DELETE /api/decks/{id}` (`204`), once per deletion: `screen` with the session cookie, as the app's **Delete deck** on the deck page sends it, and `cli` with a personal `ssp_` token |
 
 The KPIs come only from these counts (the `operation_counts` table), which name no deck: deleting a deck does not lower the figures of the weeks it was published, opened or searched in.
 
@@ -492,6 +492,7 @@ links are listed with when each expires and what each shows (**Version N** or **
 Below the deck, **Versions** lists its versions, the newest first, each with when it was published, by whom (signed out, no one is named), which version a rollback brought back, and a **Latest** mark; each row opens `/decks/<id>/versions/<n>`,
 the same page with that version framed. A version that is not the latest says so, with a link to the latest, and on your own deck **Restore this version** (pressed twice: it asks first) brings it back
 as a new latest version, as `POST /api/decks/{id}/rollback` does, and opens `/decks/<id>` at it.
+On your own deck the page also has **Delete deck**, which opens a dialog naming the deck; **Delete for good** sends `DELETE /api/decks/{id}`, which removes every version, share link and view count and can't be undone, and then opens the home page. Nobody else sees the button. While the request is in flight the dialog stays open; a `404` (the deck already gone, from another tab say) counts as deleted, and any other failure says so in the dialog so it can be tried again.
 With no decks yet, the home page shows the three lines that publish one with the CLI (see [Publishing with the CLI](#the-cli)), with links to Settings for a token and to that section; Settings shows the same lines under **Publish from your terminal**.
 
 Errors: `400 invalid_request` (not multipart, a cut-off body, no `name`, a field sent twice), `400 invalid_name`, `400 missing_slides` (no `slides`),
