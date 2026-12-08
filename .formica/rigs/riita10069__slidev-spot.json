@@ -293,6 +293,20 @@
       ]
     },
     {
+      "name": "delete",
+      "goal": "The owner deletes their own deck from the deck page or the CLI after confirming, and afterwards every door answers as for a deck that never existed; nobody else can delete it.",
+      "start": "/",
+      "file": "manual/delete.md",
+      "screenshots": 3,
+      "when": "git grep -qE '\"DELETE /api/decks/\\{id\\}\"' -- 'internal/*.go' ':!*_test.go' && git grep -q 'deck.delete.open' -- 'ui/src/*.vue' && git grep -qE \"'delete'|\\\"delete\\\"\" -- 'cli/src/*.ts'",
+      "touches": [
+        "ui/**",
+        "internal/**",
+        "cli/**",
+        "cmd/**"
+      ]
+    },
+    {
       "name": "ai-agent",
       "goal": "An AI agent publishes, finds and quotes a page, and changes visibility through the CLI and MCP alone, without asking a person.",
       "start": "/",
