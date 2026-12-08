@@ -400,7 +400,8 @@ npx http://localhost:3000/cli/slidev-spot.tgz publish .
 It prints the deck's page in the app (`http://localhost:3000/decks/<id>`), after a line on standard error that names the deck and says whether it made a new deck or a new version of your deck of that name, and which version. The CLI itself needs only Node.js 22 or later: it has no
 runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs Slidev, see below). The CLI is not published to npm, so do not run plain `npx slidev-spot`: `npx` would fetch and run
 whatever package has that name on the npm registry, if any. Use the tarball the server serves: it always matches the server. `npx` caches the tarball by its URL; after upgrading the server,
-run `npm cache npx rm` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
+run `npm cache npx ls` and remove the entry of that URL with `npm cache npx rm <key>` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
+`npm cache npx rm` without a key does not do it: npm refuses it with `EUSAGE`.
 
 The same CLI also searches your decks, `search [<words>...] [--tag <tag>]` (see [Finding decks](#finding-decks)), and deletes one of them, `delete <deck> [--yes]` (see [Deleting a deck with the CLI](#deleting-a-deck-with-the-cli)).
 
