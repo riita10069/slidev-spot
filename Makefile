@@ -1,4 +1,4 @@
-.PHONY: deps test test-timed test-integration e2e readme-assets build run storybook image-size
+.PHONY: deps test test-timed test-integration e2e readme-assets build run storybook image-size smoke
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
@@ -119,6 +119,17 @@ test-integration: build
 E2E_TARGET ?= image
 e2e:
 	E2E_TARGET='$(E2E_TARGET)' node test/e2e/harness/run.ts
+
+# A smoke check of a running product (test/e2e/tools/smoke.ts) from the
+# outside: the UI on SMOKE_APP_URL (the server's PUBLIC_URL origin), the admin's
+# sign-in, a token that lists decks and publishes the onboarding fixture, and
+# the deck on SMOKE_DECKS_URL (its DECKS_URL origin); all it made is deleted
+# again. The admin is ADMIN_USERNAME (default admin) with ADMIN_PASSWORD, both
+# from the environment.
+SMOKE_APP_URL ?= http://localhost:3000
+SMOKE_DECKS_URL ?= http://localhost:3001
+smoke:
+	node test/e2e/tools/smoke.ts '$(SMOKE_APP_URL)' '$(SMOKE_DECKS_URL)'
 
 # The README's screenshots (test/e2e/tools/readme-assets/capture.ts): builds
 # the product (not with E2E_SKIP_BUILD=1), starts it fresh with the test IdP

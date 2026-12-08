@@ -11,3 +11,6 @@ committed under `.formica` (found with `git ls-files`, decoded into a temporary 
 | `probe` | Isolation Probe — 分離の確認 | `probe` | none: its script fetches the framing app's `/api/me` and `/api/decks` with `credentials: 'include'`, reads `document.cookie` and writes the outcomes into its page (`isolation.test.ts`) |
 
 `permissions.test.ts` writes its hidden deck, with new unique words, into a temporary directory instead.
+
+`test/e2e/tools/smoke.ts` (`make smoke`) publishes `onboarding` to a running product and checks that its decks origin serves
+`Welcome aboard`.
