@@ -5,7 +5,7 @@
 // ディレクトリの名を資料の名にする。名乗った session の cookie と本体の Origin を付けて POST /api/decks に multipart で送り、
 // 本体の答えの JSON を標準出力に書く。同じ利用者が同じ名で上げ直すと、資料の中身を置き換える (200)。
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { session } from "./session.mjs";
 
@@ -31,5 +31,11 @@ const text = await published.text();
 if (published.status !== 200 && published.status !== 201) {
   process.stderr.write(`publish of ${name} as ${user} answered ${published.status}: ${text.slice(0, 400)}\n`);
   process.exit(1);
+}
+// 後の step が @{deck.id} で使えるよう、答えを $FORMICA_SCENARIO に残す (e2e/vars.mjs)。名ごとの deck-<名>.json にも残し、
+// 二つ上げる scenario でも前の資料を指せるようにする。
+if (process.env.FORMICA_SCENARIO !== undefined && process.env.FORMICA_SCENARIO !== "") {
+  writeFileSync(join(process.env.FORMICA_SCENARIO, "deck.json"), text);
+  if (/^[A-Za-z0-9_-]+$/.test(name)) writeFileSync(join(process.env.FORMICA_SCENARIO, `deck-${name}.json`), text);
 }
 process.stdout.write(`${published.status} ${text}\n`);

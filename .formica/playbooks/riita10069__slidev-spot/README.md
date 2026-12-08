@@ -125,7 +125,7 @@ timed u-aiko "/api/decks?q=導入" 10
 
 一行目は `TIMED status=200 median_ms=1.2 max_ms=1.7 n=10` の形。二行目に最後の答えの本文の頭が出るので、資料が見つかったうえでの時間かを確かめる。publish と timed の名乗り方は e2e/session.mjs にまとめてある。
 
-起動し直しても残るデータを確かめるときは、keep-data の probe を呼んでから、ブラウザの open に relaunch: true を付けて本体を起動し直す。launch は $DATA_DIR/.keep があればデータを消さず、印だけを消す。印が無い起動では、いつも空の $DATA_DIR から始まる。
+起動し直しても残るデータを確かめるときは、keep-data の probe を呼んでから、次の step の定義に relaunch: true を付けて本体を起動し直す。ブラウザで歩くときは open に relaunch: true を付け、judge が probe の道具を一つずつ呼ぶときは probe に relaunch: true を付ける。launch は $DATA_DIR/.keep があればデータを消さず、印だけを消す。印が無い起動では、いつも空の $DATA_DIR から始まる。
 
 データを決まった形にするときは、sql の probe で本体の SQLite (`$DATA_DIR/slidev-spot.db`) に SQL を一つ流す。表の名前と形は、本体の internal/store/sqlite の migration を読んで決める。
 
@@ -136,6 +136,60 @@ keep-data
 ```
 
 たとえば、検索の索引ができる前に上げた資料は、publish で上げ、sql で索引の行を消し、keep-data を呼んで relaunch すると作れる。起動し直したあとの検索で、その資料が見つかるかを見る。
+
+## step の間で値を渡す
+
+formica は、一つの scenario の exec の probe に、空から始まる置き場 `$FORMICA_SCENARIO` を渡す。scenario が変わると空に戻る。publish の probe は上げた資料の答えを `deck.json` と `deck-<名>.json` としてそこに残す。cli、cli-personal、cli-as、cli-ja、cli-tty、as、mcp-as の probe は、引数の `@{deck.id}` や `@{deck.url}` を、残した答えの値に置き換えてから走らせる (e2e/vars.mjs)。値が残っていなければ何も走らせず、exit 97 で落ちる。
+
+```
+publish u-aiko sales-pitch
+cli-as u-ben delete @{deck.id} --yes       # ほかの人の資料は、無い資料と同じ not found で断られる
+cli-personal delete @{deck.url} --yes      # URL でも消せる
+as u-aiko GET /api/decks/@{deck.id}        # 消したあとは 404
+mcp-as u-aiko read_deck {"id":"@{deck.id}"}
+```
+
+二つ上げる scenario では、前の資料を `@{deck-sales-pitch.id}` のように名で指す。
+
+## CLI の言葉と端末
+
+cli-ja の probe は、cli-personal と同じ token で、LANG=ja_JP.UTF-8 にして CLI を走らせる。日本語の文を英語の文と比べるときに使う。
+
+cli-tty の probe は、CLI を擬似端末の上で走らせ、一つ目の引数に改行を付けて答えとして打ち込む (e2e/tty.sh)。delete は端末のときだけ、消す資料の名を出して確かめを求める。出力には問いの文も入る。
+
+```
+cli-tty no delete @{deck.id}    # 消さずに not confirmed で終わる
+cli-tty yes delete @{deck.id}   # 問いに資料の名が出て、消える
+```
+
+端末でない cli の probe で --yes を付けずに消すと、確かめを求められずに断られる。
+
+## 操作の数
+
+count の probe は、本体が KPI に数える操作の数 (operation_counts の表) を、操作の種類と入口ごとに週をまたいで足して読む。入口は screen、cli、mcp で、cli の probe は OAuth の token を使うので mcp に数えられる。cli の入口を確かめるときは cli-personal、cli-ja、cli-tty を使う。
+
+```
+count save delete cli
+cli-personal delete @{deck.id} --yes
+count delta delete cli 1        # ちょうど一つ増えた
+```
+
+delta は、save からの増え方が引数と違えば exit 1 で落ちる。
+
+## リポジトリのファイル
+
+リリースの文書、README の版、消したはずのファイルのように、走っている製品に出ないものは repo の probe で読む (e2e/repo.sh)。grep、test、ls、cat、wc と、git の diff、show、log、ls-files、grep だけを走らせ、書き換えるコマンドは断る。
+
+```
+repo test -e docs/releases/v0.3.0.md
+repo grep -n "0.3.0" README.md
+repo grep -rn "slidev-spot:0.2.0" README.md README.ja.md   # 古い版が残っていないこと。expect に failed
+repo git diff --exit-code v0.2.0 -- docs/releases/v0.2.0.md
+```
+
+npm-cache の probe は、cli の probe と同じ npm の cache で `npm cache` を走らせる (`npm-cache npx ls`、`npm-cache npx rm <key>`)。
+
+まだ無いもの。0.2.0 の本体を同じ URL で起こしてから 0.3.0 に入れ替える probe は無い。sandbox で古い版の本体を build し直す時間がかかりすぎるからだ。v0.2.0 のデータも data/ に無いので、0.2.0 から上げる scenario は v0.1.0 のデータで代える。
 
 ## 前の版から上げる
 

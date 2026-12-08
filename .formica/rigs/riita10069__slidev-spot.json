@@ -48,7 +48,11 @@
     "manual/versions-and-views.md",
     "manual/delete.md",
     "manual/admin-usage.md",
-    "data/v0.1.0-data.tgz.b64"
+    "data/v0.1.0-data.tgz.b64",
+    "e2e/vars.mjs",
+    "e2e/count.mjs",
+    "e2e/tty.sh",
+    "e2e/repo.sh"
   ],
   "services": [
     {
@@ -117,19 +121,37 @@
     {
       "name": "mcp-as",
       "kind": "exec",
-      "command": "MCP_USER={0} node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
+      "command": "MCP_USER={0} node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120
     },
     {
       "name": "cli",
       "kind": "exec",
-      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300
     },
     {
       "name": "cli-personal",
       "kind": "exec",
-      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "cli-as",
+      "kind": "exec",
+      "command": "CLI_USER={0}; T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"$CLI_USER\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "cli-ja",
+      "kind": "exec",
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && LC_ALL= LC_MESSAGES= LANG=ja_JP.UTF-8 SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "cli-tty",
+      "kind": "exec",
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" sh \"$FORMICA_PLAYBOOK/e2e/tty.sh\" {0} npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300
     },
     {
@@ -165,7 +187,7 @@
     {
       "name": "as",
       "kind": "exec",
-      "command": "node \"$FORMICA_PLAYBOOK/e2e/as.mjs\" \"$BASE\" {*}",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/e2e/as.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120
     },
     {
@@ -185,6 +207,24 @@
       "kind": "exec",
       "command": "f=\"$FORMICA_PLAYBOOK/data/{0}-data.tgz.b64\"; [ -f \"$f\" ] || { echo \"old-data probe: no data for {0}\" >&2; exit 2; }; rm -rf \"$DATA_DIR\" && mkdir -p \"$DATA_DIR\" && base64 -d \"$f\" | tar -xzf - -C \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"OLD_DATA {0} ready; open with relaunch: true\"",
       "timeoutSeconds": 60
+    },
+    {
+      "name": "count",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/count.mjs\" {*}",
+      "timeoutSeconds": 60
+    },
+    {
+      "name": "repo",
+      "kind": "exec",
+      "command": "sh \"$FORMICA_PLAYBOOK/e2e/repo.sh\" {*}",
+      "timeoutSeconds": 60
+    },
+    {
+      "name": "npm-cache",
+      "kind": "exec",
+      "command": "npm cache {*}",
+      "timeoutSeconds": 120
     }
   ],
   "playbook": [
