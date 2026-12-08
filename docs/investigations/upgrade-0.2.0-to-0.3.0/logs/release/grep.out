@@ -1,0 +1,38 @@
+# 2026-12-08T03:32:27Z at bb3fd73, before the Release checks section was added
+$ git grep -c '0\.2\.0'
+.formica/playbooks/riita10069__slidev-spot/README.md:1
+README.ja.md:1
+README.md:1
+docs/investigations/upgrade-0.2.0-to-0.3.0.md:58
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/build.out:5
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/postgres/delete.out:1
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/postgres/new.out:8
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/postgres/old.out:6
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/proxy.out:6
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/sqlite/delete.out:1
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/sqlite/new.out:8
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/sqlite/old.out:6
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/worktree-diff.out:12
+docs/investigations/upgrade-0.2.0-to-0.3.0/logs/worktree.out:2
+docs/investigations/upgrade-0.2.0-to-0.3.0/run.sh:7
+docs/investigations/upgrade-0.2.0-to-0.3.0/walk.mjs:2
+docs/releases/v0.2.0.md:7
+docs/releases/v0.3.0.md:15
+go.sum:4
+test/e2e/tools/readme-check.ts:1
+ui/package-lock.json:4
+exit 0
+$ git grep -n '0\.2\.0' -- go.sum ui/package-lock.json test/e2e/tools/readme-check.ts README.md README.ja.md .formica
+.formica/playbooks/riita10069__slidev-spot/README.md:158:CLI に `--version` は無い。CLI の版は、本体が `/cli/slidev-spot.tgz` で配る package の package.json の version で、cli-versi
+README.ja.md:440:- [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md#日本語)：0.2.0 のリリースノート。
+README.md:440:- [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md): the notes of release 0.2.0.
+go.sum:94:modernc.org/goabi0 v0.2.0 h1:HvEowk7LxcPd0eq6mVOAEMai46V+i7Jrj13t4AzuNks=
+go.sum:95:modernc.org/goabi0 v0.2.0/go.mod h1:CEFRnnJhKvWT1c1JTI3Avm+tgOWbkOu5oPA8eH8LnMI=
+go.sum:102:modernc.org/opt v0.2.0 h1:tGyef5ApycA7FSEOMraay9SaTk5zmbx7Tu+cJs4QKZg=
+go.sum:103:modernc.org/opt v0.2.0/go.mod h1:03fq9lsNfvkYSfxrfUhZCWPk1lm4cq4N+Bh//bEtgns=
+test/e2e/tools/readme-check.ts:36:export const docs: string[] = ['README.md', 'README.ja.md', 'docs/reference.md', 'CONTRIBUTING.md', 'cli/README.md', 'docs/releases/v0.1.0.md', 'docs/releases/v0.2.0.
+ui/package-lock.json:3655:      "version": "10.2.0",
+ui/package-lock.json:3656:      "resolved": "https://registry.npmjs.org/open/-/open-10.2.0.tgz",
+ui/package-lock.json:4245:        "open": "^10.2.0",
+ui/package-lock.json:4263:        "vite-plus": "^0.1.15 || ^0.2.0"
+exit 0

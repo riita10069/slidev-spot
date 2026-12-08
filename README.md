@@ -4,7 +4,7 @@
 
 Self-hosted, single-container home for Slidev decks — share, search and present Markdown slides inside your team.
 
-<img src="docs/assets/badge-release.svg" alt="release: v0.2.0"> <img src="docs/assets/badge-license.svg" alt="license: Apache-2.0"> <img src="docs/assets/badge-image.svg" alt="image: ghcr.io/riita10069/slidev-spot">
+<img src="docs/assets/badge-release.svg" alt="release: v0.3.0"> <img src="docs/assets/badge-license.svg" alt="license: Apache-2.0"> <img src="docs/assets/badge-image.svg" alt="image: ghcr.io/riita10069/slidev-spot">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-list-en-dark.webp">
@@ -187,7 +187,7 @@ You need Docker, and Node.js 22 or later for the CLI.
 1. Start slidev-spot from the published image:
 
    ```sh
-   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.2.0
+   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.3.0
    ```
 
    The ports are published on this machine only. To serve other machines, put a reverse proxy on this machine in front of it
@@ -438,3 +438,4 @@ slidev-spot is licensed under the [Apache License 2.0](LICENSE).
 - [CONTRIBUTING.md](CONTRIBUTING.md): what CI checks, how to run it locally and the rules for tests (English and 日本語).
 - [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md): the notes of the first release.
 - [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md): the notes of release 0.2.0.
+- [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md): the notes of release 0.3.0.

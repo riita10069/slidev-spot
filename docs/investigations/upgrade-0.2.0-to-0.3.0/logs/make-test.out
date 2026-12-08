@@ -1,0 +1,25 @@
+make test start 2026-12-08T02:55:57Z
+ok  	github.com/riita10069/slidev-spot/cmd/slidev-spot	0.047s
+ok  	github.com/riita10069/slidev-spot/internal/appserver	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/auth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/config	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decks	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decksorigin	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/identity	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/mcp	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oauth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oidc	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/sqlite	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/usage	(cached)
+[2m Test Files [22m [1m[32m33 passed[39m[22m[90m (33)[39m
+[2m      Tests [22m [1m[32m378 passed[39m[22m[90m (378)[39m
+ℹ tests 107
+ℹ pass 107
+ℹ fail 0
+ℹ tests 99
+ℹ pass 99
+ℹ fail 0
+exit 0
+end 2026-12-08T02:56:34Z

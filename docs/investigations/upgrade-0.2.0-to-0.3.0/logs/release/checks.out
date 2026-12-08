@@ -1,0 +1,53 @@
+# summary of the check runs at bb3fd73, with the rig env (TEST_DATABASE_URL, TEST_S3_*); full logs not kept
+## run 1 (one script, in order)
+make test: start 03:32:02 end 03:32:40 UTC, 38 s, exit 0
+make storybook: start 03:32:40 end 03:32:43 UTC, 3 s, exit 0
+make test-integration: start 03:32:43 end 03:33:50 UTC, 67 s, exit 0
+done
+## make test pass lines (run 2: go clean -testcache first)
+$ go clean -testcache && make test
+start 03:36:48 end 03:38:15 UTC, 87 s, exit 0
+ok  	github.com/riita10069/slidev-spot/cmd/slidev-spot	0.072s
+ok  	github.com/riita10069/slidev-spot/internal/appserver	19.668s
+ok  	github.com/riita10069/slidev-spot/internal/auth	3.806s
+ok  	github.com/riita10069/slidev-spot/internal/config	0.001s
+ok  	github.com/riita10069/slidev-spot/internal/decks	5.176s
+ok  	github.com/riita10069/slidev-spot/internal/decksorigin	3.720s
+ok  	github.com/riita10069/slidev-spot/internal/identity	0.010s
+ok  	github.com/riita10069/slidev-spot/internal/mcp	0.255s
+ok  	github.com/riita10069/slidev-spot/internal/oauth	1.604s
+ok  	github.com/riita10069/slidev-spot/internal/oidc	0.180s
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	0.002s
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.003s
+ok  	github.com/riita10069/slidev-spot/internal/store/sqlite	11.583s
+ok  	github.com/riita10069/slidev-spot/internal/usage	0.112s
+[2m Test Files [22m [1m[32m33 passed[39m[22m[90m (33)[39m
+[2m      Tests [22m [1m[32m378 passed[39m[22m[90m (378)[39m
+ℹ tests 107
+ℹ pass 107
+ℹ fail 0
+ℹ tests 99
+ℹ pass 99
+ℹ fail 0
+## make storybook (run 1)
+◇  Output directory: /workspace/ui/storybook-static
+└  Storybook build completed successfully
+## make test-integration (run 1)
+== integration sqlite/volume: env INTEGRATION_DB=sqlite INTEGRATION_FILES=volume go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	13.535s
+== integration sqlite/volume: 14 s
+== integration postgres/volume: env INTEGRATION_DB=postgres INTEGRATION_FILES=volume go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	14.020s
+== integration postgres/volume: 14 s
+== integration sqlite/s3: env INTEGRATION_DB=sqlite INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	13.773s
+== integration sqlite/s3: 15 s
+== integration postgres/s3: env INTEGRATION_DB=postgres INTEGRATION_FILES=s3 go test -count=1 -tags integration ./test/integration/...
+ok  	github.com/riita10069/slidev-spot/test/integration	14.107s
+== integration postgres/s3: 14 s
+== PostgreSQL store: go test -count=1 -tags integration ./internal/store/postgres/...
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	6.798s
+== PostgreSQL store: 7 s
+== S3 deck files: go test -count=1 -tags integration ./internal/store/s3/...
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.040s
+== S3 deck files: 1 s

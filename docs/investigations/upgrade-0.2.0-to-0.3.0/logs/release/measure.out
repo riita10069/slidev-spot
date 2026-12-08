@@ -1,0 +1,12 @@
+# 2026-12-08T03:38:41Z at bb3fd73
+$ make -s image-size
+22.0MB contents
+exit 0
+$ ls -l bin/slidev-spot
+-rwxr-xr-x. 1 sandbox sandbox 22024354 Dec  8 03:32 bin/slidev-spot
+exit 0
+$ sh .formica/playbooks/riita10069__slidev-spot/e2e/measure.sh http://127.0.0.1:3000
+MEASURE image=22.0MB_contents healthz_ms=4 deck_open_ms=unknown
+exit 0
+$ grep msg=ready <rig product.log>   (the rig's launch, empty DATA_DIR, 03:23 UTC)
+time=2026-12-08T03:23:06.382Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/slidev-spot-data database=sqlite files=volume oidc_issuer=http://127.0.0.1:4180 startup_ms=361
