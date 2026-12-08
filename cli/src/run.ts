@@ -5,20 +5,31 @@
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pickLang, translator, type Translate } from "./i18n.js";
-import { CliError, printError, printFound, printPublished, type Streams } from "./output.js";
+import { confirmDelete, deleteDeck, type DeleteRequest } from "./delete.js";
+import { CliError, printDeleted, printError, printFound, printPublished, type Streams } from "./output.js";
 import { publish } from "./publish.js";
 import { search, type SearchRequest } from "./search.js";
 
 export interface IO extends Streams {
   env: NodeJS.ProcessEnv;
   cwd: string;
+  // How delete asks before deleting. interactive: there is a terminal to ask
+  // on. ask writes the question (on stderr) and resolves to the answer, or to
+  // undefined at the end of the input. Without it, nothing is asked.
+  prompt?: Prompt;
+}
+
+export interface Prompt {
+  interactive: boolean;
+  ask(question: string): Promise<string | undefined>;
 }
 
 // What the command line asked for, before the environment fills in the rest.
 export type Command =
   | { kind: "help" }
   | { kind: "publish"; dir: string; url?: string; token?: string; name?: string; prebuilt?: string }
-  | { kind: "search"; words: string[]; url?: string; token?: string; tag?: string };
+  | { kind: "search"; words: string[]; url?: string; token?: string; tag?: string }
+  | { kind: "delete"; deck: string; url?: string; token?: string; yes: boolean };
 
 // A publish with everything it needs.
 export interface PublishRequest {
@@ -35,6 +46,7 @@ const options = {
   name: { type: "string" },
   prebuilt: { type: "string" },
   tag: { type: "string" },
+  yes: { type: "boolean", short: "y" },
   json: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -42,7 +54,7 @@ const options = {
 type OptionName = keyof typeof options;
 
 // The options only one command takes.
-const only: Partial<Record<OptionName, Command["kind"]>> = { name: "publish", prebuilt: "publish", tag: "search" };
+const only: Partial<Record<OptionName, Command["kind"]>> = { name: "publish", prebuilt: "publish", tag: "search", yes: "delete" };
 
 function isOption(name: string): name is OptionName {
   return Object.hasOwn(options, name);
@@ -83,6 +95,7 @@ export function parseCommandLine(argv: readonly string[], t: Translate): Command
     if (options[token.name].type === "boolean") {
       if (token.value !== undefined) throw usage(t("takes_no_value", { option: token.rawName }));
       values[token.name] = true;
+      typed[token.name] = token.rawName;
       continue;
     }
     // parseArgs takes the next argument as the value even when it is another
@@ -96,7 +109,7 @@ export function parseCommandLine(argv: readonly string[], t: Translate): Command
   const [command, ...args] = positionals;
   if (values.help || command === "help") return { kind: "help" };
   if (command === undefined) throw usage(t("no_command"));
-  if (command !== "publish" && command !== "search") throw usage(t("unknown_command"));
+  if (command !== "publish" && command !== "search" && command !== "delete") throw usage(t("unknown_command"));
   for (const [name, kind] of Object.entries(only)) {
     const option = typed[name as OptionName];
     if (kind !== command && option !== undefined) throw usage(t("not_for_command", { option, command }));
@@ -106,10 +119,40 @@ export function parseCommandLine(argv: readonly string[], t: Translate): Command
     return typeof v === "string" ? v : undefined;
   };
   if (command === "search") return { kind: "search", words: args, url: str("url"), token: str("token"), tag: str("tag") };
+  if (command === "delete") {
+    const [deck, ...rest] = args;
+    if (deck === undefined || deck === "") throw usage(t("delete_no_deck"));
+    if (rest.length > 0) throw usage(t("delete_extra_arguments"));
+    return { kind: "delete", deck: deckIdOf(deck, t), url: str("url"), token: str("token"), yes: values.yes === true };
+  }
   const [dir, ...rest] = args;
   if (dir === undefined || dir === "") throw usage(t("no_dir"));
   if (rest.length > 0) throw usage(t("extra_arguments"));
   return { kind: "publish", dir, url: str("url"), token: str("token"), name: str("name"), prebuilt: str("prebuilt") };
+}
+
+// A deck id is what the server makes (internal/decks newID): 16 lowercase
+// hex digits.
+const deckID = /^[0-9a-f]{16}$/;
+
+// The id of the deck named on the command line: the id itself, or the
+// address of the deck's page as publish and search print it,
+// <PUBLIC_URL>/decks/<id> (a trailing slash allowed, no query or fragment).
+// The address's host is not checked: the request goes to --url or
+// SLIDEV_SPOT_URL, which may differ from PUBLIC_URL behind a proxy. The
+// argument itself is never echoed; it could be a token typed in the wrong
+// place.
+export function deckIdOf(arg: string, t: Translate): string {
+  if (deckID.test(arg)) return arg;
+  if (/^https?:\/\//i.test(arg) && !arg.includes("?") && !arg.includes("#")) {
+    try {
+      const id = /\/decks\/([0-9a-f]{16})\/?$/.exec(new URL(arg).pathname)?.[1];
+      if (id !== undefined) return id;
+    } catch {
+      // not a URL
+    }
+  }
+  throw usage(t("delete_invalid_deck"));
 }
 
 function given(value: string | undefined): string | undefined {
@@ -159,6 +202,11 @@ export function resolveSearch(command: Extract<Command, { kind: "search" }>, env
   return { ...resolveServer(command, env, t), words: command.words.join(" ").trim(), tag: command.tag?.trim() ?? "" };
 }
 
+// The server, the token and the deck's id, and whether --yes was given.
+export function resolveDelete(command: Extract<Command, { kind: "delete" }>, env: NodeJS.ProcessEnv, t: Translate): DeleteRequest {
+  return { ...resolveServer(command, env, t), id: command.deck, yes: command.yes };
+}
+
 function mask(text: string, secrets: readonly (string | undefined)[]): string {
   let out = text;
   for (const secret of secrets) if (secret !== undefined) out = out.replaceAll(secret, "***");
@@ -193,6 +241,17 @@ export async function run(argv: readonly string[], io: IO): Promise<number> {
         ...(d.snippet === undefined ? {} : { snippet: masked(d.snippet) }),
       }));
       printFound(io, json, decks, t(req.words === "" && req.tag === "" ? "no_decks" : "no_match"));
+      return 0;
+    }
+    if (command.kind === "delete") {
+      const req = resolveDelete(command, io.env, t);
+      // --json promises nothing of the CLI's own on stderr, so it never asks.
+      // Nothing is sent before it is decided whether to ask.
+      const prompt = io.prompt?.interactive === true && !json ? io.prompt : undefined;
+      if (!req.yes && prompt === undefined) throw usage(t("delete_needs_yes"));
+      if (!req.yes && prompt !== undefined) await confirmDelete(req, t, prompt, masked);
+      await deleteDeck(req, t);
+      printDeleted(io, json, req.id, t("delete_done", { id: req.id }));
       return 0;
     }
     const deck = await publish(resolvePublish(command, io.env, io.cwd, t), t, { env: io.env, stderr: io.stderr, json });

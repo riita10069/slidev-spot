@@ -234,7 +234,7 @@ An operation is counted once, when it succeeds, right before its `2xx` answer; a
 | `search` | `GET /api/decks` with `q` or `tag` (the CLI's `search` too); the MCP tool `search_decks` |
 | `visibility` | `PUT /api/decks/{id}/visibility`, `POST /api/decks/{id}/links`, `DELETE /api/decks/{id}/links/{linkId}`; the MCP tool `set_visibility` |
 | `restore` | `POST /api/decks/{id}/rollback` |
-| `delete` | `DELETE /api/decks/{id}` (`204`), once per deletion; the entry point is the credential's, as above |
+| `delete` | `DELETE /api/decks/{id}` (`204`), once per deletion; the entry point is the credential's, as above, so the CLI's `delete` with a personal `ssp_` token counts as `cli`. The CLI's lookup before it asks, and a delete that was refused or not confirmed, count nothing |
 
 The KPIs come only from these counts (the `operation_counts` table), which name no deck: deleting a deck does not lower the figures of the weeks it was published, opened or searched in.
 
@@ -402,7 +402,7 @@ runtime dependencies, so `npx` fetches only the tarball (publishing without `--p
 whatever package has that name on the npm registry, if any. Use the tarball the server serves: it always matches the server. `npx` caches the tarball by its URL; after upgrading the server,
 run `npm cache npx rm` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
 
-The same CLI also searches your decks, `search [<words>...] [--tag <tag>]` (see [Finding decks](#finding-decks)).
+The same CLI also searches your decks, `search [<words>...] [--tag <tag>]` (see [Finding decks](#finding-decks)), and deletes one of them, `delete <deck> [--yes]` (see [Deleting a deck with the CLI](#deleting-a-deck-with-the-cli)).
 
 `publish <dir>` runs `slidev build` in `<dir>` and uploads `<dir>/dist` with `<dir>/slides.md` (see [Publishing decks](#publishing-decks)).
 Which `slidev` builds it:
@@ -425,7 +425,8 @@ The build's output, both of its streams, goes to standard error, and it does not
 | `--token <token>` | The token, instead of `SLIDEV_SPOT_TOKEN`: a personal API token from Settings, or an OAuth access token issued without `resource` or for `PUBLIC_URL/api` (see [OAuth for AI agents](#oauth-for-ai-agents)); one for `PUBLIC_URL/mcp` alone gets `invalid_token`. It is sent only as `Authorization: Bearer` and never printed. |
 | `--name <name>` | The deck's name, default the name of `<dir>`. Publishing the same name again adds a new version of that deck. |
 | `--prebuilt <dist>` | Upload this already built SPA instead of running `slidev build`. It must have `index.html` at its root. |
-| `--tag <tag>` | `search` only: the decks with this tag. `--name` and `--prebuilt` are for `publish` only; the other command refuses them (`usage`). |
+| `--tag <tag>` | `search` only: the decks with this tag. `--name` and `--prebuilt` are for `publish` only; the other commands refuse them (`usage`). |
+| `-y`, `--yes` | `delete` only: delete without asking. `publish` and `search` refuse it (`usage`). |
 | `--json` | Print exactly one JSON object on standard output, whatever happens, and nothing of the CLI's own on standard error. |
 | `-h`, `--help` | Show the help (with `--json`: `{"help": "..."}`); so does the command `help`. |
 
@@ -444,7 +445,7 @@ The exit code is `0` on success, `2` for a command line it cannot run, and `1` f
 
 | Exit | Code | When |
 |---|---|---|
-| 2 | `usage` | No command, an unknown command or option, a missing value, a value for `--json` or `--help`, an option of the other command, no `<dir>`, too many arguments, or a `<dir>` with no name (pass `--name`). |
+| 2 | `usage` | No command, an unknown command or option, a missing value, a value for `--json` or `--help`, an option of another command, no `<dir>`, too many arguments, or a `<dir>` with no name (pass `--name`). |
 | 2 | `missing_url`, `invalid_url` | No server URL, or one that is not `http://` or `https://`. |
 | 2 | `missing_token` | No token. |
 | 1 | `missing_slides` | `<dir>` has no `slides.md`. |
@@ -461,6 +462,52 @@ The exit code is `0` on success, `2` for a command line it cannot run, and `1` f
 
 The messages are in Japanese when the first non-empty of `LC_ALL`, `LC_MESSAGES` and `LANG` starts with `ja` (such as `ja_JP.UTF-8`), and in
 English otherwise; with none of them set, the locale Node.js reports decides. The codes and the JSON keys do not change with the language.
+
+### Deleting a deck with the CLI
+
+`delete <deck>` deletes one of your decks with all its versions, share links and views, as [`DELETE /api/decks/{id}`](#api) does; it cannot be undone.
+`<deck>` is the deck's id (16 characters, `0-9` and `a-f`) (as their `--json` output gives it) or the address of its page as `publish` and `search` print it, `<url>/decks/<id>`
+(a trailing slash allowed, no query or fragment). Only the id is taken from the address: its host is not checked, and the request goes to the server
+of `--url` or `SLIDEV_SPOT_URL`, which may differ from `PUBLIC_URL` behind a proxy.
+
+```sh
+npx http://localhost:3000/cli/slidev-spot.tgz delete 3f2a9c1e5b7d4a60
+npx http://localhost:3000/cli/slidev-spot.tgz delete http://localhost:3000/decks/3f2a9c1e5b7d4a60 --yes --json
+```
+
+Without `--yes` it asks first, and it asks only on a terminal: when standard input and standard error are both terminals and `--json` is not given.
+It then looks the deck up (`GET /api/decks/{id}`) and asks on standard error, naming the deck:
+
+```text
+slidev-spot: delete "My talk" (3f2a9c1e5b7d4a60) with all its versions, share links and views? This cannot be undone. [y/N]
+```
+
+Only the answer `y` or `yes` (in any case, spaces around it ignored) deletes. Any other answer, an empty line, or the end of the input (Ctrl-D, Ctrl-C)
+deletes nothing and fails with `not_confirmed`. `--yes` (`-y`) asks nothing and sends the `DELETE` at once: this is the way for agents and scripts.
+`--json` never asks: with no terminal, or with `--json`, a `delete` without `--yes` fails with `usage` before it sends any request.
+
+Without `--json`, success prints one line on standard error, `slidev-spot: deleted the deck <id> with all its versions, share links and views`,
+and the id alone on standard output. With `--json` it prints exactly one object, the same error object as `publish` on a failure:
+
+```json
+{"id":"3f2a9c1e5b7d4a60","deleted":true}
+{"error":{"code":"not_found","message":"http://localhost:3000 has no deck 3f2a9c1e5b7d4a60 of yours: check the id or the address (only a deck's owner can delete it)"}}
+```
+
+The exit codes are those of `publish`, and the `code` is one of:
+
+| Exit | Code | When |
+|---|---|---|
+| 2 | `usage` | No deck, more than one, an argument that is neither a deck id nor the address of a deck's page, an option of another command, or no `--yes` without a terminal or with `--json`. |
+| 2 | `missing_url`, `invalid_url`, `missing_token` | As for `publish`. |
+| 1 | `not_confirmed` | On the terminal, the answer was not `y` or `yes`. Nothing was deleted. |
+| 1 | `not_found` | No such deck, or a deck that is not yours, an admin's request included: the two are the same answer, on the lookup before the question too. |
+| 1 | `forbidden` | The token is an OAuth access token, which may not delete: use a personal API token from Settings (or [`token create`](#tokens-from-the-command-line)). |
+| 1 | `invalid_token`, `unauthenticated` | The server refused the token; it may have expired or been revoked. |
+| 1 | `unreachable` | No answer from the server. |
+| 1 | `unexpected_response` | An answer that is neither a success (`204`, or a `200` the CLI also takes) nor a slidev-spot server's error, a redirect included (it is not followed). |
+| 1 | the server's code | Any other code the server answers with, such as `internal`, passed on as it is. |
+| 1 | `internal` | Anything else that went wrong in the CLI. |
 
 ## Publishing decks
 
@@ -618,6 +665,7 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
    | `publish.test.ts` | The CLI's `publish <dir> --prebuilt <dist>` (the deck's URL alone on stdout, `published ... as the new deck ... (version 1)` on stderr, the deck in `GET /api/decks`, `as version 2 of your deck` the second time), `POST /api/decks` 201 and 200 |
    | `view.test.ts` | `/decks/<id>` framing the decks origin with the deck's content visible inside the frame, timed as `deck_open_seconds` |
    | `stats.test.ts` | The views of the real sales-pitch build: two signed-in users open `/decks/<id>` and `/decks/<id>/3` and press `ArrowRight` inside the frame, and someone signed out opens a share link. The owner's `GET /api/decks/{id}/stats` counts 3 opens and lists them newest first, the two users by username and the share-link one with no name (and no `pages`: the pages turned to inside the frame are not seen), and the panel on the owner's deck page shows the same opens, with and without the owner's own view, and no drop-off chart; the share-link view is stored with no user; a signed-in user who may see the deck gets the missing-deck `404` for the stats and no panel; the stored `slides.md` and `dist` files keep their SHA-256 |
+   | `delete.test.ts` | The CLI's `delete <id> --yes --json` on a deck the member published with the CLI (`{"id","deleted":true}` alone on stdout, nothing on stderr; then `GET /api/decks/<id>` is the same `404 not_found` as a random id, the deck is not in `GET /api/decks`, the admin's `GET /api/admin/kpis` counts one more `delete` for `cli`, a second delete is `not_found`); another member's `delete` of that deck gives the same output as for a random id (with the id swapped) and the deck still opens for its owner; `delete <id>` without `--yes` and with no terminal exits `2` (with `--json` the error code is `usage`) and deletes nothing |
    | `search.test.ts` | Japanese substrings and English parts of words, and tags, on the home page (`/?q=`, `/?tag=`), in `GET /api/decks` with snippets and with the CLI's `search` |
    | `permissions.test.ts` | The permission matrix: user B's deck with a unique title, word, tag and file, tried every way in by user A with a cookie or a token, signed out and with a revoked token: the home page, `/?q=`, `/?tag=`, `/decks/<id>`; `GET /api/decks`, `?q=`, `?tag=`, `/api/decks/<id>`; the CLI's `search` (the callers without a cookie); the decks origin with the caller's credentials alone (nothing, the app's session cookie or a Bearer token), with A's decks cookie and with a forged or expired `spot_grant`. Nothing shows the deck's title, word, tag, name or id (except what the caller sent); a request naming the deck (its word, tag or id) answers as the same request about a value no deck has, and the decks origin answers every one with the `404` of a missing deck and no `Set-Cookie`. The rows are data (way in, caller, check), so a new way in is a new row; a failure names both |
    | `isolation.test.ts` | A deck's JavaScript (`fixtures/probe`) fetching the app's `/api/me` and `/api/decks` with credentials fails and the app answers `403` (seen in Chrome's network log), its `document.cookie` has no session cookie; the decks origin answers a valid session cookie as a missing deck and never sets it; and on a second product it starts with `DECKS_URL` on `127.0.0.1` while `PUBLIC_URL` is on `localhost`, no request to the decks origin carries the session cookie |
