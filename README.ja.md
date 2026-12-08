@@ -4,7 +4,7 @@
 
 Slidev の資料を、チームの中で置き、探し、見せるための場です。一つのコンテナで、自分のところで動かします。
 
-<img src="docs/assets/badge-release.svg" alt="release: v0.2.0"> <img src="docs/assets/badge-license.svg" alt="license: Apache-2.0"> <img src="docs/assets/badge-image.svg" alt="image: ghcr.io/riita10069/slidev-spot">
+<img src="docs/assets/badge-release.svg" alt="release: v0.3.0"> <img src="docs/assets/badge-license.svg" alt="license: Apache-2.0"> <img src="docs/assets/badge-image.svg" alt="image: ghcr.io/riita10069/slidev-spot">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-list-ja-dark.webp">
@@ -187,7 +187,7 @@ Docker と、CLI のための Node.js 22 以降が要ります。
 1. 出してある image で slidev-spot を起動します：
 
    ```sh
-   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.2.0
+   docker run -d --name slidev-spot -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -v slidev-spot-data:/data -e PUBLIC_URL=http://localhost:3000 -e DECKS_URL=http://localhost:3001 -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=choose-a-password ghcr.io/riita10069/slidev-spot:0.3.0
    ```
 
    port はこのマシンの中にだけ開きます。ほかのマシンに見せるときは、開く port を広げずに、このマシンの上で前にリバースプロキシを置きます
