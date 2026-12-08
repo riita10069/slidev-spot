@@ -1,0 +1,348 @@
+go vet ./...
+go vet -tags integration ./...
+go test ./...
+ok  	github.com/riita10069/slidev-spot/cmd/slidev-spot	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/appserver	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/auth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/config	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/decks	(cached)
+?   	github.com/riita10069/slidev-spot/internal/decks/filestest	[no test files]
+ok  	github.com/riita10069/slidev-spot/internal/decksorigin	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/identity	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/mcp	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oauth	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/oidc	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/postgres	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/s3	(cached)
+ok  	github.com/riita10069/slidev-spot/internal/store/sqlite	(cached)
+?   	github.com/riita10069/slidev-spot/internal/store/storetest	[no test files]
+ok  	github.com/riita10069/slidev-spot/internal/usage	(cached)
+?   	github.com/riita10069/slidev-spot/internal/web	[no test files]
+npm --prefix ui run typecheck
+
+> slidev-spot-ui@0.0.0 typecheck
+> vue-tsc --noEmit
+
+npm --prefix ui run test
+
+> slidev-spot-ui@0.0.0 test
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/workspace/ui[39m
+
+ [32m✓[39m src/pages/DeckPage.test.ts [2m([22m[2m31 tests[22m[2m)[22m[33m 2188[2mms[22m[39m
+ [32m✓[39m src/pages/AdminPage.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 791[2mms[22m[39m
+ [32m✓[39m src/pages/SettingsPage.test.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 626[2mms[22m[39m
+ [32m✓[39m src/pages/HomePage.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 526[2mms[22m[39m
+ [32m✓[39m src/components/organisms/ShareControl.test.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 528[2mms[22m[39m
+ [32m✓[39m src/router.test.ts [2m([22m[2m25 tests[22m[2m)[22m[33m 475[2mms[22m[39m
+ [32m✓[39m src/views.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 439[2mms[22m[39m
+ [32m✓[39m src/pages/SignInPage.test.ts [2m([22m[2m26 tests[22m[2m)[22m[33m 325[2mms[22m[39m
+ [32m✓[39m src/components/organisms/KpiTable.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 301[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckStats.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 172[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckDeleteControl.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 127[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckFrame.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 106[2mms[22m[39m
+ [32m✓[39m src/components/molecules/ConfirmButton.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 99[2mms[22m[39m
+ [32m✓[39m src/pages/SharedDeckPage.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 96[2mms[22m[39m
+ [32m✓[39m src/components/organisms/McpClientList.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+ [32m✓[39m src/components/organisms/VisibilityPicker.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 78[2mms[22m[39m
+ [32m✓[39m src/components/molecules/SearchField.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 63[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckCard.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 66[2mms[22m[39m
+ [32m✓[39m src/components/organisms/DeckGrid.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 69[2mms[22m[39m
+ [32m✓[39m src/components/organisms/ShareLinkList.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+ [32m✓[39m src/components/molecules/PublishCommands.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 53[2mms[22m[39m
+ [32m✓[39m src/components/organisms/VersionHistory.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 49[2mms[22m[39m
+ [32m✓[39m src/components/organisms/SignInForm.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/organisms/GroupCard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 47[2mms[22m[39m
+ [32m✓[39m src/components/atoms/CodeSnippet.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+ [32m✓[39m src/components/molecules/TagList.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+ [32m✓[39m src/components/molecules/UserMenu.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+ [32m✓[39m src/components/organisms/UserList.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m src/api/client.test.ts [2m([22m[2m54 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/components/atoms/AppButton.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m src/i18n/i18n.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m src/test/fake-deck-api.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/pages/no-bare-npx.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 8[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m33 passed[39m[22m[90m (33)[39m
+[2m      Tests [22m [1m[32m378 passed[39m[22m[90m (378)[39m
+[2m   Start at [22m 05:25:54
+[2m   Duration [22m 21.48s[2m (environment 51%, tests 40%, import 8%, transform 1%)[22m
+
+[2mEnvironment [22m [33mjsdom was created 33 times[39m[2m · 9.68s total, 51% of tracked time[22m
+[2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+
+npm --prefix cli run typecheck
+
+> slidev-spot@0.3.0 typecheck
+> tsc --noEmit
+
+npm --prefix cli test
+
+> slidev-spot@0.3.0 test
+> rm -rf .test-out && tsc && cd .test-out && node --test
+
+▶ command line
+  ✔ prints the help on stdout (98.206896ms)
+  ✔ prints the help as one JSON object with --json (23.133715ms)
+  ✔ asks for --name when the directory has no name (47.34547ms)
+  ✔ exits 2 with one line on a bad command line (287.030467ms)
+  ✔ refuses delete without --yes when stdin is not a terminal, before any request (90.712355ms)
+  ✔ reports usage errors as JSON with --json (47.707221ms)
+  ✔ names the missing URL (71.906647ms)
+  ✔ names the missing token (48.158372ms)
+  ✔ refuses a URL that is not http or https, exit 2 (68.894513ms)
+  ✔ looks for slides.md in the deck's directory before anything else (30.848956ms)
+  ✔ never prints the token (593.893705ms)
+✔ command line (1409.31878ms)
+▶ language
+  ✔ follows {"LANG":"ja_JP.UTF-8"} (30.124584ms)
+  ✔ follows {"LANG":"ja"} (25.470338ms)
+  ✔ follows {"LANG":"en_US.UTF-8"} (26.050618ms)
+  ✔ follows {"LANG":"C"} (24.071606ms)
+  ✔ follows {"LC_ALL":"en_US.UTF-8","LANG":"ja_JP.UTF-8"} (23.414985ms)
+  ✔ follows {"LC_ALL":"ja_JP.UTF-8","LANG":"en_US.UTF-8"} (23.215735ms)
+  ✔ follows {"LC_MESSAGES":"ja_JP.UTF-8","LANG":"en_US.UTF-8"} (25.513038ms)
+  ✔ follows {"LC_ALL":"","LC_MESSAGES":"","LANG":"ja_JP.UTF-8"} (23.696575ms)
+  ✔ follows {"LC_ALL":"","LC_MESSAGES":"en_US.UTF-8","LANG":"ja_JP.UTF-8"} (23.475265ms)
+  ✔ prints the help in Japanese (22.692643ms)
+  ✔ keeps the JSON codes in Japanese (23.884946ms)
+✔ language (272.230435ms)
+▶ resolvePublish
+  ✔ takes flags over the environment (0.413701ms)
+  ✔ falls back to the environment when a flag is empty (0.490221ms)
+✔ resolvePublish (1.011342ms)
+▶ delete
+  ✔ takes the deck's id or the address of its page (2.057593ms)
+  ✔ deletes with --yes or -y: one DELETE, nothing asked (33.041649ms)
+  ✔ sends the request under --url's path, whatever host the page's address names (1.648473ms)
+  ✔ prints {id, deleted} with --json and nothing on stderr (0.818191ms)
+  ✔ asks on a terminal, naming the deck, and deletes on y or yes (4.901107ms)
+  ✔ deletes nothing on any other answer or the end of the input (22.620933ms)
+  ✔ refuses to go on without --yes when it cannot ask, before any request (1.004182ms)
+  ✔ refuses a bad command line before any request, without echoing it (1.108292ms)
+  ✔ answers a deck that is not the caller's exactly as a missing one (5.519978ms)
+  ✔ says what the server's errors mean, in one line without the token (12.262698ms)
+  ✔ calls anything else an unexpected response (5.822909ms)
+  ✔ says the server cannot be reached (0.460731ms)
+  ✔ never shows a token, not even one in the deck's title (3.875756ms)
+  ✔ speaks Japanese under a Japanese locale (3.910065ms)
+✔ delete (103.517174ms)
+▶ messages
+  ✔ has the same keys in English and Japanese (1.005982ms)
+  ✔ has the same placeholders in both languages (0.414481ms)
+  ✔ never takes the token as a placeholder (0.39632ms)
+  ✔ fills placeholders (0.185641ms)
+  ✔ names the version a publish made, in both languages (0.1001ms)
+✔ messages (3.471465ms)
+▶ pickLang
+  ✔ takes the first non-empty of LC_ALL, LC_MESSAGES and LANG (0.765931ms)
+  ✔ falls back to Intl when none is set (8.676963ms)
+✔ pickLang (9.772705ms)
+▶ output
+  ✔ prints the deck URL in text mode, after the note in one line on stderr (0.43887ms)
+  ✔ prints exactly {id,name,title,url,created,version} with --json, and no note (0.995821ms)
+  ✔ prints an error as one line on stderr (0.14342ms)
+  ✔ prints an error as one JSON object with --json (0.088601ms)
+✔ output (2.259754ms)
+▶ package.json
+  ✔ cannot be published to npm (0.31497ms)
+✔ package.json (0.782551ms)
+▶ askOn
+  ✔ writes the question on output and resolves to the answer (1.699103ms)
+  ✔ resolves to undefined at the end of the input, ending the line (1.148942ms)
+  ✔ resolves to undefined on an interrupt, ending the line (1.001381ms)
+✔ askOn (4.470377ms)
+▶ publish --prebuilt
+  ✔ uploads name, slides.md and the dist archive with the Bearer token (49.462344ms)
+  ✔ prints the deck as one JSON object with --json, also for a replaced deck (200) (41.622442ms)
+  ✔ says on stderr which deck it published, as which version, in the user's language (60.006079ms)
+  ✔ takes --name, --url and --token over the defaults (13.57333ms)
+  ✔ takes the token from --token alone and trims slashes off SLIDEV_SPOT_URL (9.550304ms)
+  ✔ masks a token the server echoes back as the deck's name (19.531649ms)
+  ✔ posts under the URL's path (10.966536ms)
+  ✔ refuses before any request when slides.md or index.html is missing (9.483314ms)
+  ✔ refuses a symlink in dist before any request, naming its path (4.559427ms)
+✔ publish --prebuilt (223.443073ms)
+▶ slidevPackages
+  ✔ no headmatter: the default theme (0.385241ms)
+  ✔ no theme: the default theme (0.10498ms)
+  ✔ an official theme (0.08232ms)
+  ✔ quoted, with a comment, CRLF (0.04922ms)
+  ✔ a community short name (0.021641ms)
+  ✔ a full name (0.02788ms)
+  ✔ a scoped name (0.02056ms)
+  ✔ none (0.01736ms)
+  ✔ a local theme (0.01632ms)
+  ✔ a nested local theme (0.02568ms)
+  ✔ an absolute path (0.01783ms)
+  ✔ inline addons (0.07184ms)
+  ✔ listed addons (0.07878ms)
+  ✔ a list at column 0 (0.02143ms)
+  ✔ a list past a comment and a blank line (0.09515ms)
+  ✔ not a package name (0.037511ms)
+  ✔ only the headmatter counts (0.01982ms)
+  ✔ indented keys are not top level (0.01458ms)
+✔ slidevPackages (1.531643ms)
+▶ publish without --prebuilt
+  ✔ runs the deck's slidev build in <dir> and uploads its dist, the build's output on stderr (26.9285ms)
+  ✔ says build_failed after the build's own output when slidev build fails, with no request (6.75714ms)
+  ✔ says missing_index when the build wrote no dist/index.html (2.528904ms)
+  ✔ tells the user to run npm install when the deck has a package.json but no slidev, with no request (4.320056ms)
+  ✔ builds a bare slides.md with npx, @slidev/cli and the headmatter's theme, fetching first, then uploads its dist (18.277208ms)
+  ✔ says build_failed and does not build when npx cannot fetch the packages (6.74861ms)
+  ✔ says build_failed after both npx runs when the build run fails, uploading nothing (3.055774ms)
+  ✔ says build_failed, naming npx, when a bare slides.md needs npx and there is none (1.657493ms)
+  ✔ says build_failed when the deck's slidev cannot be run (1.592392ms)
+✔ publish without --prebuilt (72.268377ms)
+▶ publish failures
+  ✔ says the token was refused in one line, never printing it (40.837631ms)
+  ✔ says what each API error means and what to do (171.943047ms)
+  ✔ names the deck in Japanese when the name is refused (8.538762ms)
+  ✔ calls anything else an unexpected response (186.156888ms)
+  ✔ says the temporary archive cannot be written, before any request (2.956764ms)
+  ✔ says the archive cannot be written when the disk is full (14.605122ms)
+  ✔ names the file in dist that cannot be read (3.346255ms)
+  ✔ says slides.md cannot be read before any build or request (1.826383ms)
+  ✔ says the server cannot be reached, without the token (12.063118ms)
+✔ publish failures (442.85605ms)
+▶ search
+  ✔ sends the words and the tag with the token and prints each deck (18.163417ms)
+  ✔ prints the decks as one JSON object with --json (7.347661ms)
+  ✔ lists every deck with no words and no tag; none found is not a failure (6.84175ms)
+  ✔ takes --url and --token over the environment, under the URL's path (0.959221ms)
+  ✔ says what the server's errors mean, in one line without the token (17.096796ms)
+  ✔ calls anything else an unexpected response (12.614949ms)
+  ✔ says the server cannot be reached (1.340152ms)
+  ✔ masks a token the server echoes back (1.974693ms)
+  ✔ refuses the other command's options before any request (0.590351ms)
+✔ search (81.057741ms)
+ℹ tests 107
+ℹ suites 14
+ℹ pass 107
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3004.133986
+npm --prefix test/e2e run typecheck
+
+> slidev-spot-e2e@0.0.0 typecheck
+> tsc --noEmit
+
+npm --prefix test/e2e run test:unit
+
+> slidev-spot-e2e@0.0.0 test:unit
+> node --test tools/*.test.ts test/*.test.ts
+
+✔ the context goes through the environment and back (1.254432ms)
+✔ token create runs in the container or against the DATA_DIR (0.19998ms)
+✔ Chrome comes from CHROME_PATH, else the first system path that exists (0.11651ms)
+✔ screenshot names keep only safe characters (0.13426ms)
+✔ make -s image-size lines parse as image or contents (0.224481ms)
+✔ E2E_SKIP_BUILD is 1 to skip the build, unset or empty to build, nothing else (0.2447ms)
+e2e: docker: spawn docker ENOENT
+✔ the image target stops at once, naming E2E_TARGET=binary, when docker is not reachable (34.261511ms)
+✔ the image publishes its ports on loopback only, and localhost reaches them (32.820759ms)
+✔ make image-size with E2E_SKIP_BUILD=1 measures the image there without building it (189.098162ms)
+✔ the reporter keeps tests, not suites, with the message of a failure (0.376541ms)
+✔ results are tallied and a run passes only with tests and no failure (0.21739ms)
+✔ the summary shows the measurements and names failures and errors (0.350051ms)
+✔ recorded measurements parse, the later line of a name winning (0.11279ms)
+✔ leaks finds secrets in any case, but not the values the caller supplied (0.333221ms)
+✔ masked makes two answers about different supplied values comparable (0.10075ms)
+✔ the ledger parses, skipping lines cut short (0.12541ms)
+✔ a sweep stops a process still running its binary, spares other processes and removes the data (9.256394ms)
+✔ product.ts imports without the run environment and reads it on first use of p (115.367202ms)
+✔ discovery names the endpoints under the issuer (16.675765ms)
+✔ the issuer uses the host it was given, not the listen address (27.327261ms)
+✔ login_hint signs a user in over HTTP and the ID token verifies with the JWKS (17.308766ms)
+✔ the client secret also works in the form (16.121284ms)
+✔ the token endpoint refuses a wrong verifier, a reused code, another redirect URI and a wrong secret (10.952636ms)
+✔ authorize refuses another client, plain PKCE, no PKCE and an unknown user (8.009742ms)
+✔ without login_hint authorize shows one button per user that keeps the request (2.516434ms)
+✔ the users are in the two groups (0.315601ms)
+✔ serverReads finds getenv and parsePort calls, and only those (1.107872ms)
+✔ cliReads finds env.NAME and io.env.NAME, not lowercase properties (0.903001ms)
+✔ collect reads non-test sources only and adds the implicit reads (1.533673ms)
+✔ implicitProblems names the entry whose code is gone, or whose absent code appeared (0.840101ms)
+✔ parseTable takes the table under the heading, with escaped pipes inside cells (0.30389ms)
+✔ a table that matches the code has no problems (5.683688ms)
+✔ tableProblems names the missing, extra, repeated and incomplete rows (1.138152ms)
+✔ tableProblems reports a missing table and wrong columns (9.881435ms)
+✔ a README in the list that does not exist is a problem (0.639511ms)
+✔ a Japanese table is read by its own heading and columns, with server と CLI as both readers (1.304092ms)
+✔ the READMEs of this repository document every variable the code reads (10.919886ms)
+✔ node env-table.ts prints the problems and exits 1, or exits 0 (110.838195ms)
+✔ palette takes the light colours of the first :root block of tokens.css (1.291542ms)
+✔ lines splits each stream at its newlines and times a line by its newline (0.27897ms)
+✔ terminalFrames types each command, then shows each line after its real pause, kept within bounds (0.27697ms)
+✔ terminalPage draws the lines escaped, in the palette, with a monospace font (0.402591ms)
+✔ demoProblems names a demo over 5 MB or longer than 15 s (0.17021ms)
+✔ the committed demos are animations at the stills’ size, within 15 s and 5 MB (0.824522ms)
+✔ runTimed returns what the commands wrote, in order, with times (205.108725ms)
+✔ runTimed hides the secrets in its errors and kills the whole group on time (406.676286ms)
+✔ chunks reads a RIFF WEBP file and checks every size (1.096442ms)
+✔ still takes the image chunks of a still, dropping VP8X and ICCP (0.756961ms)
+✔ mux wraps the stills in VP8X, ANIM and one ANMF per frame, and parse reads them back (0.580281ms)
+✔ mux pads odd chunks and flags alpha, and keeps the loop count and background (0.260321ms)
+✔ mux refuses no frames, frames of another size and durations out of range (0.30232ms)
+✔ parse refuses a still and a frame outside the canvas (1.030312ms)
+✔ the matrix has every screen in every language and theme, once (1.124581ms)
+✔ the matrix keeps one language and theme together, the screens in their order (0.510961ms)
+✔ stillFile names a still after its screen, language and theme (0.06535ms)
+✔ overBudget names each still over the budget, and only those (0.10974ms)
+✔ webpBytes takes a WebP data URL and refuses anything else (0.38042ms)
+✔ docs/assets has the stills of the matrix, each a WebP within the budget, the demos and the badges, nothing else (2.694594ms)
+✔ the badges are static SVGs in the UI palette with a generic font and nothing embedded (0.755141ms)
+✔ each badge text fits its segment with room to spare, centred in it (0.39419ms)
+✔ slug makes the anchors GitHub makes (2.040763ms)
+✔ anchors numbers repeated headings and takes HTML ids, not code (1.301692ms)
+✔ images finds markdown images, <img> and <source> candidates, not code (0.489701ms)
+✔ links finds markdown links, definitions and <a href>, not images or code (0.484961ms)
+✔ headings finds ATX headings with their level and line, not those in code (0.27107ms)
+✔ fences finds fenced code blocks with their info string, body and line (0.20661ms)
+✔ mermaidStructure leaves the ids, shapes, arrows and keywords, not the labels (0.480251ms)
+✔ jaImage names the Japanese image of an English one (0.117ms)
+✔ the translations are README.md and README.ja.md with their configuration tables (0.258071ms)
+✔ a translation with the same structure, images, code and table has no parity problems (2.329863ms)
+✔ headings of another level or number are parity problems (1.141822ms)
+✔ a changed command or a missing code block is a parity problem (1.379932ms)
+✔ a Mermaid diagram of another structure is a parity problem; its labels are not (1.020532ms)
+✔ a missing, extra or reordered image is a parity problem (1.154382ms)
+✔ English alt text in the translation is a parity problem, but not on a badge (1.071801ms)
+✔ configuration tables of other variables, order or code are parity problems (1.054272ms)
+✔ problems checks the parity of a translation when both documents are in the list (2.435844ms)
+✔ a repository with nothing wrong has no problems (1.681952ms)
+✔ a document in the list that does not exist is a problem (1.063142ms)
+✔ images that are missing, external, in data: URLs or without alt text are problems (1.586082ms)
+✔ a still over 500 KB and a demo over 5 MB are problems; a 600 KB demo is not (9.993155ms)
+✔ links to missing files and anchors are problems (1.653153ms)
+✔ a link to the repository in the UI sources is checked with its file and line (1.686432ms)
+✔ node readme-check.ts prints the problems and exits 1, or exits 0 (151.379346ms)
+✔ the documents of this repository pass (144.591515ms)
+slowest-tests: skipping /tmp/slowest-tests-CZLkGU/ui.json: ENOENT: no such file or directory, open '/tmp/slowest-tests-CZLkGU/ui.json'
+✔ go: top-level tests with their package and elapsed seconds (2.221653ms)
+✔ go: the output without -json, failures indented under their parents (0.45661ms)
+✔ go: failed subtests whose names have a slash (0.12462ms)
+✔ go: a failed subtest named like the child of a sibling that has ended (0.0984ms)
+✔ go: a failed parallel subtest named like the child of a paused sibling (0.0852ms)
+✔ go: a failed parallel subtest comes after its parent's lines (0.08752ms)
+✔ ui: vitest tests with their file, in seconds (0.18281ms)
+✔ cli: junit test cases with their file and suite (0.54313ms)
+✔ slowest sorts by seconds and keeps n (0.416551ms)
+✔ markdown table escapes pipes (0.320111ms)
+✔ report reads the three files and leaves out a missing one (1.691222ms)
+✔ the command prints the table and appends it to the step summary (51.182107ms)
+✔ the command prints the go output and refuses other arguments (104.777826ms)
+✔ the command runs through a symlink too (48.919503ms)
+ℹ tests 99
+ℹ suites 0
+ℹ pass 99
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2721.069505
