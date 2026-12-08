@@ -40,6 +40,22 @@
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           {
+            "context": "unit",
+            "integration_id": "${CI_APP_ID}"
+          },
+          {
+            "context": "integration",
+            "integration_id": "${CI_APP_ID}"
+          },
+          {
+            "context": "e2e",
+            "integration_id": "${CI_APP_ID}"
+          },
+          {
+            "context": "CodeQL",
+            "integration_id": "${CODE_SCANNING_APP_ID}"
+          },
+          {
             "context": "formica/judge",
             "integration_id": "${JUDGE_APP_ID}"
           }
