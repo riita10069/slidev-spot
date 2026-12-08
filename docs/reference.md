@@ -400,8 +400,14 @@ npx http://localhost:3000/cli/slidev-spot.tgz publish .
 It prints the deck's page in the app (`http://localhost:3000/decks/<id>`), after a line on standard error that names the deck and says whether it made a new deck or a new version of your deck of that name, and which version. The CLI itself needs only Node.js 22 or later: it has no
 runtime dependencies, so `npx` fetches only the tarball (publishing without `--prebuilt` also needs Slidev, see below). The CLI is not published to npm, so do not run plain `npx slidev-spot`: `npx` would fetch and run
 whatever package has that name on the npm registry, if any. Use the tarball the server serves: it always matches the server. `npx` caches the tarball by its URL; after upgrading the server,
-run `npm cache npx ls` and remove the entry of that URL with `npm cache npx rm <key>` (npm 11.2.0 or later; otherwise delete `_npx` in the directory `npm config get cache` prints) to get the new CLI.
-`npm cache npx rm` without a key does not do it: npm refuses it with `EUSAGE`.
+remove that cache entry to get the new CLI (checked with Node.js 24.22.3 on npm 11.19.1 and 10.9.11):
+
+- Where npm has `npm cache npx` (npm 11.19.1 has), run `npm cache npx ls`, which lists the entries with their keys, then `npm cache npx rm <key>` with the key of that URL.
+  `rm` needs the key: without one, npm refuses with `EUSAGE`.
+- Where it has not (npm 10.9.11 has not), delete `_npx` in the directory `npm config get cache` prints, for example `rm -rf "$(npm config get cache)/_npx"`.
+  This removes everything npx has cached, not only the CLI.
+
+The next `npx <server>/cli/slidev-spot.tgz` then fetches the server's current CLI; after an upgrade from 0.2.0 to 0.3.0, its `--help` lists `delete`.
 
 The same CLI also searches your decks, `search [<words>...] [--tag <tag>]` (see [Finding decks](#finding-decks)), and deletes one of them, `delete <deck> [--yes]` (see [Deleting a deck with the CLI](#deleting-a-deck-with-the-cli)).
 

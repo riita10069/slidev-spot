@@ -1,7 +1,0 @@
-# 2026-12-08T03:52:19Z at bb3fd73, rig env
-$ go test -count=1 -tags integration -v ./internal/store/s3/... | grep -E "^(--- |ok|FAIL)"
---- PASS: TestFilesContract (0.03s)
---- PASS: TestPingMissingBucket (0.00s)
---- PASS: TestPingErrorHasNoKeys (0.00s)
-ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.034s
-go test exit 0
