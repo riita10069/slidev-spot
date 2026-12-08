@@ -46,6 +46,7 @@
     "e2e/timed.mjs",
     "e2e/sql.mjs",
     "manual/versions-and-views.md",
+    "manual/delete.md",
     "manual/admin-usage.md",
     "data/v0.1.0-data.tgz.b64"
   ],
