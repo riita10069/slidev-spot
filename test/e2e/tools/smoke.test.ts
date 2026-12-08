@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -8,11 +9,14 @@ import { type Fetch, fixtureDir, main } from './smoke.ts'
 
 const app = 'http://localhost:3000'
 const decks = 'http://localhost:3001'
-const password = 'pw-Secret-7f3a9c'
-const token = 'ssp_tokenSecret5d1e'
-const cookie = 'spot_session=cookieSecret8b2c'
-const grant = 'grantSecret4a6f'
-const secrets = [password, token, 'cookieSecret8b2c', grant]
+// Made at test time, so that no secret-looking value is committed. The
+// tests check that none of them reaches any output.
+const password = `pw-${randomBytes(8).toString('hex')}`
+const token = `ssp_${randomBytes(16).toString('hex')}`
+const sessionValue = randomBytes(8).toString('hex')
+const cookie = `spot_session=${sessionValue}`
+const grant = randomBytes(8).toString('hex')
+const secrets = [password, token, sessionValue, grant]
 
 interface Call {
   method: string
