@@ -235,9 +235,9 @@ inspect as "gone" made 2, 2 and 1 of the 16 tests fail, and all 16 passed again 
 
 ### What ran in the sandbox
 
-The sandbox has no docker, so the image was not built or booted here. No CI job runs `make image-check` yet (wiring it
-into `ci.yml` and `release.yml` is the next step of #90), so the real boot of an image under this check is not seen
-anywhere yet; it will first be seen on CI. On 2026-12-08:
+The sandbox has no docker, so the image was not built or booted here. The check is now wired into `ci.yml` (job
+`release-image`) and `release.yml`; see [The check on CI and in the release](#the-check-on-ci-and-in-the-release) below.
+The real boot of an image under this check is not seen anywhere yet; it will first be seen on CI. On 2026-12-08:
 
 - `go clean -testcache` then `make test`, 08:03:46 to 08:05:14 UTC, exit 0 (`test/e2e`'s unit tests: 136 passed, 0 failed,
   the 16 above among them).
@@ -261,4 +261,220 @@ make: *** [Makefile:143: image-check] Error 1
 $ sh test/e2e/tools/release-image-check.sh slidev-spot:local
 release-image-check: docker is not reachable (docker info failed), so slidev-spot:local cannot be checked here
 [exit 1]
+```
+
+## The check on CI and in the release
+
+The check now runs in two workflows. Neither adds an action, a `continue-on-error` or an `|| true`; both use the
+already pinned `actions/checkout`, `actions/setup-node` (node 24), `docker/setup-buildx-action` and
+`docker/build-push-action`.
+
+- `ci.yml`, a new job `release-image` (ubuntu-24.04, 15 minutes, `contents: read` as the whole file): its step `changes`
+  says `run=true` on every push to main, and on a pull request whose `git diff --name-only "$BASE_SHA" HEAD` (with
+  `BASE_SHA` from `github.event.pull_request.base.sha` in the step's environment) names the Dockerfile, `.dockerignore`,
+  `go.mod`/`go.sum`, the Makefile, `cmd/`, `internal/`, `ui/`, `cli/`, `test/e2e/tools/smoke.ts`,
+  `test/e2e/tools/release-image-check.sh`, `test/e2e/fixtures/onboarding/` or `ci.yml`/`release.yml`; any other pull
+  request gets one `Release-image check: skipped` line in its job summary. Then it builds `slidev-spot:local` (loaded, not
+  pushed, reading the e2e job's gha cache) and runs `sh test/e2e/tools/release-image-check.sh slidev-spot:local`.
+- `release.yml`: the build job loads the image it builds and runs `Boot and check the image` on `$IMAGE:$VERSION`, on the
+  pull request dry run and on a tag; publish-image builds the image loaded and not pushed, checks it, and only then runs
+  the unchanged `Build and push the image` from the same builder. The check's three files are added to the pull request
+  paths.
+
+### The release.yml diff
+
+`git diff -- .github/workflows/release.yml`, against this branch's base `14cd60f`:
+
+```diff
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index b5f63ab..d085719 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -4,13 +4,25 @@
+ # for an approval. The CLI is not published anywhere: every server serves its
+ # own copy at /cli/slidev-spot.tgz.
+ #
+-# On a pull request that touches this file, the Dockerfile or cli/, only the
+-# build job runs, as a dry run: it builds the image without pushing it and
+-# builds and tests the CLI. On a v* tag, the build job runs the same and
+-# checks that the tag is v + cli/package.json's version; then publish-image
+-# pushes the image (packages: write) and, after it, github-release creates
+-# the release for the tag (contents: write). Each job gets only the write
+-# permission it needs.
++# On a pull request that touches this file, the Dockerfile, cli/ or the
++# release-image check, only the build job runs, as a dry run: it builds the
++# image without pushing it, boots it and checks it, and builds and tests the
++# CLI. On a v* tag, the build job runs the same and checks that the tag is
++# v + cli/package.json's version; then publish-image pushes the image
++# (packages: write) and, after it, github-release creates the release for the
++# tag (contents: write). Each job gets only the write permission it needs.
++#
++# The release-image check (test/e2e/tools/release-image-check.sh) boots the
++# built image as the README's Quick start does, on loopback ports with a
++# fresh volume and a generated admin password, waits for /healthz and runs
++# the smoke check (test/e2e/tools/smoke.ts) against it: the UI, signing in,
++# a token, publishing test/e2e/fixtures/onboarding and reading it on the
++# decks origin. It fails closed: in the build job a failed check fails the
++# job, and publish-image needs build; in publish-image the image is built
++# and loaded first, checked, and only then pushed, from the same builder, so
++# the image pushed is the image checked, and github-release needs
++# publish-image. A failed check in either job therefore pushes nothing to
++# ghcr.io and creates no GitHub release.
+ name: release
+ on:
+   push:
+@@ -20,6 +32,9 @@ on:
+       - .github/workflows/release.yml
+       - Dockerfile
+       - cli/**
++      - test/e2e/tools/smoke.ts
++      - test/e2e/tools/release-image-check.sh
++      - test/e2e/fixtures/onboarding/**
+ permissions:
+   contents: read
+ concurrency:
+@@ -64,11 +79,14 @@ jobs:
+             echo "tags=$IMAGE:$version,$IMAGE:latest"
+           } >> "$GITHUB_OUTPUT"
+       - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
++      # Loaded into the runner's docker, so that it can be booted and checked
++      # below.
+       - name: Build the image (not pushed)
+         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+         with:
+           context: .
+           platforms: linux/amd64
++          load: true
+           push: false
+           tags: ${{ steps.version.outputs.tags }}
+           labels: |
+@@ -83,6 +101,12 @@ jobs:
+           node-version: 24
+           # No dependency cache in a release build.
+           package-manager-cache: false
++      # A failed check fails this job, so neither publish-image nor
++      # github-release runs.
++      - name: Boot and check the image
++        env:
++          VERSION: ${{ steps.version.outputs.version }}
++        run: sh test/e2e/tools/release-image-check.sh "$IMAGE:$VERSION"
+       - name: CLI build and tests
+         working-directory: cli
+         run: |
+@@ -109,8 +133,39 @@ jobs:
+           ACTOR: ${{ github.actor }}
+         run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+       - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+-      # The build job's build again, now pushed: every layer comes from its
+-      # gha cache unless a base image tag in the Dockerfile moved in between.
++      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
++        with:
++          node-version: 24
++          # No dependency cache in a release build; the check runs smoke.ts
++          # with node's built-in modules only.
++          package-manager-cache: false
++      # The build job's build again, loaded into the runner's docker and not
++      # pushed: every layer comes from its gha cache unless a base image tag
++      # in the Dockerfile moved in between. This is the image checked and
++      # then pushed below.
++      - name: Build the image (loaded, not pushed)
++        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
++        with:
++          context: .
++          platforms: linux/amd64
++          load: true
++          push: false
++          tags: ${{ needs.build.outputs.tags }}
++          labels: |
++            org.opencontainers.image.source=https://github.com/${{ github.repository }}
++            org.opencontainers.image.licenses=Apache-2.0
++            org.opencontainers.image.version=${{ needs.build.outputs.version }}
++            org.opencontainers.image.revision=${{ github.sha }}
++          cache-from: type=gha,scope=release
++      # A failed check fails this job before anything is pushed, and
++      # github-release, which needs this job, does not run.
++      - name: Boot and check the image
++        env:
++          VERSION: ${{ needs.build.outputs.version }}
++        run: sh test/e2e/tools/release-image-check.sh "$IMAGE:$VERSION"
++      # The same build again, now pushed. It reuses the same builder (the one
++      # setup-buildx-action made above), so every layer is a cache hit of the
++      # image just checked.
+       - name: Build and push the image
+         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+         with:
+```
+
+### Why a failed check stops both ghcr.io and the GitHub release (SC-004)
+
+A failed check exits non-zero (1 for a failed boot or smoke check, 2 for a usage error), which fails its step, and a
+failed step fails its job, since nothing marks it `continue-on-error` or hides its status. In the build job that stops
+publish-image, which `needs: build`. In publish-image the check runs after the image is built and loaded and before
+`Build and push the image`, so a failed check stops the job before anything reaches ghcr.io. github-release
+`needs: [build, publish-image]`, and a job whose needed job failed is skipped, so no GitHub release is made either. The
+push step builds again from the same builder and the same inputs, so its layers are cache hits of the image just
+checked; the image pushed is the image checked. (A base image tag that moved between the build job and publish-image
+changes both of publish-image's builds alike, and its check then sees the moved base.)
+
+### What was checked here, and what was not (SC-003)
+
+The sandbox has no docker and no GitHub Actions runner, so neither workflow ran here, and the `ci.yml` job
+`release-image` has not been seen on CI yet. It will first run on this change's pull request; since the change edits
+`.github/workflows`, it needs a Code Owner's approval before it can be merged. On 2026-12-08:
+
+- Both files were checked with actionlint 1.7.12, installed outside the repository
+  (`GOBIN=/tmp/gobin go install github.com/rhysd/actionlint/cmd/actionlint@latest`), which parses them as YAML and checks
+  the workflow syntax, the expressions and the step outputs. shellcheck is not in the sandbox, so actionlint did not lint
+  the `run:` scripts.
+
+```text
+start 2026-12-08T08:13:31Z
+$ /tmp/gobin/actionlint .github/workflows/ci.yml .github/workflows/release.yml
+v1.7.12
+[exit 0]
+shellcheck: not on PATH
+```
+
+- [`release-image-check/changes-step-test.sh`](release-image-check/changes-step-test.sh) takes the `changes` step's
+  script out of `ci.yml` as it is and runs it under GitHub's `bash --noprofile --norc -eo pipefail` with a fake `git`
+  that prints a list of files: a push, files that touch the image and files that do not (`smoke.test.ts`, another
+  workflow, `docs/Dockerfile.md`), a 200,001-line diff whose first line matches, and a `git diff` that fails (the step
+  fails, exit 128). Its whole output:
+
+```text
+event=push files=(0 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=README.md docs/x.md (2 lines) -> exit 0 output=[run=false] summary=[### Release-image check: skipped (this pull request changes nothing that goes into the image or the check)]
+event=pull_request files=docs/x.md Dockerfile (2 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=.dockerignore (1 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=go.sum (1 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=internal/x/y.go (1 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=ui/src/a.vue (1 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=test/e2e/tools/smoke.ts (1 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=test/e2e/tools/smoke.test.ts (1 lines) -> exit 0 output=[run=false] summary=[### Release-image check: skipped (this pull request changes nothing that goes into the image or the check)]
+event=pull_request files=test/e2e/fixtures/onboarding/slides.md (1 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=.github/workflows/release.yml (1 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=.github/workflows/other.yml (1 lines) -> exit 0 output=[run=false] summary=[### Release-image check: skipped (this pull request changes nothing that goes into the image or the check)]
+event=pull_request files=docs/Dockerfile.md (1 lines) -> exit 0 output=[run=false] summary=[### Release-image check: skipped (this pull request changes nothing that goes into the image or the check)]
+event=pull_request files=Makefile docs/file-1.md docs/file-2.md docs/file-3.md docs/f(200001 lines) -> exit 0 output=[run=true] summary=[]
+fatal: bad object abc123
+event=pull_request files=Dockerfile (1 lines) -> exit 128 output=[] summary=[]
+git calls:
+     14 git diff --name-only abc123 HEAD
+exit 0
+```
+
+- The same script on a copy of `ci.yml` whose grep reads `printf "%s\n" "$changed"` through a pipe instead of the
+  here-string: the 200,001-line diff then says `run=false` (grep exits at its first match, `printf` gets SIGPIPE and
+  pipefail makes the `if` false), while the short list with the Dockerfile still says `run=true`. The copy, the diff and the lines of that run that
+  name `Makefile` or `Dockerfile`:
+
+```text
+$ mutation: grep reads printf "%s\n" "$changed" through a pipe instead of the here-string
+205c205
+<             if grep -Eq '^(Dockerfile|\.dockerignore|go\.(mod|sum)|Makefile|cmd/|internal/|ui/|cli/|test/e2e/tools/(smoke\.ts|release-image-check\.sh)|test/e2e/fixtures/onboarding/|\.github/workflows/(ci|release)\.yml)' <<< "$changed"; then
+---
+>             if printf "%s\n" "$changed" | grep -Eq '^(Dockerfile|\.dockerignore|go\.(mod|sum)|Makefile|cmd/|internal/|ui/|cli/|test/e2e/tools/(smoke\.ts|release-image-check\.sh)|test/e2e/fixtures/onboarding/|\.github/workflows/(ci|release)\.yml)'; then
+event=pull_request files=docs/x.md Dockerfile (2 lines) -> exit 0 output=[run=true] summary=[]
+event=pull_request files=Makefile docs/file-1.md docs/file-2.md docs/file-3.md docs/f(200001 lines) -> exit 0 output=[run=false] summary=[### Release-image check: skipped (this pull request changes nothing that goes into the image or the check)]
+event=pull_request files=Dockerfile (1 lines) -> exit 128 output=[] summary=[]
 ```
