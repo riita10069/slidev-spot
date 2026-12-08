@@ -1,0 +1,26 @@
+start 2026-12-08T02:53:55Z
+$ git rev-parse --short HEAD
+640138a
+$ git tag -l
+ralph-1
+exit 0
+$ git rev-parse -q --verify "v0.2.0^{commit}"
+exit 1
+$ git log --oneline -S'"version": "0.2.0"' -- cli/package.json
+640138a ralph: Bump the version to 0.3.0 everywhere it is carried
+1cd33a2 Implement #69 (#70)
+exit 0
+$ (cd /tmp/spot-0.2.0 && git rev-parse --short HEAD && make build)
+1cd33a2
+	mv "../internal/web/cli/$tgz" ../internal/web/cli/slidev-spot.tgz
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
+exit 0
+$ tar -xzOf /tmp/spot-0.2.0/internal/web/cli/slidev-spot.tgz package/package.json | grep "\"version\""
+  "version": "0.2.0",
+$ make build
+	mv "../internal/web/cli/$tgz" ../internal/web/cli/slidev-spot.tgz
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/slidev-spot ./cmd/slidev-spot
+exit 0
+$ tar -xzOf internal/web/cli/slidev-spot.tgz package/package.json | grep "\"version\""
+  "version": "0.3.0",
+end 2026-12-08T02:53:59Z

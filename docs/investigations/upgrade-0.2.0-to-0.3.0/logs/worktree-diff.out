@@ -1,0 +1,18 @@
+start 2026-12-08T03:01:59Z
+$ diff -rq --exclude=.git /home/sandbox/go/pkg/mod/github.com/riita10069/slidev-spot@v0.2.0 /tmp/spot-0.2.0 > /tmp/d.txt; echo "diff exit $?"
+diff exit 1
+$ cat /tmp/d.txt
+Only in /tmp/spot-0.2.0: bin
+Only in /tmp/spot-0.2.0/cli: dist
+Only in /tmp/spot-0.2.0/cli: node_modules
+Only in /tmp/spot-0.2.0/internal/web/cli: slidev-spot.tgz
+Only in /tmp/spot-0.2.0/internal/web/dist: assets
+Only in /tmp/spot-0.2.0/internal/web/dist: favicon.svg
+Only in /tmp/spot-0.2.0/internal/web/dist: index.html
+Only in /tmp/spot-0.2.0/test/e2e: node_modules
+Only in /tmp/spot-0.2.0/ui: node_modules
+$ grep -vc '^Only in /tmp/spot-0.2.0' /tmp/d.txt
+0
+grep exit 1
+$ git -C /tmp/spot-0.2.0 status --short --untracked-files=no
+exit 0

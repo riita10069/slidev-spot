@@ -1,0 +1,30 @@
+time=2026-12-08T02:54:07.414Z level=INFO msg="created the first admin" username=admin
+time=2026-12-08T02:54:07.418Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/upgrade-postgres database=postgres database_url=postgres://spot@127.0.0.1:5432/spot_upgrade files=volume startup_ms=408
+time=2026-12-08T02:54:07.656Z level=INFO msg=request method=POST path=/api/session status=204 ms=179
+time=2026-12-08T02:54:07.880Z level=INFO msg=request method=POST path=/api/session status=204 ms=180
+time=2026-12-08T02:54:07.916Z level=INFO msg=request method=POST path=/api/decks status=201 ms=8
+time=2026-12-08T02:54:08.142Z level=INFO msg=request method=POST path=/api/session status=204 ms=180
+time=2026-12-08T02:54:08.176Z level=INFO msg=request method=POST path=/api/decks status=200 ms=7
+time=2026-12-08T02:54:08.421Z level=INFO msg=request method=POST path=/api/session status=204 ms=200
+time=2026-12-08T02:54:08.628Z level=INFO msg=request method=POST path=/api/decks status=201 ms=33
+time=2026-12-08T02:54:08.638Z level=INFO msg=request method=POST path=/api/decks/4cce6d2126bfd2d5/links status=201 ms=0
+time=2026-12-08T02:54:08.642Z level=INFO msg=request method=POST path=/api/decks/c81be0b811e7fa1c/links status=201 ms=1
+time=2026-12-08T02:54:08.655Z level=INFO msg=request method=GET path=/api/decks/4cce6d2126bfd2d5 status=200 ms=9
+time=2026-12-08T02:54:08.662Z level=INFO msg=request method=POST path=/api/views status=204 ms=1
+time=2026-12-08T02:54:08.663Z level=INFO msg=request method=GET path=/api/decks/c81be0b811e7fa1c status=200 ms=0
+time=2026-12-08T02:54:08.676Z level=INFO msg=request method=POST path=/api/views status=204 ms=0
+time=2026-12-08T02:54:08.677Z level=INFO msg=request method=GET path=/api/shared/{token} status=200 ms=0
+time=2026-12-08T02:54:08.680Z level=INFO msg=request method=POST path=/api/views status=204 ms=0
+time=2026-12-08T02:54:08.681Z level=INFO msg=request method=GET path=/api/shared/{token} status=200 ms=0
+time=2026-12-08T02:54:08.685Z level=INFO msg=request method=POST path=/api/views status=204 ms=1
+time=2026-12-08T02:54:08.686Z level=INFO msg=request method=GET path=/api/decks status=200 ms=0
+time=2026-12-08T02:54:08.691Z level=INFO msg=request method=GET path=/api/decks/4cce6d2126bfd2d5/versions status=200 ms=0
+time=2026-12-08T02:54:08.693Z level=INFO msg=request method=GET path=/api/decks/4cce6d2126bfd2d5/stats status=200 ms=0
+time=2026-12-08T02:54:08.694Z level=INFO msg=request method=GET path=/api/decks/c81be0b811e7fa1c/versions status=200 ms=0
+time=2026-12-08T02:54:08.695Z level=INFO msg=request method=GET path=/api/decks/c81be0b811e7fa1c/stats status=200 ms=0
+time=2026-12-08T02:54:08.715Z level=INFO msg=request method=GET path=/api/me status=200 ms=2
+time=2026-12-08T02:54:08.888Z level=INFO msg=request method=GET path=/cli/slidev-spot.tgz status=200 ms=0
+time=2026-12-08T02:54:09.168Z level=INFO msg=request method=GET path=/cli/slidev-spot.tgz status=304 ms=0
+time=2026-12-08T02:54:09.177Z level=INFO msg=request method=GET path=/cli/slidev-spot.tgz status=304 ms=0
+time=2026-12-08T02:54:09.381Z level=INFO msg=request method=GET path=/api/decks status=200 ms=1
+time=2026-12-08T02:54:09.606Z level=INFO msg="shutting down"

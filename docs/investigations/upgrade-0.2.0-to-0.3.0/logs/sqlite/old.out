@@ -1,0 +1,58 @@
+start 2026-12-08T02:53:59Z
+$ pkill -x slidev-spot
+stopped: healthz 000
+DATA_DIR=/tmp/upgrade-sqlite DATABASE_URL=unset
+$ sh .formica/playbooks/riita10069__slidev-spot/data/unpack-decks.sh /tmp/slidev-spot-decks
+design-review
+sales-pitch
+team-theme
+exit 0
+$ npm cache npx rm 57aff38927fec148
+Removing npx key at /home/sandbox/.npm/_npx/57aff38927fec148
+exit 0
+npx cache before 0.2.0: 69c381f8ad94b576: vitest 
+$ /tmp/spot-0.2.0/bin/slidev-spot > .git/upg030/run2/sqlite/old.log 2>&1 &
+healthz 200
+--- .git/upg030/run2/sqlite/old.log:
+time=2026-12-08T02:54:00.254Z level=INFO msg="created the first admin" username=admin
+time=2026-12-08T02:54:00.257Z level=INFO msg=ready port=3000 decks_port=3001 public_url=http://127.0.0.1:3000 decks_url=http://127.0.0.1:3001 data_dir=/tmp/upgrade-sqlite database=sqlite files=volume startup_ms=381
+$ node docs/investigations/upgrade-0.2.0-to-0.3.0/walk.mjs seed .git/upg030/run2/sqlite/state.json
+signed in as admin at http://127.0.0.1:3000
+publish.mjs sales-pitch -> 201 id=8add09c46813e16c version=1
+publish.mjs sales-pitch -> 200 id=8add09c46813e16c version=2
+publish.mjs design-review -> 201 id=0b2c569d07df31eb version=1
+POST /api/decks/8add09c46813e16c/links -> 201 id=1 expiresAt=2026-12-15T02:54:01Z
+POST /api/decks/0b2c569d07df31eb/links -> 201 id=2 expiresAt=2026-12-15T02:54:01Z
+GET /api/decks/8add09c46813e16c -> 200 title="Lumen Analytics — 導入のご提案" version=2; frame http://127.0.0.1:3001 -> 200 (1341 bytes, sha256 a34937559b4ecdfb); POST /api/views -> 204
+GET /api/decks/0b2c569d07df31eb -> 200 title="Cache invalidation design review" version=1; frame http://127.0.0.1:3001 -> 200 (1616 bytes, sha256 5590769b65b1a299); POST /api/views -> 204
+signed out GET /api/shared/<token> -> 200 title="Lumen Analytics — 導入のご提案"; frame -> 200 (sha256 a34937559b4ecdfb); POST /api/views -> 204
+signed out GET /api/shared/<token> -> 200 title="Cache invalidation design review"; frame -> 200 (sha256 5590769b65b1a299); POST /api/views -> 204
+GET /api/decks -> 200, 2 decks: 0b2c569d07df31eb design-review v1, 8add09c46813e16c sales-pitch v2
+  8add09c46813e16c: versions [2,1]; stats -> 200 total=2
+  0b2c569d07df31eb: versions [1]; stats -> 200 total=2
+state written to .git/upg030/run2/sqlite/state.json
+exit 0
+$ /tmp/spot-0.2.0/bin/slidev-spot token create --user admin --local --name upgrade
+exit 0 -> ssp_…
+$ curl -s -o /dev/null -w GET /api/me with the token -> %{http_code}\n -H authorization: Bearer ssp_… http://127.0.0.1:3000/api/me
+GET /api/me with the token -> 200
+exit 0
+$ SLIDEV_SPOT_URL=http://127.0.0.1:3000 SLIDEV_SPOT_TOKEN=ssp_… npx --yes http://127.0.0.1:3000/cli/slidev-spot.tgz search sales --json   (0.2.0's served CLI)
+{"decks":[{"id":"8add09c46813e16c","name":"sales-pitch","title":"Lumen Analytics — 導入のご提案","tags":["sales","proposal","営業"],"url":"http://127.0.0.1:3000/decks/8add09c46813e16c"}]}
+exit 0
+npx cache: 57aff38927fec148: http://127.0.0.1:3000/cli/slidev-spot.tgz 69c381f8ad94b576: vitest 
+/home/sandbox/.npm/_npx/57aff38927fec148/node_modules/slidev-spot:   "version": "0.2.0",
+$ ls /tmp/upgrade-sqlite /tmp/upgrade-sqlite/decks
+/tmp/upgrade-sqlite:
+decks
+slidev-spot.db
+slidev-spot.db-shm
+slidev-spot.db-wal
+
+/tmp/upgrade-sqlite/decks:
+0b2c569d07df31eb
+8add09c46813e16c
+exit 0
+$ pkill -x slidev-spot
+stopped: healthz 000
+end 2026-12-08T02:54:02Z
