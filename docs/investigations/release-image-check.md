@@ -180,3 +180,85 @@ The run with the wrong decks URL still cleaned up after itself: the product's lo
 
 The last command of the walk, `grep -cF -- "$ADMIN_PASSWORD"`, counted 0 lines with the password in the walk's output (all
 of it up to that command) and in the product's log.
+
+## The release-image check
+
+`sh test/e2e/tools/release-image-check.sh <image>` (or `make image-check`, which builds `slidev-spot:local` first unless
+`E2E_SKIP_BUILD=1`) boots a built image the way the README's Quick start does and runs the smoke check above against it:
+
+1. It stops with one line when `docker info` fails (docker is not reachable) or `docker image inspect <image>` fails.
+   `make image-check` asks `docker info` itself before it builds, so without docker it stops with its own one
+   `image-check: docker is not reachable ...` line (followed by make's `Error 1` line) instead of the shell's
+   `docker: not found`.
+2. It makes the admin password with node's `crypto.randomBytes(24)` in base64url (32 characters) and keeps it in a shell
+   variable. On GitHub Actions (`GITHUB_ACTIONS=true`) it prints `::add-mask::<password>` first; it never prints it
+   otherwise.
+3. The container and its volume are both named `slidev-spot-check-<pid>-<8 hex>`. An `EXIT` trap removes them
+   (`docker rm -f`, `docker volume rm -f`) however the run ends, after printing `docker logs` of the container when the run
+   failed and the container exists, and keeps the run's exit status; a removal that fails adds one more line unless
+   `docker inspect` or `docker volume inspect` then says there is no such container, volume or object (a daemon that cannot
+   be reached, which may say `no such host`, does not count), so a `docker run` that
+   made neither leaves its one line only, while a removal that left something or a daemon lost before the clean-up is
+   reported; `INT` and `TERM` exit with 130 and 143, which the trap keeps. (The plan said
+   `trap cleanup EXIT INT TERM`; with dash a cleanup run from the `INT` trap would read `$?` of the interrupted command,
+   which can be 0, so the signals exit with their own status and the `EXIT` trap cleans up.)
+4. `docker run -d` publishes `127.0.0.1:${CHECK_APP_PORT:-3000}:3000` and `127.0.0.1:${CHECK_DECKS_PORT:-3001}:3001`
+   with `-v <volume>:/data` and `-e PUBLIC_URL -e DECKS_URL -e ADMIN_USERNAME -e ADMIN_PASSWORD`: names only, the values
+   are set for that one command in its environment (`PUBLIC_URL=http://localhost:3000`, `DECKS_URL=http://localhost:3001`
+   and `ADMIN_USERNAME=admin` with the default ports, as in the Quick start).
+5. It polls `curl -sf -m 2 -o /dev/null http://localhost:<app>/healthz` once a second up to `CHECK_HEALTH_TIMEOUT`
+   seconds (default 90), and stops at once when `docker inspect -f '{{.State.Running}}'` no longer says `true`.
+6. It runs `node test/e2e/tools/smoke.ts http://localhost:<app> http://localhost:<decks>` with `ADMIN_USERNAME` and
+   `ADMIN_PASSWORD` in that command's environment only, exits with its status and prints
+   `release-image-check: <image> booted and passed the smoke check` when it passed. `CHECK_SMOKE` replaces the smoke
+   command for the unit test.
+
+`test/e2e/tools/release-image-check.test.ts` (16 tests, part of `make test`) runs the script and `make image-check` with a
+fake `docker`, `curl` and smoke command on `PATH` that note their arguments and the `ADMIN_PASSWORD` they got in their
+environment, with no network, no docker and no sleep. It checks that both `-p` are on `127.0.0.1` and nothing names
+`0.0.0.0`; that `-e` names the four variables only and the password (at least 24 base64url characters, the same for docker
+and the smoke command, different in two runs, as are the names) is in no argument and no output, except the one
+`::add-mask::` line on GitHub Actions; that `docker rm -f` and `docker volume rm -f` of the run's names follow a passing
+smoke check, a failing one (whose status is kept, after the container's log), a failing `docker run` (also one that made no
+container or volume, after which stderr is docker's error and the one `release-image-check:` line only), an exited container
+and a `/healthz` timeout; that an exited container, a timeout, a missing image and an unreachable docker each fail with one
+`release-image-check:` line; and that `make image-check` builds `slidev-spot:local` and checks it, skips the build with
+`E2E_SKIP_BUILD=1`, and stops before building when docker is not reachable. Mutating the script (a bare `-p` port, no
+`EXIT` trap, `-e ADMIN_PASSWORD=<password>`, a 4-character password, ignoring `State.Running`, no `docker volume rm`)
+made 1 to 5 of the 13 tests it had then fail each time (2, 5, 2, 1, 1 and 5), and all 13 passed again on the restored
+script; the 14th test was added after a review. Two more tests, also after a review, check that a `docker rm -f` or
+`docker volume rm -f` that leaves the container or the volume behind adds its `... failed` line and keeps the run's status,
+and that both lines show when the daemon is lost before the clean-up (`Cannot connect to the Docker daemon` and
+`dial tcp: lookup daemon.invalid: no such host`, the latter added after a third review: the earlier pattern `*no such*`
+made it fail); dropping either `say` or treating every failed
+inspect as "gone" made 2, 2 and 1 of the 16 tests fail, and all 16 passed again on the restored script.
+
+### What ran in the sandbox
+
+The sandbox has no docker, so the image was not built or booted here. No CI job runs `make image-check` yet (wiring it
+into `ci.yml` and `release.yml` is the next step of #90), so the real boot of an image under this check is not seen
+anywhere yet; it will first be seen on CI. On 2026-12-08:
+
+- `go clean -testcache` then `make test`, 08:03:46 to 08:05:14 UTC, exit 0 (`test/e2e`'s unit tests: 136 passed, 0 failed,
+  the 16 above among them).
+- From 07:57:29 UTC, each command printed as it ran, its output and its exit status:
+
+```text
+$ command -v docker || echo "docker: not on PATH"
+docker: not on PATH
+[exit 0]
+
+$ make image-check
+image-check: docker is not reachable (docker info failed), so slidev-spot:local cannot be built or checked here
+make: *** [Makefile:143: image-check] Error 1
+[exit 2]
+
+$ E2E_SKIP_BUILD=1 make image-check
+image-check: docker is not reachable (docker info failed), so slidev-spot:local cannot be built or checked here
+make: *** [Makefile:143: image-check] Error 1
+[exit 2]
+
+$ sh test/e2e/tools/release-image-check.sh slidev-spot:local
+release-image-check: docker is not reachable (docker info failed), so slidev-spot:local cannot be checked here
+[exit 1]
+```

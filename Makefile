@@ -1,4 +1,4 @@
-.PHONY: deps test test-timed test-integration e2e readme-assets build run storybook image-size smoke
+.PHONY: deps test test-timed test-integration e2e readme-assets build run storybook image-size smoke image-check
 
 BIN := bin/slidev-spot
 IMAGE := slidev-spot:local
@@ -130,6 +130,18 @@ SMOKE_APP_URL ?= http://localhost:3000
 SMOKE_DECKS_URL ?= http://localhost:3001
 smoke:
 	node test/e2e/tools/smoke.ts '$(SMOKE_APP_URL)' '$(SMOKE_DECKS_URL)'
+
+# The release-image check (test/e2e/tools/release-image-check.sh): builds
+# $(IMAGE) (not with E2E_SKIP_BUILD=1, which checks the image already there),
+# boots it as the README's Quick start does, on loopback ports
+# CHECK_APP_PORT (default 3000) and CHECK_DECKS_PORT (default 3001) with a
+# fresh volume and a generated admin password, waits for /healthz and runs the
+# smoke check against it; the container and the volume are removed again.
+# It needs docker and stops with one line, before building, when docker is
+# not reachable.
+image-check:
+	@docker info >/dev/null 2>&1 || { echo "image-check: docker is not reachable (docker info failed), so $(IMAGE) cannot be built or checked here" >&2; exit 1; }
+	if [ "$$E2E_SKIP_BUILD" != 1 ]; then docker build -t $(IMAGE) .; fi && sh test/e2e/tools/release-image-check.sh $(IMAGE)
 
 # The README's screenshots (test/e2e/tools/readme-assets/capture.ts): builds
 # the product (not with E2E_SKIP_BUILD=1), starts it fresh with the test IdP
