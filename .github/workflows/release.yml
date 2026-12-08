@@ -4,13 +4,27 @@
 # for an approval. The CLI is not published anywhere: every server serves its
 # own copy at /cli/slidev-spot.tgz.
 #
-# On a pull request that touches this file, the Dockerfile or cli/, only the
-# build job runs, as a dry run: it builds the image without pushing it and
-# builds and tests the CLI. On a v* tag, the build job runs the same and
-# checks that the tag is v + cli/package.json's version; then publish-image
-# pushes the image (packages: write) and, after it, github-release creates
-# the release for the tag (contents: write). Each job gets only the write
-# permission it needs.
+# On a pull request that touches this file, the Dockerfile, cli/ or the
+# release-image check, only the build job runs, as a dry run: it builds the
+# image without pushing it, boots it and checks it, and builds and tests the
+# CLI. On a v* tag, the build job runs the same and checks that the tag is
+# v + cli/package.json's version; then publish-image pushes the image
+# (packages: write) and, after it, github-release creates the release for the
+# tag (contents: write). Each job gets only the write permission it needs.
+#
+# The release-image check (test/e2e/tools/release-image-check.sh) boots the
+# built image as the README's Quick start does, on loopback ports with a
+# fresh volume and a generated admin password, waits for /healthz and runs
+# the smoke check (test/e2e/tools/smoke.ts) against it: the UI, signing in,
+# a token, publishing test/e2e/fixtures/onboarding and reading it on the
+# decks origin. It fails closed: in the build job a failed check fails the
+# job, and publish-image needs build; in publish-image the image is built
+# and loaded first, checked, and only then pushed, from the same builder,
+# and a step after the push compares the checked image's config digest
+# with the pushed image's, so a pushed image that is not the image checked
+# fails the job too. github-release needs publish-image. A failed check in
+# either job therefore pushes nothing to ghcr.io and creates no GitHub
+# release, and a mismatch after the push creates no GitHub release.
 name: release
 on:
   push:
@@ -20,6 +34,9 @@ on:
       - .github/workflows/release.yml
       - Dockerfile
       - cli/**
+      - test/e2e/tools/smoke.ts
+      - test/e2e/tools/release-image-check.sh
+      - test/e2e/fixtures/onboarding/**
 permissions:
   contents: read
 concurrency:
@@ -64,11 +81,14 @@ jobs:
             echo "tags=$IMAGE:$version,$IMAGE:latest"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+      # Loaded into the runner's docker, so that it can be booted and checked
+      # below.
       - name: Build the image (not pushed)
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: .
           platforms: linux/amd64
+          load: true
           push: false
           tags: ${{ steps.version.outputs.tags }}
           labels: |
@@ -83,6 +103,12 @@ jobs:
           node-version: 24
           # No dependency cache in a release build.
           package-manager-cache: false
+      # A failed check fails this job, so neither publish-image nor
+      # github-release runs.
+      - name: Boot and check the image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sh test/e2e/tools/release-image-check.sh "$IMAGE:$VERSION"
       - name: CLI build and tests
         working-directory: cli
         run: |
@@ -109,9 +135,41 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
       - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
-      # The build job's build again, now pushed: every layer comes from its
-      # gha cache unless a base image tag in the Dockerfile moved in between.
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          # No dependency cache in a release build; the check runs smoke.ts
+          # with node's built-in modules only.
+          package-manager-cache: false
+      # The build job's build again, loaded into the runner's docker and not
+      # pushed: every layer comes from its gha cache unless a base image tag
+      # in the Dockerfile moved in between. This is the image checked and
+      # then pushed below.
+      - name: Build the image (loaded, not pushed)
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ needs.build.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ needs.build.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=release
+      # A failed check fails this job before anything is pushed, and
+      # github-release, which needs this job, does not run.
+      - name: Boot and check the image
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: sh test/e2e/tools/release-image-check.sh "$IMAGE:$VERSION"
+      # The same build again, now pushed. It reuses the same builder (the one
+      # setup-buildx-action made above), so every layer is a cache hit of the
+      # image just checked.
       - name: Build and push the image
+        id: push
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
         with:
           context: .
@@ -124,6 +182,55 @@ jobs:
             org.opencontainers.image.version=${{ needs.build.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=release
+      # Proves that the image just pushed is the image checked: the checked
+      # image's config digest must be the config digest of the pushed image
+      # for the runner's platform (linux/amd64, the only platform built). The
+      # config digest, not the manifest digest: the pushed manifest sits in an
+      # index with buildx's attestation and need not match the loaded image's
+      # manifest byte for byte, while the config names the layers by their
+      # uncompressed digests and is the same for the same image. A mismatch,
+      # or a digest that cannot be read, fails this job, so github-release
+      # does not run.
+      - name: Check that the pushed image is the checked image
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          checked=$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")
+          # On the containerd image store (the default of a fresh Docker 29
+          # install) the ID is the digest of the image's manifest or index,
+          # not of its config: read the config's digest from the image itself.
+          case "$(docker info --format '{{.DriverStatus}}')" in
+            *io.containerd.snapshotter*)
+              docker save --output "$RUNNER_TEMP/checked.tar" "$IMAGE:$VERSION"
+              config=$(tar -xOf "$RUNNER_TEMP/checked.tar" manifest.json | jq -r 'if length == 1 then .[0].Config else empty end')
+              rm -f "$RUNNER_TEMP/checked.tar"
+              config=${config##*/}
+              checked=sha256:${config%.json}
+              ;;
+          esac
+          case "$checked" in sha256:?*) ;; *)
+            echo "::error::the checked image's config digest could not be read (got '$checked')" >&2
+            exit 1 ;;
+          esac
+          platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+          raw=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST")
+          # An index (buildx adds an attestation manifest by default): take
+          # the manifest of the runner's platform from it.
+          if jq -e 'has("manifests")' > /dev/null <<< "$raw"; then
+            manifest=$(jq -r --arg p "$platform" '[.manifests[] | select(.platform.os + "/" + .platform.architecture == $p)] | if length == 1 then .[0].digest else empty end' <<< "$raw")
+            if [ -z "$manifest" ]; then
+              echo "::error::$IMAGE@$DIGEST has no single manifest for $platform" >&2
+              exit 1
+            fi
+            raw=$(docker buildx imagetools inspect --raw "$IMAGE@$manifest")
+          fi
+          pushed=$(jq -r '.config.digest // empty' <<< "$raw")
+          if [ "$pushed" != "$checked" ]; then
+            echo "::error::the image pushed ($IMAGE@$DIGEST, $platform, config ${pushed:-unknown}) is not the image checked (config $checked)" >&2
+            exit 1
+          fi
+          echo "The image pushed ($IMAGE@$DIGEST, $platform) is the image checked: config $checked"
       - name: Log out of ghcr.io
         if: always()
         run: docker logout ghcr.io
