@@ -625,7 +625,7 @@ The backup is then the database and the bucket.
 
 Requires Go (see `go.mod`) and Node.js 24.15+ or 26+, the ranges that jsdom and vitest accept (22.22.2+ also works). The image builds the UI with Node 26 LTS.
 
-What each CI job checks, how to run it locally and the rules for tests are in [CONTRIBUTING.md](../CONTRIBUTING.md) (English and 日本語).
+What each CI job checks, how to run it locally and the rules for tests are in [CONTRIBUTING.md](../CONTRIBUTING.md) (English and 日本語). How a release boots its image and runs the smoke check before anything is pushed, and how to run that check yourself, is in its [Releases](../CONTRIBUTING.md#releases) section.
 
 | Target | What it does |
 |---|---|

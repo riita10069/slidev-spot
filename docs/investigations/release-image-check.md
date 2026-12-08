@@ -478,3 +478,233 @@ event=pull_request files=docs/x.md Dockerfile (2 lines) -> exit 0 output=[run=tr
 event=pull_request files=Makefile docs/file-1.md docs/file-2.md docs/file-3.md docs/f(200001 lines) -> exit 0 output=[run=false] summary=[### Release-image check: skipped (this pull request changes nothing that goes into the image or the check)]
 event=pull_request files=Dockerfile (1 lines) -> exit 128 output=[] summary=[]
 ```
+
+## The checks on the head
+
+On 2026-12-08, on head `8712718` with this item's changes in the working tree (`CONTRIBUTING.md`, `docs/reference.md`
+and [`release-image-check/head-run.sh`](release-image-check/head-run.sh), documents and a script only; no code changed
+since `8712718`). `head-run.sh checks` ran the targets one after another, `head-run.sh walk` the measurements and the
+smoke check; each prints its commands as they ran with their exit status. All passed. (`checks` ran at 08:30 and is
+unchanged since; `walk` got its port and ready-line guards and its line stamps after reviews, then ran again.)
+
+| Command | Start–end (UTC) | Exit | Result |
+|---|---|---|---|
+| `go clean -testcache` | 08:30:47 | 0 | |
+| `make test` | 08:30:47–08:32:11 | 0 | the 14 Go packages `ok`; vitest 33 files, 378 tests passed; node tests 107 and 136 passed, 0 failed |
+| `make storybook` | 08:32:11–08:32:14 | 0 | `Storybook build completed successfully` |
+| `make test-integration` | 08:32:14–08:33:22 | 0 | all four combinations passed (`sqlite/volume` 14 s, `postgres/volume` 15 s, `sqlite/s3` 14 s, `postgres/s3` 14 s), then the PostgreSQL store's (8 s) and the S3 deck files' tests (`ok`) |
+| `make image-size` | 08:33:22 | 0 | `22.0MB contents`: the size of `bin/slidev-spot` (22,024,354 bytes), not of an image |
+
+`make test-integration` ran with the `TEST_DATABASE_URL` and `TEST_S3_*` of the sandbox's PostgreSQL and S3-compatible
+server. **The image size was not measured**: the sandbox has no docker (`command -v docker` finds nothing), so
+`make image-size` printed the binary's size instead, as it does without docker.
+
+The walk, from 08:43:19 to 08:43:25 UTC, with nothing on 3000 and 3001. The script stops when either answers: run at
+08:43:18 while the rig's product held both, it printed `walk: 3000 is taken; stop` and exit 1 (shown below). It ran
+`make build`, then `make run` with the README's environment (`PUBLIC_URL=http://localhost:3000`,
+`DECKS_URL=http://localhost:3001`, `ADMIN_USERNAME=admin`, a fresh `DATA_DIR`, empty `OIDC_*`) and a password generated
+in the script.
+
+- **Startup: 0.413 s**, from make's `exec ./bin/slidev-spot` line (the build `make run` starts with was over, 2.160 s
+  after `make run` started) to the first 200 from `/healthz`, polled every 20 ms; the walk then checked that the product's
+  ready line names ports 3000 and 3001 and the README's URLs, and that `make run` still ran. The product's own ready line
+  says `startup_ms=397`.
+- **Deck-origin GET: 0.002 s, one sample.** smoke.ts prints no step timings, so the script stamped each line of
+  `make smoke` with bash's `$EPOCHREALTIME` as it read the line (seconds since the command started). The deck-origin
+  step is the time between the `read the deck` line (0.3579) and the `deck origin` line (0.3600): one GET of the decks
+  origin's root with the `frameUrl`'s query (its grant), and the check of the body; the stamps also hold the pipe's
+  delay, which was not measured. It is not the e2e job's `deck_open_seconds` (a browser opening `/decks/<id>` until the
+  deck shows in its frame), which stays with that job. The whole `make smoke` took 0.382 s, about 0.19 s of it the
+  admin's sign-in (`POST /api/session ... ms=185` in the product's log).
+
+```text
+$ make smoke
+0.0648 node test/e2e/tools/smoke.ts 'http://localhost:3000' 'http://localhost:3001'
+0.1479 smoke: ok app: GET http://localhost:3000/ serves the UI via /signin
+0.3395 smoke: ok sign-in as admin: POST /api/session as admin
+0.3432 smoke: ok create a token: POST /api/tokens made token 1
+0.3446 smoke: ok list decks: GET /api/decks with the token lists 0
+0.3564 smoke: ok publish: POST /api/decks made deck f5bd86bf01d59506 version 1
+0.3579 smoke: ok read the deck: GET /api/decks/f5bd86bf01d59506 gives a frameUrl
+0.3600 smoke: ok deck origin: GET http://localhost:3001/ serves the deck
+0.3752 smoke: ok clean up: deleted the deck, the token and the session
+[exit 0]
+make smoke took 0.382 s
+```
+
+- **SC-001 again**: a second `make smoke` against the same `make run` passed, eight `smoke: ok` lines and exit 0
+  (token 2, deck `06976e2afb74d9da`). The product's log shows both runs' requests with the expected statuses, each run
+  ending with `DELETE /api/decks/<id>`, `DELETE /api/tokens/<n>` and `DELETE /api/session`, each 204. After the product
+  was stopped, nothing answered on 3000 or 3001, and `grep -cF -- "$ADMIN_PASSWORD"` counted 0 lines with the password
+  in the walk's output and in the product's log.
+
+The whole outputs of the runs, unchanged (the logs they name stayed in the sandbox). The guard's run at 08:43:18, with
+`echo "[script exit $?]"` after it:
+
+```text
+start 2026-12-08T08:43:18Z, head 8712718
+$ for p in 3000 3001; do curl -s -m 1 -o /dev/null "http://localhost:$p/" && echo "$p answers" || echo "$p: nothing answers"; done
+3000 answers
+3001 answers
+[exit 0]
+
+walk: 3000 is taken; stop
+[script exit 1]
+```
+
+<details>
+<summary>The whole output of head-run.sh checks</summary>
+
+```text
+head 8712718, working tree: 3 changed files
+$ go clean -testcache > /workspace/.git/formica-90d/go-clean--testcache.log
+start 08:30:47
+end 08:30:47
+[exit 0]
+
+$ make test > /workspace/.git/formica-90d/make-test.log
+start 08:30:47
+end 08:32:11
+[exit 0]
+  | ℹ skipped 0
+  | ℹ todo 0
+  | ℹ duration_ms 4071.832177
+
+$ make storybook > /workspace/.git/formica-90d/make-storybook.log
+start 08:32:11
+end 08:32:14
+[exit 0]
+  | │
+  | └  Storybook build completed successfully
+  | 
+
+$ make test-integration > /workspace/.git/formica-90d/make-test-integration.log
+start 08:32:14
+end 08:33:22
+[exit 0]
+  | == S3 deck files: go test -count=1 -tags integration ./internal/store/s3/...
+  | ok  	github.com/riita10069/slidev-spot/internal/store/s3	0.033s
+  | == S3 deck files: 0 s
+
+$ make image-size > /workspace/.git/formica-90d/make-image-size.log
+start 08:33:22
+end 08:33:22
+[exit 0]
+  | 22.0MB contents
+
+$ command -v docker || echo "docker: not on PATH"
+docker: not on PATH
+[exit 0]
+
+$ wc -c < bin/slidev-spot
+22024354
+[exit 0]
+```
+
+</details>
+
+<details>
+<summary>The whole output of head-run.sh walk</summary>
+
+```text
+start 2026-12-08T08:43:19Z, head 8712718
+$ for p in 3000 3001; do curl -s -m 1 -o /dev/null "http://localhost:$p/" && echo "$p answers" || echo "$p: nothing answers"; done
+3000: nothing answers
+3001: nothing answers
+[exit 0]
+
+$ make build > "$OUT/build.log" 2>&1
+[exit 0]
+
+$ export ADMIN_PASSWORD=$(node -e 'process.stdout.write(require("crypto").randomBytes(18).toString("base64url"))')
+[exit 0]
+
+$ export DATA_DIR=$(mktemp -d /tmp/smoke-data-XXXXXX)
+[exit 0]
+
+$ PUBLIC_URL=http://localhost:3000 DECKS_URL=http://localhost:3001 ADMIN_USERNAME=admin OIDC_ISSUER= OIDC_CLIENT_ID= OIDC_CLIENT_SECRET= setsid make run > "$OUT/product.log" 2>&1 &
+make run started; its build took 2.160 s
+startup (exec ./bin/slidev-spot -> first /healthz 200): 0.413 s
+$ grep -o "msg=.*startup_ms=[0-9]*" "$OUT/product.log"
+msg=ready port=3000 decks_port=3001 public_url=http://localhost:3000 decks_url=http://localhost:3001 data_dir=/tmp/smoke-data-7EhF6a database=sqlite files=volume startup_ms=397
+[exit 0]
+
+== the smoke check, each line with its time (s since the command started)
+$ make smoke
+0.0648 node test/e2e/tools/smoke.ts 'http://localhost:3000' 'http://localhost:3001'
+0.1479 smoke: ok app: GET http://localhost:3000/ serves the UI via /signin
+0.3395 smoke: ok sign-in as admin: POST /api/session as admin
+0.3432 smoke: ok create a token: POST /api/tokens made token 1
+0.3446 smoke: ok list decks: GET /api/decks with the token lists 0
+0.3564 smoke: ok publish: POST /api/decks made deck f5bd86bf01d59506 version 1
+0.3579 smoke: ok read the deck: GET /api/decks/f5bd86bf01d59506 gives a frameUrl
+0.3600 smoke: ok deck origin: GET http://localhost:3001/ serves the deck
+0.3752 smoke: ok clean up: deleted the deck, the token and the session
+[exit 0]
+make smoke took 0.382 s
+
+== SC-001 again
+$ make smoke
+node test/e2e/tools/smoke.ts 'http://localhost:3000' 'http://localhost:3001'
+smoke: ok app: GET http://localhost:3000/ serves the UI via /signin
+smoke: ok sign-in as admin: POST /api/session as admin
+smoke: ok create a token: POST /api/tokens made token 2
+smoke: ok list decks: GET /api/decks with the token lists 0
+smoke: ok publish: POST /api/decks made deck 06976e2afb74d9da version 1
+smoke: ok read the deck: GET /api/decks/06976e2afb74d9da gives a frameUrl
+smoke: ok deck origin: GET http://localhost:3001/ serves the deck
+smoke: ok clean up: deleted the deck, the token and the session
+[exit 0]
+
+$ kill -TERM -- -$pid; wait $pid   (pid 128578: setsid make run)
+[exit 143]
+
+$ for p in 3000 3001; do curl -s -m 1 -o /dev/null "http://localhost:$p/" && echo "$p answers" || echo "$p: nothing answers"; done
+3000: nothing answers
+3001: nothing answers
+[exit 0]
+
+== the product's requests
+$ grep -o "msg=request.*" "$OUT/product.log"
+msg=request method=GET path=/ status=302 ms=0
+msg=request method=GET path=/signin status=200 ms=0
+msg=request method=POST path=/api/session status=204 ms=185
+msg=request method=POST path=/api/tokens status=201 ms=0
+msg=request method=GET path=/api/decks status=200 ms=0
+msg=request method=POST path=/api/decks status=201 ms=6
+msg=request method=GET path=/api/decks/f5bd86bf01d59506 status=200 ms=0
+msg=request method=DELETE path=/api/decks/f5bd86bf01d59506 status=204 ms=1
+msg=request method=DELETE path=/api/tokens/1 status=204 ms=0
+msg=request method=DELETE path=/api/session status=204 ms=0
+msg=request method=GET path=/ status=302 ms=0
+msg=request method=GET path=/signin status=200 ms=0
+msg=request method=POST path=/api/session status=204 ms=179
+msg=request method=POST path=/api/tokens status=201 ms=0
+msg=request method=GET path=/api/decks status=200 ms=0
+msg=request method=POST path=/api/decks status=201 ms=7
+msg=request method=GET path=/api/decks/06976e2afb74d9da status=200 ms=0
+msg=request method=DELETE path=/api/decks/06976e2afb74d9da status=204 ms=0
+msg=request method=DELETE path=/api/tokens/2 status=204 ms=0
+msg=request method=DELETE path=/api/session status=204 ms=0
+[exit 0]
+
+== the password is in neither output
+$ grep -cF -- "$ADMIN_PASSWORD" "$OUT/walk.out" "$OUT/product.log"
+/workspace/.git/formica-90d/walk.out:0
+/workspace/.git/formica-90d/product.log:0
+[exit 1]
+
+end 2026-12-08T08:43:25Z
+```
+
+</details>
+
+## What could only run on CI
+
+The sandbox has no docker and no GitHub Actions runner. These were not run here and will first be seen on CI:
+
+- the real `docker run` boot of the image under `test/e2e/tools/release-image-check.sh` (`make image-check`), and with
+  it the image size;
+- the `ci.yml` job `release-image`;
+- the `release.yml` steps: `Boot and check the image` in the `build` job (on a pull request's dry run and on a tag), and
+  in `publish-image` the build loaded and not pushed, its check and only then `Build and push the image`.
