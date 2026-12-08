@@ -325,7 +325,7 @@ slidev-spot は `-e PUBLIC_URL=https://app.example.com -e DECKS_URL=https://deck
 
 ## AI から使う
 
-AI エージェントは、あなたと同じ入り口から slidev-spot を使います。置くのと探すのは CLI で、探し、読み、引用し、共有するのは MCP です。
+AI エージェントは、あなたと同じ入り口から slidev-spot を使います。置く、探す、消すのは CLI で、探し、読み、引用し、共有するのは MCP です。
 
 置けるかどうかは、クライアントが何を動かせるかで決まります。サーバーに届くシェルのコマンドを動かせるクライアント（network を使ってよい設定にした、端末で動くコーディングエージェントなど）は、
 下の CLI で置きます。MCP しか話せないクライアント（カスタムコネクタを足したチャットのアプリなど）は置けません。MCP の三つのツールは資料を探し、読み、
@@ -343,11 +343,18 @@ export SLIDEV_SPOT_URL=http://localhost:3000
 export SLIDEV_SPOT_TOKEN=<token>
 npx http://localhost:3000/cli/slidev-spot.tgz publish .
 npx http://localhost:3000/cli/slidev-spot.tgz search 導入 --tag sales
+npx http://localhost:3000/cli/slidev-spot.tgz delete <id> --yes
 ```
 
 `publish` は資料をその資料の Slidev で build し（`slides.md` だけなら npm の `@slidev/cli` で）、`--prebuilt dist` なら build 済みのものを上げて、
 資料の URL だけを標準出力に出します。`--json` なら何が起きても JSON のオブジェクトを一つだけ出し、終了コードは `0`、動かせないコマンドラインなら `2`、
 それ以外は `1` です。だからエージェントは文章を読み解かずに結果で動けます。同じ名前でもう一度置くと版が増えます。
+
+`delete` は、あなたの資料を一つ、すべての版、共有リンク、閲覧の記録ごと消します。元には戻せません。
+`publish` と `search` が出す資料の URL（か、`--json` で出す id）を受け取り、資料を消せるのは持ち主だけです。
+端末があり `--json` でもないときは、資料を示して、消す前に確かめます。`--yes`（`-y`）なら確かめずに消すので、エージェントやスクリプトはこちらを使います。
+端末が無いか `--json` のときで、`--yes` も無いときは、何も送らずに断ります。個人の API トークンが要り、OAuth のアクセストークンは断られます。
+
 CLI は npm に出していないので、ただの `npx slidev-spot` は動かさないでください。`npx` は registry でその名前のパッケージを何でも取ってきてしまいます。
 どのオプションも、エラーのコードも、build の決まりも [reference](docs/reference.md#the-cli) にあります。
 
@@ -383,7 +390,7 @@ OAuth の endpoint、プロトコルの細部、API は [reference](docs/referen
 ## 設定
 
 設定はすべて環境変数で決めます。**読むもの** は、どのプログラムがその変数を読むかです。server（`slidev-spot` の binary と image。
-`slidev-spot token create` も含みます）か、CLI（`slidev-spot publish` と `search`）です。`HTTPS_PROXY` から下の行は、slidev-spot が使うライブラリが読むもので、
+`slidev-spot token create` も含みます）か、CLI（`slidev-spot publish`、`search`、`delete`）です。`HTTPS_PROXY` から下の行は、slidev-spot が使うライブラリが読むもので、
 slidev-spot 自身のコードは読みません。それが要るネットワークやホストでだけ決めます。
 `make test` は、この表をコードと突き合わせます（`test/e2e/tools/env-table.ts`）。コードが読むのにここに行の無い変数や、コードが読まない変数の行があると落ちます。
 
@@ -405,7 +412,7 @@ slidev-spot 自身のコードは読みません。それが要るネットワ�
 | `OIDC_ISSUER` | server | OpenID Connect の ID プロバイダーの issuer の URL（`http` か `https` の絶対 URL。末尾の slash は落とします）。discovery document を `$OIDC_ISSUER/.well-known/openid-configuration` から読みます。 | なし（SSO は無効） | ほかの `OIDC_*` と一緒に（三つすべてか、どれも無しか） |
 | `OIDC_CLIENT_ID` | server | ID プロバイダーでの slidev-spot の client ID。 | なし（SSO は無効） | ほかの `OIDC_*` と一緒に |
 | `OIDC_CLIENT_SECRET` | server | その client の client secret。ログには出しません。 | なし（SSO は無効） | ほかの `OIDC_*` と一緒に |
-| `SLIDEV_SPOT_URL` | CLI | 資料を置き、探すサーバー。たとえば `http://localhost:3000`。`--url` があればそちらを使います。 | なし | `--url` を渡さないとき |
+| `SLIDEV_SPOT_URL` | CLI | 資料を置き、探し、消すサーバー。たとえば `http://localhost:3000`。`--url` があればそちらを使います。 | なし | `--url` を渡さないとき |
 | `SLIDEV_SPOT_TOKEN` | CLI | API トークン（**設定 → API トークン**）。`--token` があればそちらを使います。`slidev build` の環境からは外し、CLI のメッセージでは伏せます。 | なし | `--token` を渡さないとき |
 | `LC_ALL` | CLI | `LC_ALL`、`LC_MESSAGES`、`LANG` のうち空でない最初のものが、CLI のメッセージの言葉を決めます。`ja` で始まれば日本語、そうでなければ英語です。 | なし（システムの locale） | いいえ |
 | `LC_MESSAGES` | CLI | `LC_ALL` を見てください。 | なし | いいえ |

@@ -49,6 +49,9 @@ describe("command line", () => {
       assert.match(r.stdout, /^Usage: slidev-spot publish <dir>/);
       assert.match(r.stdout, /--prebuilt <dist>/);
       assert.match(r.stdout, /slidev-spot search \[<words>\.\.\.\] \[--tag <tag>\]/);
+      assert.match(r.stdout, /slidev-spot delete <deck> \[--yes\] \[options\]/);
+      assert.match(r.stdout, /-y, --yes +delete: delete without asking/);
+      assert.match(r.stdout, /without a terminal, or with --json, it asks nothing and needs --yes/);
       // An agent learns from the help alone that its OAuth token works.
       assert.match(r.stdout, /--token <token> +an API token from the Settings screen, or an OAuth access token of the server\n +issued without resource or for <url>\/api/);
       assert.equal(r.stderr, "");
@@ -78,7 +81,10 @@ describe("command line", () => {
   it("exits 2 with one line on a bad command line", () => {
     const cases: [string[], RegExp][] = [
       [[], /no command given/],
-      [["deploy", "."], /unknown command/],
+      [["deploy", "."], /unknown command; the commands are publish, search and delete/],
+      [["publish", ".", "--yes"], /publish takes no --yes/],
+      [["delete"], /delete needs the deck/],
+      [["delete", "q4"], /the deck is neither a deck id/],
       [["publish"], /needs the deck's directory/],
       [["publish", "a", "b"], /too many arguments/],
       [["publish", ".", "--bogus"], /unknown option --bogus/],
@@ -95,6 +101,24 @@ describe("command line", () => {
       assert.match(r.stderr, /^slidev-spot: /);
       assert.match(r.stderr, message);
     }
+  });
+
+  it("refuses delete without --yes when stdin is not a terminal, before any request", () => {
+    // Nothing listens on port 9: any request would fail as unreachable.
+    const env = { SLIDEV_SPOT_URL: "http://127.0.0.1:9", SLIDEV_SPOT_TOKEN: token };
+    const r = cliRun(["delete", "0123456789abcdef"], env);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, "");
+    assert.deepEqual(lines(r.stderr), [
+      "slidev-spot: delete asks before deleting, and it cannot ask here (no terminal, or --json): pass --yes to delete without asking",
+    ]);
+    const j = cliRun(["delete", "https://spot.example.com/decks/0123456789abcdef", "--json"], env);
+    assert.equal(j.status, 2);
+    assert.equal(jsonOf(j).error?.code, "usage");
+    // With --yes it does send the request.
+    const yes = cliRun(["delete", "0123456789abcdef", "--yes", "--json"], env);
+    assert.equal(yes.status, 1);
+    assert.equal(jsonOf(yes).error?.code, "unreachable");
   });
 
   it("reports usage errors as JSON with --json", () => {
@@ -166,6 +190,15 @@ describe("command line", () => {
       cliRun(["publish", ".", "--url", token]),
       cliRun(["publish", ".", "--url", "https://x.example.com/?t=" + token, "--json"]),
       cliRun(["publish", ".", "--url", "https://spot.example.com", "--token", token], { LANG: "ja_JP.UTF-8" }),
+      cliRun(["delete", token], server),
+      cliRun(["delete", token, "--yes", "--json"], server),
+      cliRun(["delete", "0123456789abcdef", token], server),
+      cliRun(["delete", "https://spot.example.com/decks/0123456789abcdef?t=" + token], server),
+      cliRun(["delete", "0123456789abcdef", "--token", token]),
+      cliRun(["delete", "0123456789abcdef", "--url", token, "--yes"], server),
+      cliRun(["delete", "0123456789abcdef", "--yes=" + token], server),
+      cliRun(["delete", "0123456789abcdef", "--url", "http://127.0.0.1:9/" + token, "--token", token, "--yes"]),
+      cliRun(["delete", token], { ...server, LANG: "ja_JP.UTF-8" }),
     ];
     for (const r of runs) {
       assert.notEqual(r.stdout + r.stderr, "");
@@ -200,6 +233,8 @@ describe("language", () => {
     const help = cliRun(["--help"], { LANG: "ja_JP.UTF-8" }).stdout;
     assert.match(help, /^使い方: slidev-spot publish <dir>/);
     assert.match(help, /OAuth の access token/);
+    assert.match(help, /slidev-spot delete <deck> \[--yes\] \[options\]/);
+    assert.match(help, /-y, --yes +delete: 確かめずに消す/);
   });
 
   it("keeps the JSON codes in Japanese", () => {

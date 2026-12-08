@@ -1,7 +1,8 @@
 // What the CLI prints. Text mode: the deck's URL (publish, after one line on
 // stderr saying what was published, as which version, and whether it was a
-// new deck or a new version of one of the user's decks) or the
-// decks found (search) on stdout, or one error line on stderr. --json: exactly one JSON object on stdout and nothing of the
+// new deck or a new version of one of the user's decks), the
+// decks found (search) or the deleted deck's id (delete, after one line on
+// stderr) on stdout, or one error line on stderr. --json: exactly one JSON object on stdout and nothing of the
 // CLI's own on stderr, so an agent can parse stdout whatever happened
 // (--help --json gives {"help": "..."}). In both modes the output of the
 // deck's slidev build, when the CLI runs it, goes to stderr.
@@ -64,7 +65,18 @@ export function printPublished(io: Streams, json: boolean, deck: Published, note
   }
 }
 
-function oneLine(text: string): string {
+// --json: exactly {"id":"<id>","deleted":true}. Text: the note on stderr
+// and the id alone on stdout, as publish prints the deck's URL.
+export function printDeleted(io: Streams, json: boolean, id: string, note: string): void {
+  if (json) {
+    io.stdout.write(JSON.stringify({ id, deleted: true }) + "\n");
+  } else {
+    io.stderr.write(`slidev-spot: ${oneLine(note)}\n`);
+    io.stdout.write(id + "\n");
+  }
+}
+
+export function oneLine(text: string): string {
   return text.replace(/\s*\n\s*/g, " ");
 }
 
