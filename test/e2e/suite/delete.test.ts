@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 // Deleting a deck from its page in Chrome, with the real Slidev build of the
 // sales-pitch deck. A member publishes it, makes it visible to everyone
 // signed in and creates a share link; a second member can see it.
@@ -19,7 +18,14 @@
 // The UI strings are the ones of ui/src/i18n: deck.delete.open,
 // deck.delete.title, deck.delete.confirm, deck.delete.cancel and
 // shared.notFound.
+//
+// Deleting with the CLI the product serves (npx <app>/cli/slidev-spot.tgz):
+// an owner's `delete <id> --yes --json` removes the deck, which the API
+// then answers as a deck that never existed, and counts one CLI delete; a
+// deck of someone else's gets the same error as a random id and stays; and
+// without --yes, with no terminal to ask on, nothing is deleted.
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -30,6 +36,7 @@ import { product } from '../harness/context.ts'
 import {
   admin,
   api,
+  cli,
   eventually,
   newMember,
   p,
@@ -392,20 +399,9 @@ for (const [locale, lang] of [
     })
   }
 }
-=======
-// Deleting with the CLI the product serves (npx <app>/cli/slidev-spot.tgz):
-// an owner's `delete <id> --yes --json` removes the deck, which the API
-// then answers as a deck that never existed, and counts one CLI delete; a
-// deck of someone else's gets the same error as a random id and stays; and
-// without --yes, with no terminal to ask on, nothing is deleted.
-import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
-import { test } from 'node:test'
-
-import { admin, api, cli, newMember, salesPitch, unique, type Deck, type Member } from '../harness/product.ts'
 
 // Publishes the sales-pitch build with the CLI as member and returns its id.
-function published(member: Member): string {
+function publishedWithCli(member: Member): string {
   const deck = salesPitch()
   const run = cli(member.token, ['publish', deck.dir, '--prebuilt', deck.dist, '--name', unique('sales-pitch'), '--json'])
   assert.equal(run.status, 0, run.stderr)
@@ -414,8 +410,9 @@ function published(member: Member): string {
   return id
 }
 
-async function deleteCount(): Promise<{ screen: number; cli: number; mcp: number }> {
-  const kpis = await api<{ weeks: { counts: Record<string, { screen: number; cli: number; mcp: number }> }[] }>('/api/admin/kpis', admin())
+// The admin's delete counts, summed over every week of the report.
+async function allDeleteCounts(): Promise<Counts> {
+  const kpis = await api<{ weeks: { counts: Record<string, Counts | undefined> }[] }>('/api/admin/kpis', admin())
   assert.equal(kpis.status, 200)
   const sum = { screen: 0, cli: 0, mcp: 0 }
   for (const week of kpis.body.weeks) {
@@ -430,8 +427,8 @@ async function deleteCount(): Promise<{ screen: number; cli: number; mcp: number
 
 test('the owner deletes a deck with delete <id> --yes --json and it is gone', async () => {
   const owner = await newMember('deleter')
-  const id = published(owner)
-  const before = await deleteCount()
+  const id = publishedWithCli(owner)
+  const before = await allDeleteCounts()
 
   const run = cli(owner.token, ['delete', id, '--yes', '--json'])
   assert.equal(run.status, 0, run.stderr)
@@ -450,7 +447,7 @@ test('the owner deletes a deck with delete <id> --yes --json and it is gone', as
   assert.deepEqual(listed.body.decks.filter((d) => d.id === id), [])
 
   // The deletion is counted once, as the CLI's (an ssp_ token).
-  const after = await deleteCount()
+  const after = await allDeleteCounts()
   assert.deepEqual(after, { ...before, cli: before.cli + 1 })
 
   // Deleting it again is the error for a missing deck.
@@ -462,7 +459,7 @@ test('the owner deletes a deck with delete <id> --yes --json and it is gone', as
 test("someone else's deck gets the same error as a random id and stays", async () => {
   const owner = await newMember('owner')
   const other = await newMember('other')
-  const id = published(owner)
+  const id = publishedWithCli(owner)
   const random = randomBytes(8).toString('hex')
 
   const theirs = cli(other.token, ['delete', id, '--yes', '--json'])
@@ -483,7 +480,7 @@ test("someone else's deck gets the same error as a random id and stays", async (
 
 test('without --yes and no terminal, delete exits 2 and deletes nothing', async () => {
   const owner = await newMember('asker')
-  const id = published(owner)
+  const id = publishedWithCli(owner)
 
   // spawnSync gives the CLI pipes, not a terminal, so it cannot ask.
   const json = cli(owner.token, ['delete', id, '--json'])
@@ -498,4 +495,3 @@ test('without --yes and no terminal, delete exits 2 and deletes nothing', async 
   assert.equal(kept.status, 200)
   assert.equal(kept.body.id, id)
 })
->>>>>>> origin/main
