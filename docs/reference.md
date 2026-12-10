@@ -662,7 +662,11 @@ What each CI job checks, how to run it locally and the rules for tests are in [C
 4. It runs each `test/e2e/suite/*.test.ts` with `node --test`. The tests get the URLs, the admin and a way to make an API token
    (`token create` through `docker exec` or the binary) from `harness/context.ts`, and browser tests use `browserTest` from `harness/browser.ts`.
    `harness/product.ts` has what the feature tests share: API calls with a token or a session cookie, new users and tokens (also revoked
-   ones), signing a browser in, publishing, the test decks, the CLI the product serves (`npx <app>/cli/slidev-spot.tgz`) and `readData`
+   ones), signing a browser in, publishing, the test decks, the CLI the product serves (`npx <app>/cli/slidev-spot.tgz`: `cli` with pipes and
+   optional environment changes, where `undefined` removes a variable such as `LC_ALL`, and `cliOnTerminal` on a pseudo-terminal through
+   python3's `pty` module (`harness/terminal.ts`), which types the answer only once `[y/N]` shows and closes input when no question shows
+   in time), `oauthToken` (an OAuth access token of a member through the product's own OAuth, as an MCP client gets one: PKCE, scope `decks`,
+   no `resource`), `mcp` (a tool call on `/mcp`: `initialize`, `notifications/initialized`, `tools/call`) and `readData`
    (the product's `DATA_DIR` to read: the directory itself with the binary, a `docker cp` of `/data` with the image), all bound to the
    product of the run, and `helpersFor` gives the same for a product a test starts itself with `launch` from `harness/launch.ts`.
    `harness/leak.ts` looks for a deck's secrets in an answer or a page. There is a file per shipped feature:
