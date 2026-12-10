@@ -119,51 +119,58 @@
     {
       "name": "mcp",
       "kind": "exec",
-      "command": "node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120,
-      "description": "Calls the MCP endpoint with no token unless MCP_TOKEN is set; use it to see the 401 and WWW-Authenticate. Args: tool name (tools/list for the list), JSON arguments."
+      "description": "Calls the MCP endpoint with no token unless MCP_TOKEN is set; use it to see the 401 and WWW-Authenticate. Args: tool name (tools/list for the list), JSON arguments. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "mcp-as",
       "kind": "exec",
       "command": "MCP_USER={0} node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/mcp/call.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120,
-      "description": "Calls MCP as a user (u-aiko, u-ben, u-chika or admin) with that user's OAuth access token. Args: user, tool name, JSON arguments. @{deck.id} in an argument becomes the id the publish probe recorded earlier in the scenario."
+      "description": "Calls MCP as a user (u-aiko, u-ben, u-chika or admin) with that user's OAuth access token. Args: user, tool name, JSON arguments. @{deck.id} in an argument becomes the id the publish probe recorded earlier in the scenario. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "cli",
       "kind": "exec",
       "command": "T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"${CLI_USER:-u-aiko}\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300,
-      "description": "Runs the CLI with an OAuth access token of u-aiko (or $CLI_USER), the token an AI client gets; the product counts these calls under the mcp entry. Args: the CLI's arguments. @{deck.id} or @{deck.url} becomes the deck the publish probe recorded earlier in the scenario."
+      "description": "Runs the CLI with an OAuth access token of u-aiko (or $CLI_USER), the token an AI client gets; the product counts these calls under the mcp entry. Args: the CLI's arguments. @{deck.id} or @{deck.url} becomes the deck the publish probe recorded earlier in the scenario. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "cli-personal",
       "kind": "exec",
       "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300,
-      "description": "Runs the CLI with a personal API token (ssp_...) of the rig's admin, as a person does; the product counts these under the cli entry. Args and @{deck.id} as for cli."
+      "description": "Runs the CLI with a personal API token (ssp_...) of the rig's admin, as a person does; the product counts these under the cli entry. Args and @{deck.id} as for cli. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "cli-as",
       "kind": "exec",
       "command": "CLI_USER={0}; T=\"$(node \"$FORMICA_PLAYBOOK/e2e/token.mjs\" \"$BASE\" \"$CLI_USER\" 2>/dev/null)\" || { echo \"cli probe: token.mjs could not make a token\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300,
-      "description": "Runs the CLI with the OAuth access token of the user in the first arg (u-aiko, u-ben, u-chika); use it to see what another user's CLI gets for someone else's deck. Further args are the CLI's. @{deck.id} works as for cli."
+      "description": "Runs the CLI with the OAuth access token of the user in the first arg (u-aiko, u-ben, u-chika); use it to see what another user's CLI gets for someone else's deck. Further args are the CLI's. @{deck.id} works as for cli. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "cli-ja",
       "kind": "exec",
       "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && LC_ALL= LC_MESSAGES= LANG=ja_JP.UTF-8 SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300,
-      "description": "Runs the CLI like cli-personal with LANG=ja_JP.UTF-8, so its messages come in Japanese. Args and @{deck.id} as for cli."
+      "description": "Runs the CLI like cli-personal with LANG=ja_JP.UTF-8, so its messages come in Japanese. Args and @{deck.id} as for cli. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "cli-tty",
       "kind": "exec",
       "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" sh \"$FORMICA_PLAYBOOK/e2e/tty.sh\" {0} npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
       "timeoutSeconds": 300,
-      "description": "Runs the CLI like cli-personal on a pseudo-terminal and types the first arg and Enter as the answer to its prompt (such as delete's confirmation). The output includes the prompt. Further args are the CLI's; @{deck.id} works."
+      "description": "Runs the CLI like cli-personal on a pseudo-terminal and types the first arg and Enter as the answer to its prompt (such as delete's confirmation). The output includes the prompt, and the probe exits with the CLI's exit status, so a step can expect exitCode. Further args are the CLI's; @{deck.id} works. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
+    },
+    {
+      "name": "cli-tty-ja",
+      "kind": "exec",
+      "command": "T=\"$(bin/slidev-spot token create --user \"$ADMIN_USERNAME\" --local --name \"playbook-cli-$$\" 2>&1)\" || { echo \"cli-personal probe: $T\" >&2; exit 97; }; cd \"$(mktemp -d)\" && LC_ALL= LC_MESSAGES= LANG=ja_JP.UTF-8 SLIDEV_SPOT_URL=\"$BASE\" SLIDEV_SPOT_TOKEN=\"$T\" node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" sh \"$FORMICA_PLAYBOOK/e2e/tty.sh\" {0} npx -y \"$BASE/cli/slidev-spot.tgz\" {*}",
+      "timeoutSeconds": 300,
+      "description": "cli-tty with LANG=ja_JP.UTF-8: the CLI's prompt and messages come in Japanese. Args as for cli-tty. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "cli-version",
@@ -191,7 +198,7 @@
       "kind": "exec",
       "command": "DECKS=\"$DECKS\" node \"$FORMICA_PLAYBOOK/e2e/publish.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120,
-      "description": "Uploads a playbook deck as a user straight to the API, not through the CLI. Args: user (admin, u-aiko, u-ben, u-chika), deck dir under $DECKS (sales-pitch, design-review, team-theme), optional name. Records the answer for later steps: @{deck.id}, @{deck.url}, @{deck.frameUrl}, and @{deck-<name>.id} for the deck of that name."
+      "description": "Uploads a playbook deck as a user straight to the API, not through the CLI. Args: user (admin, u-aiko, u-ben, u-chika), deck dir under $DECKS (sales-pitch, design-review, team-theme), optional name. Records the answer for later steps: @{deck.id}, @{deck.url}, @{deck.title}, @{deck.name}, and @{deck-<name>.id} for the deck of that name."
     },
     {
       "name": "timed",
@@ -205,7 +212,7 @@
       "kind": "exec",
       "command": "node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/e2e/as.mjs\" \"$BASE\" {*}",
       "timeoutSeconds": 120,
-      "description": "Sends one API request as a signed-in user and prints AS status=<status> and the body; exits 1 on a non-2xx answer. Args: user, method, path, JSON body. @{deck.id} works in the path."
+      "description": "Sends one API request as a signed-in user and prints AS status=<status> and the body; exits 1 on a non-2xx answer. Args: user, method, path, JSON body. @{deck.id} works in the path. Takes the output checks of e2e/vars.mjs as extra args: @has=<text>, @lacks=<text>, @mask=<text>, @save=<name>, @same=<name> (same exit and output as the saved run), @record=<name>; @{...} works in them too."
     },
     {
       "name": "sql",
@@ -248,6 +255,20 @@
       "command": "npm cache {*}",
       "timeoutSeconds": 120,
       "description": "Runs npm cache with the args (such as npx ls, npx rm <key>, verify) in the same npm cache the cli probes use."
+    },
+    {
+      "name": "share",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" node \"$FORMICA_PLAYBOOK/e2e/as.mjs\" \"$BASE\" {0} POST /api/decks/@{deck.id}/links '{\"version\":\"latest\"}' @record=share && node -e 'const fs=require(\"fs\"),p=process.env.FORMICA_SCENARIO+\"/share.json\",j=JSON.parse(fs.readFileSync(p,\"utf8\"));j.api=j.url.replace(\"/s/\",\"/api/shared/\");fs.writeFileSync(p,JSON.stringify(j));console.log(\"SHARE api=\"+j.api)'",
+      "timeoutSeconds": 120,
+      "description": "Makes a share link for the deck the publish probe recorded, as its owner (the first arg), to its latest version, and records it: @{share.url} is the link a person opens (the app's page, which answers 200 for any token), @{share.api} is GET /api/shared/<token>, which answers whether the link still opens the deck."
+    },
+    {
+      "name": "fetch",
+      "kind": "exec",
+      "command": "node \"$FORMICA_PLAYBOOK/e2e/vars.mjs\" curl -sS -m 30 -w \"\\nHTTP %{http_code}\\n\" {*}",
+      "timeoutSeconds": 60,
+      "description": "Anonymous curl with @{...} in its args, for a recorded URL such as @{share.url} or @{deck.url}; the last line is HTTP <status>. Args are curl's, then any output checks of e2e/vars.mjs (@has=, @lacks=)."
     }
   ],
   "playbook": [

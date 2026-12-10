@@ -151,6 +151,30 @@ mcp-as u-aiko read_deck {"id":"@{deck.id}"}
 
 二つ上げる scenario では、前の資料を `@{deck-sales-pitch.id}` のように名で指す。
 
+## 出力を確かめる
+
+step の定義の expect は、出力に文があることしか確かめられない。cli、cli-personal、cli-as、cli-ja、cli-tty、cli-tty-ja、as、mcp、mcp-as、fetch の probe は、e2e/vars.mjs が受ける確かめを、CLI の引数の後ろに足せる。`@{...}` はこれらの中でも置き換わる。
+
+| 引数 | 確かめること |
+|---|---|
+| `@has=<文>` | 出力に文がある。`@has=@{deck.title}` で、問いに資料の題が出たことを見る |
+| `@lacks=<文>` | 出力に文が無い。消したあとの search_decks に資料の id が無いことを見る |
+| `@mask=<文>` | 出力のその文を `<masked>` に替えてから、`@save` と `@same` に使う |
+| `@save=<名>` | exit と出力を残す |
+| `@same=<名>` | exit と出力が、残した run と一字も違わない |
+| `@record=<名>` | 出力の JSON を `<名>.json` に残し、`@{<名>.項目}` で使えるようにする |
+
+```
+publish u-aiko sales-pitch
+cli-personal delete 0123456789abcdef --yes @mask=0123456789abcdef @save=missing    # 無い id
+cli-personal delete @{deck.id} --yes @mask=@{deck.id} @same=missing               # ほかの人の資料も、同じ答え
+mcp-as u-aiko search_decks {"query":"Lumen"} @lacks=@{deck.id}                     # 消したあと
+share u-aiko                                                                        # @{share.url} と @{share.api} を残す
+fetch @{share.api}                                                                  # 共有リンクが資料を開けるかは API で見る。/s/ の画面はどの token でも 200
+```
+
+cli-personal は admin の token で走るので、u-aiko が上げた資料は admin のものではない。確かめが落ちれば exit 1 で、コマンドの exit はそのまま返る。
+
 ## CLI の言葉と端末
 
 cli-ja の probe は、cli-personal と同じ token で、LANG=ja_JP.UTF-8 にして CLI を走らせる。日本語の文を英語の文と比べるときに使う。
@@ -158,9 +182,12 @@ cli-ja の probe は、cli-personal と同じ token で、LANG=ja_JP.UTF-8 に�
 cli-tty の probe は、CLI を擬似端末の上で走らせ、一つ目の引数に改行を付けて答えとして打ち込む (e2e/tty.sh)。delete は端末のときだけ、消す資料の名を出して確かめを求める。出力には問いの文も入る。
 
 ```
-cli-tty no delete @{deck.id}    # 消さずに not confirmed で終わる
-cli-tty yes delete @{deck.id}   # 問いに資料の名が出て、消える
+cli-tty no delete @{deck.id} @has=@{deck.title}    # 問いに資料の題が出て、消さずに not confirmed で終わる
+cli-tty yes delete @{deck.id}                       # 消える
+cli-tty-ja no delete @{deck.id}                     # 日本語の問い
 ```
+
+cli-tty と cli-tty-ja は CLI の exit をそのまま返すので、step の定義の expect に exitCode を書ける。
 
 端末でない cli の probe で --yes を付けずに消すと、確かめを求められずに断られる。
 
