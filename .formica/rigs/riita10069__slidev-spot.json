@@ -49,6 +49,8 @@
     "manual/delete.md",
     "manual/admin-usage.md",
     "data/v0.1.0-data.tgz.b64",
+    "data/v0.2.0-data.tgz.b64",
+    "data/v0.3.0-data.tgz.b64",
     "e2e/vars.mjs",
     "e2e/count.mjs",
     "e2e/tty.sh",
@@ -224,7 +226,7 @@
       "kind": "exec",
       "command": "f=\"$FORMICA_PLAYBOOK/data/{0}-data.tgz.b64\"; [ -f \"$f\" ] || { echo \"old-data probe: no data for {0}\" >&2; exit 2; }; rm -rf \"$DATA_DIR\" && mkdir -p \"$DATA_DIR\" && base64 -d \"$f\" | tar -xzf - -C \"$DATA_DIR\" && touch \"$DATA_DIR/.keep\" && echo \"OLD_DATA {0} ready; open with relaunch: true\"",
       "timeoutSeconds": 60,
-      "description": "Replaces $DATA_DIR with a previous release's data; only v0.1.0 is there (see the playbook README). The product sees it only after a restart, so the next step must set relaunch."
+      "description": "Replaces $DATA_DIR with a previous release's data: v0.1.0, v0.2.0 or v0.3.0 (see the playbook README). The product sees it only after a restart, so the next step must set relaunch."
     },
     {
       "name": "count",

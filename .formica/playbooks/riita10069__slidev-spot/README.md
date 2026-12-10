@@ -189,7 +189,7 @@ repo git diff --exit-code v0.2.0 -- docs/releases/v0.2.0.md
 
 npm-cache の probe は、cli の probe と同じ npm の cache で `npm cache` を走らせる (`npm-cache npx ls`、`npm-cache npx rm <key>`)。
 
-まだ無いもの。0.2.0 の本体を同じ URL で起こしてから 0.3.0 に入れ替える probe は無い。sandbox で古い版の本体を build し直す時間がかかりすぎるからだ。v0.2.0 のデータも data/ に無いので、0.2.0 から上げる scenario は v0.1.0 のデータで代える。
+まだ無いもの。0.2.0 の本体を同じ URL で起こしてから 0.3.0 に入れ替える probe は無い。sandbox で古い版の本体を build し直す時間がかかりすぎるからだ。前の版のデータで今の版を起こすことは、old-data と relaunch で確かめられる。
 
 ## 前の版から上げる
 
@@ -198,14 +198,18 @@ npm-cache の probe は、cli の probe と同じ npm の cache で `npm cache` 
 | データ | 作り方 | 中身 |
 |---|---|---|
 | v0.1.0 | v0.1.0 の tag (9b1ec3f) を build したバイナリを rig と同じ環境変数で起こし、publish の probe で上げた | admin と、admin の sales-pitch (版 1 と版 2、見せる範囲は private)。design-review は大きいので入れていない |
+| v0.2.0 | v0.2.0 の tag (1cd33a2) を `make build` したバイナリを、OIDC を除いた rig の環境変数で起こし、e2e/publish.mjs で二度上げた | v0.1.0 と同じ |
+| v0.3.0 | v0.3.0 の tag (08e5769) を同じ手順で | v0.1.0 と同じ |
 
 ```
-old-data v0.1.0
+old-data v0.2.0
 ```
+
+一つ前の版から上がることを確かめるときは、出ている最新の版のデータを使う。v0.3.0 のバイナリを v0.2.0 のデータで起こし、`/healthz` が 200、admin で名乗れ、sales-pitch の版が二つあり、その資料を消せることを確かめてある。
 
 old-data は $DATA_DIR をそのデータに置き換え、keep-data と同じ印を置く。続けてブラウザの open に relaunch: true を付けて作業ツリーの本体を起こし直すと、前の版のデータのまま新しい版が起動する。確かめるのは、起動して `/healthz` が 200 を返すこと、admin (rig の ADMIN_PASSWORD) で名乗れること、`as admin GET /api/decks` に sales-pitch が出て版が二つあること、その資料が開けること。
 
-版を出したら、その版のデータを人がこの形で足す。次の版の Issue が、一つ前の版から上がることを確かめられるように。
+版を出したら、その版のデータを人がこの形で足す。sandbox の外の Linux で `sh data/make-old-data.sh <リポジトリ> <版の tag>` を走らせると、上と同じ中身のデータができる。次の版の Issue が、一つ前の版から上がることを確かめられるように。
 
 ## CLI の版
 
